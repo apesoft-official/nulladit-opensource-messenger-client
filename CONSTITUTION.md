@@ -19,7 +19,7 @@ Every relevant client, protocol, encryption, installer or release change must tr
 
 
 ## Aurora Covenant boundary
-The original eight NULLADIT contracts remain the constitutional base. Aurora Covenant is a proposed subordinate release registry only; it does not grant NOMC governance, mining, node, or administrator privileges and cannot compel client or operator updates. Do not treat a repository commit or registry proposal as deployment approval. Any client integration must verify the exact approved artifact and remain within public interfaces.
+The original eight NULLADIT contracts remain the constitutional base. Aurora Covenant is a subordinate release registry deployed in the restricted founding graph; the root and nineteen children were reconciled by project CI, with matching native runtime hashes at chain-324 block 73141656. Deployment is not independent review, governance approval or production integration. The registry it does not grant NOMC governance, mining, node, or administrator privileges and cannot compel client or operator updates. Do not treat a repository commit or registry proposal as deployment approval. Any client integration must verify the exact approved artifact and remain within public interfaces.
 
 
 ## Wallet authentication and pool-observation boundary
