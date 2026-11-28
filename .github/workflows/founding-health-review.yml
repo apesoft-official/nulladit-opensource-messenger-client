@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         wallet: [metamask, coinbase]
     steps:
@@ -31,10 +32,12 @@ jobs:
           NULLADIT_TEST_WALLET: ${{ matrix.wallet }}
         run: |
           npm run preview -- --port 4173 >/tmp/nulladit-preview.log 2>&1 &
+          npm run preview -- --port 8765 >/tmp/nulladit-local-preview.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:8765/ >/dev/null; then break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:4173/ >/dev/null
+          curl -fsS http://127.0.0.1:8765/ >/dev/null
           node tests/browser-wallet-smoke.mjs
           node tests/browser-wallet-startup-smoke.mjs
