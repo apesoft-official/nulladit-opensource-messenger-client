@@ -3,7 +3,7 @@ import './console.css';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import {
-  authenticateWallet,
+  nodeBase, authenticateWallet,
   generateNameOffer,
   registerTesterAccount,
   revokeSession, revokeSetupSession
@@ -76,22 +76,29 @@ const nav = [
   ['settings', 'Settings'],
 ];
 
-const nodes = [
-  {
-    id: 'founding-relay-001',
-    name: 'Apesoft Relay 001',
-    status: 'Awaiting live health check',
-    receipts: 0,
-    flagged: false,
-  },
-  {
-    id: 'founding-relay-002',
-    name: 'Apesoft Relay 002',
-    status: 'Awaiting live health check',
-    receipts: 0,
-    flagged: false,
-  },
-];
+// A configured bootstrap endpoint is not proof of node identity or eligibility.
+let foundingHealth = 'Not checked';
+let foundingBusy = false;
+async function refreshFoundingHealth() {
+  if (foundingBusy) return;
+  foundingBusy = true;
+  foundingHealth = 'Checking HTTPS gateway…';
+  renderConsole();
+  try {
+    const url = nodeBase();
+    url.pathname = '/health';
+    const response = await fetch(url, {cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(5000)});
+    if (!response.ok) throw new Error('HTTP failure');
+    const data = await response.json();
+    if (data.service !== 'NULLADIT' || data.status !== 'experimental-local-preview') throw new Error('Unexpected health response');
+    foundingHealth = 'Gateway reachable · preview service';
+  } catch {
+    foundingHealth = 'Gateway unreachable or health response unverified';
+  } finally {
+    foundingBusy = false;
+    renderConsole();
+  }
+}
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -169,53 +176,16 @@ function myNodeView() {
 }
 
 function activeNodesView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Relay selection</p>
-          <h2>Active Nodes</h2>
-        </div>
-        ${statusPill('Health checks pending', 'warning')}
-      </div>
-
-      <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled
-            ${state.autoSelect ? 'checked' : ''}>
-          <span>
-            <strong>Choose the most reliable eligible node</strong>
-            <small>
-              Selection will use verified delivery receipts and your
-              safety parameters.
-            </small>
-          </span>
-        </label>
-      </article>
-
-      <div class="node-list">
-        ${nodes.map((node) => `
-          <article class="node-card">
-            <div>
-              <div class="node-title">
-                <h3>${escapeHTML(node.name)}</h3>
-                ${node.flagged
-                  ? statusPill('Mandated update installed', 'danger')
-                  : statusPill('Access flag not verified', 'warning')}
-              </div>
-              <p>${escapeHTML(node.status)}</p>
-              <small>
-                ${node.receipts} locally verified delivery receipts
-              </small>
-            </div>
-            <button disabled>
-              Discovery unavailable
-            </button>
-          </article>
-        `).join('')}
-      </div>
-    </div>
-  `;
+  return `<div class="content-page">
+    <div class="page-title"><h2>Active Nodes</h2>${statusPill('Identity verification pending','warning')}</div>
+    <article class="node-card">
+      <div><h3>Apesoft founding gateway</h3>
+      <p>${escapeHTML(nodeBase().origin)}</p>
+      <p role="status">${escapeHTML(foundingHealth)}</p>
+      <small>Configured bootstrap endpoint. Health does not verify node identity, access flags or relay eligibility. Independent discovery is not connected.</small></div>
+      <button id="refresh-founding-health" ${foundingBusy?'disabled':''}>Refresh gateway health</button>
+    </article>
+  </div>`;
 }
 
 function walletView() {
@@ -697,6 +667,7 @@ async function refreshLocalNodeHealth() {
 }
 
 function bind() {
+  document.querySelector('#refresh-founding-health')?.addEventListener('click', refreshFoundingHealth);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
   if (state.session) bindMessenger(state, renderConsole);
@@ -708,6 +679,7 @@ function bind() {
     button.addEventListener('click', () => {
       state.tab = button.dataset.tab;
       renderConsole();
+      if (state.tab === 'active-nodes') void refreshFoundingHealth();
     });
   });
 
