@@ -6,13 +6,14 @@ assert.ok(['metamask','coinbase'].includes(kind));
 const wallet=Wallet.createRandom();
 const other=Wallet.createRandom();
 const browser=await chromium.launch({headless:true});
-const page=await browser.newPage();
+const page=await browser.newPage({viewport:kind==='coinbase'?{width:390,height:844}:{width:1280,height:800}});
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let healthMode='valid';
 const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -53,7 +54,10 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
-  else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
+  else if(path==='/health'){
+    if(healthMode==='unavailable'){await route.fulfill({status:503,body:'{}'});return;}
+    result=healthMode==='invalid'?{service:'other',status:'experimental-local-preview'}:{service:'NULLADIT',status:'experimental-local-preview'};
+  }
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   if(path==='/setup/challenge')globalThis.challengeExpires=expires;
@@ -84,6 +88,28 @@ try{
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
+    if(tab==='active-nodes'){
+      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
+      assert.equal(await page.getByText('Apesoft Relay 002',{exact:true}).count(),0);
+      await page.getByText('Identity verification pending',{exact:true}).waitFor();
+      for(const mode of ['unavailable','invalid']){
+        healthMode=mode;
+        const healthResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/health'&&response.request().method()==='GET');
+        await page.locator('#refresh-founding-health').click();
+        const observed=await healthResponse;
+        assert.equal(observed.status(),mode==='unavailable'?503:200);
+        if(mode==='invalid') assert.equal((await observed.json()).service,'other');
+        await page.getByText('Gateway unreachable or health response unverified',{exact:true}).waitFor();
+        await page.getByText('Identity verification pending',{exact:true}).waitFor();
+      }
+      healthMode='valid';
+      const recovered=page.waitForResponse(response=>new URL(response.url()).pathname==='/health'&&response.request().method()==='GET');
+      await page.locator('#refresh-founding-health').click();
+      const recoveredResponse=await recovered;
+      assert.equal(recoveredResponse.status(),200);
+      assert.equal((await recoveredResponse.json()).service,'NULLADIT');
+      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
+    }
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
   await page.locator('#connect-node').click();
