@@ -1,0 +1,40 @@
+name: Founding health review tests
+on:
+  push:
+    branches: [test/founding-health-controls-20261128]
+  pull_request:
+    branches: [fix/founding-gateway-health-display]
+    paths: [tests/browser-wallet-smoke.mjs, .github/workflows/founding-health-review.yml]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        wallet: [metamask, coinbase]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
+      - run: npx playwright install --with-deps chromium
+      - name: Test synthetic wallets and gateway outcomes
+        env:
+          NULLADIT_TEST_WALLET: ${{ matrix.wallet }}
+        run: |
+          npm run preview -- --port 4173 >/tmp/nulladit-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
+          node tests/browser-wallet-smoke.mjs
+          node tests/browser-wallet-startup-smoke.mjs
