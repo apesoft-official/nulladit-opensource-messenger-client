@@ -25,7 +25,13 @@ jobs:
             try {
               const res = await fetch(url, { ...options, redirect:'error', signal:AbortSignal.timeout(8000) });
               const result = await validate(res);
-              console.log(JSON.stringify({label, status:res.status, ...result}));
+              let edgeError = null;
+              if (res.status === 530 || res.status === 502 || res.status === 503) {
+                const body = await res.text().catch(() => '');
+                const match = body.slice(0, 32768).match(/(?:error\s*(?:code\s*)?[:#]?\s*)(1\d{3})\b/i);
+                edgeError = match?.[1] ?? null;
+              }
+              console.log(JSON.stringify({label, status:res.status, edgeError, ...result}));
               if (!result.pass) failures++;
             } catch (error) {
               console.log(JSON.stringify({label, pass:false, error: error.cause?.code || error.name}));
@@ -55,7 +61,8 @@ jobs:
           }
           await probe('reject untrusted origin', gateway+'/setup/challenge', {method:'OPTIONS',headers:{Origin:'https://untrusted.example','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}}, async res => {
             const allow = res.headers.get('access-control-allow-origin');
-            return {pass:(!res.ok || !allow) && allow!=='*' && allow!=='https://untrusted.example'};
+            const denied = (res.status === 400 || res.status === 403 || res.status === 405 || (res.ok && !allow));
+            return {pass:denied && allow!=='*' && allow!=='https://untrusted.example', originRejectionEstablished:denied, infrastructureError:res.status>=500};
           });
           console.log('Failed assertions: '+failures);
           process.exitCode = failures ? 1 : 0;
