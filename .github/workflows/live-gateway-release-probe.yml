@@ -1,0 +1,61 @@
+name: Read-only live gateway release probe
+on:
+  push:
+    branches: [test/live-gateway-release-probe]
+permissions:
+  contents: read
+jobs:
+  live-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify public HTTPS and exact-origin CORS without signing or mutation
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const gateway = 'https://node.nulladit.org';
+          const origins = [
+            'https://nulladit.org',
+            'https://nulladit-opensource.pages.dev',
+            'https://d87cd8da.nulladit-opensource.pages.dev',
+          ];
+          let failures = 0;
+          async function probe(label, url, options, validate) {
+            try {
+              const res = await fetch(url, { ...options, redirect:'error', signal:AbortSignal.timeout(8000) });
+              const result = await validate(res);
+              console.log(JSON.stringify({label, status:res.status, ...result}));
+              if (!result.pass) failures++;
+            } catch (error) {
+              console.log(JSON.stringify({label, pass:false, error: error.cause?.code || error.name}));
+              failures++;
+            }
+          }
+          for (const origin of origins) {
+            await probe('website '+origin, origin+'/?client=1', {}, async res => ({pass:res.ok && (res.headers.get('content-type')||'').includes('text/html')}));
+            await probe('health '+origin, gateway+'/health', {headers:{Origin:origin}}, async res => {
+              const allow = res.headers.get('access-control-allow-origin');
+              let valid = false;
+              if (res.ok && (res.headers.get('content-type')||'').includes('application/json')) {
+                const data = await res.json();
+                valid = data?.service === 'NULLADIT' && data?.status === 'experimental-local-preview';
+              }
+              return {pass:res.ok && valid && (allow===origin || allow==='*'), validPreviewHealth:valid, cors:allow===origin?'exact':allow==='*'?'wildcard':'missing-or-mismatch'};
+            });
+            for (const path of ['/setup/challenge','/wallet/login/challenge']) {
+              await probe('preflight '+origin+' '+path, gateway+path, {method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}}, async res => {
+                const allow = res.headers.get('access-control-allow-origin');
+                const credentials = res.headers.get('access-control-allow-credentials')==='true';
+                const methods = (res.headers.get('access-control-allow-methods')||'').split(',').map(v=>v.trim().toUpperCase());
+                const headers = (res.headers.get('access-control-allow-headers')||'').split(',').map(v=>v.trim().toLowerCase());
+                return {pass:res.ok && allow===origin && credentials && methods.includes('POST') && headers.includes('content-type'), exactOrigin:allow===origin, credentials, postAllowed:methods.includes('POST'), contentTypeAllowed:headers.includes('content-type')};
+              });
+            }
+          }
+          await probe('reject untrusted origin', gateway+'/setup/challenge', {method:'OPTIONS',headers:{Origin:'https://untrusted.example','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}}, async res => {
+            const allow = res.headers.get('access-control-allow-origin');
+            return {pass:(!res.ok || !allow) && allow!=='*' && allow!=='https://untrusted.example'};
+          });
+          console.log('Failed assertions: '+failures);
+          process.exitCode = failures ? 1 : 0;
+          NODE
