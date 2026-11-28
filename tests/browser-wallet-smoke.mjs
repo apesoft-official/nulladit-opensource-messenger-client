@@ -94,12 +94,20 @@ try{
       await page.getByText('Identity verification pending',{exact:true}).waitFor();
       for(const mode of ['unavailable','invalid']){
         healthMode=mode;
+        const healthResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/health'&&response.request().method()==='GET');
         await page.locator('#refresh-founding-health').click();
+        const observed=await healthResponse;
+        assert.equal(observed.status(),mode==='unavailable'?503:200);
+        if(mode==='invalid') assert.equal((await observed.json()).service,'other');
         await page.getByText('Gateway unreachable or health response unverified',{exact:true}).waitFor();
         await page.getByText('Identity verification pending',{exact:true}).waitFor();
       }
       healthMode='valid';
+      const recovered=page.waitForResponse(response=>new URL(response.url()).pathname==='/health'&&response.request().method()==='GET');
       await page.locator('#refresh-founding-health').click();
+      const recoveredResponse=await recovered;
+      assert.equal(recoveredResponse.status(),200);
+      assert.equal((await recoveredResponse.json()).service,'NULLADIT');
       await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
     }
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
