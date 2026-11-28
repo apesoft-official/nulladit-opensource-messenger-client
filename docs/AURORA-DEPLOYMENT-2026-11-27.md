@@ -5,7 +5,7 @@
 The operator-supplied mainnet receipt reports success (0x1), block 73129641, 58 events, root 0x3f9b8a59d9ab9841e5aa6244e1fc4bd6404789b5.
 Transaction: https://explorer.zksync.io/tx/0x813c74d4058a8bd58b39472d0a088e3262aae7ed97c191f2cbb655447507b2d6
 
-The founding suite comprises 29 identified contracts: eight original contracts, wallet whitelist, and twenty contracts in the atomic Aurora graph. The root is receipt-supported; nineteen child addresses below are rehearsal-derived and must not be treated as verified production endpoints.
+The founding suite identifies 29 contracts: eight original contracts, wallet whitelist, and twenty contracts in the atomic Aurora graph. Project read-only CI reconciled the successful graph-root receipt and all nineteen child addresses. On 28 November 2026 at 22:17 UTC, all twenty Aurora runtime native hashes and the separately deployed NSELCBA runtime hash matched their deployment events at chain-324 snapshot block 73141656. Current compilation independently within project CI matched 20/20 Aurora deployment hashes at 22:19 UTC. These are single-provider, project-generated results, not independent certification or production endpoint authorization. Do not redeploy the successful graph.
 
 ## Existing manifest addresses
 - NULL22Authority: 0xEDbE3eF68315F9De399Cb77f0243C5a20e11305C
@@ -32,7 +32,7 @@ The founding suite comprises 29 identified contracts: eight original contracts, 
 - Seats 0–4 (initial): 0x558D4A8E06Bc8015713b59045C1E74aa164232A4, 0xf7B9EADF5b0b023d93aaEd6849481f1dcac328F4, 0x0cE57Cf321340d763dc6dde0e1A977f1e9b52717, 0x699e7071B721fA82aD60C488289fC5698727f5a3, 0x156404aBd52A2F025eF603d1293B4F26a0803f0f
 - Seats 5–9 (appeal): 0xa58F7b730fa1fe4a31061c3dbc2da17182d881B5, 0xf6329d7cbD81aaa03D927B0fccFD1c4947433A53, 0xe54155D1E996975B8Ca247fdE196a5012f434Ae4, 0x71A6E53d9C0498488aE5A3b59099670A3D9111E1, 0x0cdA4d5B04F538246817A02EBCE6F06650e432AA
 
-Aurora pins founding integrity and governs release approvals; Vestigium provides accountability commitments without publishing private conversations. Evidence and snapshot candidates bootstrap attestation; witness activation scales thresholds; elections separate three constituencies; governor manages proof upgrades; adapters and bond contracts govern settlement and disputes. Seats are not yet independently staffed.
+Aurora pins founding integrity and is designed to govern release approvals; Vestigium is designed to anchor accountability commitments without publishing private conversations and remains inactive at snapshot block 73141656. Mining remains paused. Evidence and snapshot candidates bootstrap attestation; witness activation scales thresholds; elections separate three constituencies; governor manages proof upgrades; adapters and bond contracts govern settlement and disputes. Seats are not yet independently staffed.
 
 Engineering record: six CI runs passed; native compilation Solidity 0.8.24/zksolc 1.5.15; mainnet fork rehearsal at block 73129187 matched 20/20 runtime bytecodes and tested rollback, foundation integrity, inactive Vestigium and paused mining. These are rehearsal results, not independent mainnet certification. Owner authorization and wallet signature were recorded; independent audit and formal constitutional approval remain unverified. Founding attesters are commonly controlled. No mining or production activation authorized. Immediate priority: controlled independent-node encrypted messaging tests without rewards. Pelavium remains experimental research, not activated cryptography.
 
