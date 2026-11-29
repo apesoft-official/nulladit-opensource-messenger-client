@@ -62,9 +62,9 @@ export class NulladitClient {
     );
 
     if (!response.ok) {
-      throw new Error(
-        `NULLADIT request rejected (${response.status})`
-      );
+      const error = new Error(`NULLADIT request rejected (${response.status})`);
+      error.status = response.status;
+      throw error;
     }
 
     return response.json();
@@ -133,17 +133,19 @@ export class NulladitClient {
   }
 
   async inbox() {
-    const signed = await signPayload(
-      this.keys.signing.privateKey,
-      inboxDomain,
-      {
-        account: this.identity,
-        nonce: nonce(),
-        expires: expires()
-      }
-    );
-
-    return this.post('/inbox', { signed });
+    const request = async ordered => {
+      const signed = await signPayload(this.keys.signing.privateKey, inboxDomain, {
+        account: this.identity, nonce: nonce(), expires: expires()
+      });
+      return this.post('/inbox', ordered ? {signed, include_sequence:true} : {signed});
+    };
+    try { return await request(true); }
+    catch (error) {
+      if (error.status !== 403) throw error;
+      // Older gateways reject the optional sequence field. Both requests
+      // require the same wallet session and a fresh signed device proof.
+      return request(false);
+    }
   }
 
   async decrypt(envelope) {
