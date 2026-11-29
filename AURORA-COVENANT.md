@@ -1,15 +1,15 @@
 # AURORA COVENANT — client integration boundary
 
-**STATUS: PROJECT CI REPORTS AURORA GRAPH RECEIPT AND CHILD ADDRESS RECONCILIATION; ARTIFACT IDENTITY AND PRODUCTION ACTIVATION NOT VERIFIED.** NOMC does not confer constitutional, governance, mining, or node privileges.
+**STATUS: PROJECT CI REPORTS ROOT AND 19 CHILD ADDRESSES RECONCILED AND 20/20 RUNTIME NATIVE HASHES MATCHED AT BLOCK 73141656; INDEPENDENT VERIFICATION AND PRODUCTION ACTIVATION NOT ESTABLISHED.** NOMC does not confer constitutional, governance, mining, or node privileges.
 
-Aurora Covenant is a proposed on-chain registry beneath the original eight NULLADIT contracts. Its candidate source and full review gates are documented in the private core and the PELAVIUM research repository. A future client may display a registry record only after the contract address, chain, approval result, artifact digest, manifest digest and revocation state are independently verified from trusted public configuration.
+Aurora Covenant is a designed on-chain registry with project-reported deployment evidence beneath the original eight NULLADIT contracts. Its candidate source and full review gates are documented in the private core and the PELAVIUM research repository. A future client may display a registry record only after the contract address, chain, approval result, artifact digest, manifest digest and revocation state are independently verified from trusted public configuration.
 
 The registry does not install updates or override operator choice. NOMC must not bundle governance keys, submit privileged actions, treat repository publication as approval, or silently adopt PELAVIUM code. No client integration or production dependency is authorized by this note.
 
 
 ## Vestigium
 
-The proposed [VESTIGIUM accountability contract](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md) is separate research code, not a client privilege or production dependency. It is designed to anchor opaque batch commitments and cannot authorize access to messages, relationships, or personal data. NOMC should not submit privileged contract actions or infer consent to surveillance from wallet connection.
+The deployed but inactive (per the dated project snapshot) [VESTIGIUM accountability contract](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md) is separate research code, not a client privilege or production dependency. It is designed to anchor opaque batch commitments and cannot authorize access to messages, relationships, or personal data. NOMC should not submit privileged contract actions or infer consent to surveillance from wallet connection.
 
 ## 28 November 2026 — subsequent evidence reconciliation
 
