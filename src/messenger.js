@@ -14,18 +14,34 @@ function stopPolling() {
   archiveLoaded = false; retryAt = 0; lastSyncError = '';
 }
 function archiveKey() { return contactScope + ':sent-ciphertext'; }
+const validSequence = n => Number.isSafeInteger(n) && n >= 0;
+function ordered(items) {
+  return [...items].sort((a,b) => {
+    const x=validSequence(a.sequence), y=validSequence(b.sequence);
+    if(x && y) return a.sequence-b.sequence;
+    if(x!==y) return x?1:-1;
+    return 0; // legacy entries have no reliable cross-direction sequence
+  });
+}
+function nodeLabel() {
+  const url=nodeBase();
+  return url.origin==='https://node.nulladit.org' ? 'Apesoft Frankfurt 001' : url.host;
+}
+function receiptLabel(m) {
+  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(validSequence(m.sequence)?'':' · Order unavailable');
+}
 function readArchive() {
   const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');
   if (!Array.isArray(entries) || entries.length > 5000) throw Error('Invalid local sent archive');
   return entries;
 }
-async function saveSent(api, peer, message, active) {
+async function saveSent(api, peer, message, sequence, scope) {
   const keys = await exportPublicKeys(api.keys);
-  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message}), api.identity, api.identity);
-  if (!active()) return;
-  const entries = readArchive();
-  if (entries.length >= 5000) throw Error('Local sent archive full; message accepted but not archived');
-  localStorage.setItem(archiveKey(), JSON.stringify([...entries,sealed]));
+  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence}), api.identity, api.identity);
+  const key=scope+':sent-ciphertext';
+  const entries=JSON.parse(localStorage.getItem(key)||'[]');
+  if (!Array.isArray(entries)||entries.length>=5000) throw Error('Message accepted, but local sent archive unavailable or full');
+  localStorage.setItem(key,JSON.stringify([...entries,sealed]));
 }
 function paintConversation() {
   const body = document.querySelector('.message-layout .chat-body');
@@ -38,7 +54,7 @@ function paintConversation() {
     row.className = 'message' + (m.mine ? ' mine' : '');
     const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = m.text;
     const receipt = document.createElement('div'); receipt.className = 'receipt';
-    receipt.textContent = m.mine ? 'Gateway accepted ciphertext; delivery not verified' : 'Decrypted from preview gateway; sender authentication relies on gateway';
+    receipt.textContent = receiptLabel(m);
     row.append(bubble,receipt); fragment.append(row);
   }
   if (!selected) { const p=document.createElement('p'); p.textContent='Select a saved contact or approve a new contact to begin.'; fragment.append(p); }
@@ -53,23 +69,25 @@ async function synchronize(api, active) {
       try {
         const item=JSON.parse(await api.decrypt(envelope));
         if (typeof item.peer==='string' && typeof item.text==='string' && contacts.has(item.peer))
-          saved.push({peer:item.peer,text:item.text,mine:true});
+          saved.push({peer:item.peer,text:item.text,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
       } catch { /* corrupt local archive entry is not trusted */ }
     }
     if (!active()) return;
-    history=[...saved,...history.filter(m=>!m.mine)]; archiveLoaded=true;
+    history=ordered([...saved,...history.filter(m=>!m.mine)]); archiveLoaded=true; paintConversation();
   }
   const result=await api.inbox();
   if (!Array.isArray(result.messages)) throw Error('Invalid inbox response');
   const incoming=[];
-  for (const envelope of result.messages) {
+  const sequences=result.sequences;
+  const hasSequence=Array.isArray(sequences)&&sequences.length===result.messages.length&&sequences.every(validSequence)&&new Set(sequences).size===sequences.length;
+  for (const [i,envelope] of result.messages.entries()) {
     if (!active()) return;
     if (!contacts.has(envelope.sender)) continue;
-    try { incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope)}); }
+    try { incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope),sequence:hasSequence?sequences[i]:null}); }
     catch { /* individual corrupt envelopes must not block other messages */ }
   }
   if (!active()) return;
-  const next=[...history.filter(m=>m.mine),...incoming];
+  const next=ordered([...history.filter(m=>m.mine),...incoming]);
   if (JSON.stringify(next)!==JSON.stringify(history)) {history=next;paintConversation();}
 }
 function startPolling(state) {
@@ -158,7 +176,7 @@ export function messengerView(state, esc) {
       <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2><p>${esc(health)}</p>
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval</button>` : ''}</header>
       <div class="chat-body">
-        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${m.mine?'Gateway accepted ciphertext; delivery not verified':'Decrypted from preview gateway; sender authentication relies on gateway'}</div></div>`).join('')}
+        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
@@ -196,7 +214,7 @@ export function bindMessenger(state, render) {
       if(contacts.has(id)&&contacts.get(id)!==key)throw new Error('Withdraw approval before replacing a trusted key');
       const result=await api.setContact(id);
       if(result.accepted!==true)throw new Error('Approval not confirmed');
-      if(active()){contacts.set(id,key);selected=id;persistContacts();feedback='Approval accepted and saved on this device. Your contact must also approve you.';}
+      if(active()){contacts.set(id,key);selected=id;persistContacts();archiveLoaded=false;feedback='Approval accepted and saved on this device. Your contact must also approve you.';}
     });
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
@@ -211,9 +229,12 @@ export function bindMessenger(state, render) {
       if(!key||!message.trim()||message.length>2000)throw new Error('Valid message and approved contact required');
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
+      const scope=contactScope;
       const result=await api.send(id,key,message);
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
-      if(active()){history.push({peer:id,mine:true,text:message});feedback='Gateway accepted ciphertext'; await saveSent(api,id,message,active);}
+      const sequence=validSequence(result.index)?result.index:null;
+      await saveSent(api,id,message,sequence,scope);
+      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence}]);feedback='Gateway accepted ciphertext';}
     });
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
