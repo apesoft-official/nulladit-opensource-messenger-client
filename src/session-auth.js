@@ -77,7 +77,9 @@ async function post(path, body) {
   });
 
   if (!response.ok) {
-    throw new Error(`NULLADIT authentication rejected (${response.status})`);
+    const error = new Error(`NULLADIT authentication rejected at ${path} (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
@@ -324,8 +326,9 @@ export async function authenticateWallet(provider, wallet) {
       selected = identity;
       challenge = result;
       break;
-    } catch {
-      // Only locally stored identities are attempted.
+    } catch (error) {
+      // Do not interpret network, throttling or server failures as a missing account.
+      if (error.status !== 403) throw error;
     }
   }
 
