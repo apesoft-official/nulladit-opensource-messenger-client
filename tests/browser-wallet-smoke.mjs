@@ -100,7 +100,8 @@ try{
   assert.equal(await page.getByLabel('Verified public encryption key').inputValue(),key);
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
-  await page.getByText('Approval accepted. Your contact must also approve you.').waitFor();
+  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  assert.equal(approved,true,'gateway must receive the signed contact approval before sending');
   await page.getByLabel('Message',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
