@@ -13,6 +13,7 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let registeredIdentity=null, loginChallenge=null;
 const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -49,7 +50,16 @@ await page.route('https://node.nulladit.org/**',async route=>{
     const message=['NULLADIT Permanent Network Name','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Offer: '+body.offer_token,'Chain ID: 324','This name is permanent and cannot be transferred, renamed, or reused.'].join('\n');
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
+    registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
+  }else if(path==='/wallet/login/challenge'){
+    assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
+    loginChallenge={nonce,expires,message:['NULLADIT Experimental Preview','Action: Sign in to messaging account','Identity: '+registeredIdentity,'Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
+    result=loginChallenge;
+  }else if(path==='/wallet/login'){
+    assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
+    assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
+    result={token:session,identity:registeredIdentity,expires};
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
@@ -86,7 +96,11 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
+  const beforeNewUser=requests.length, beforeNewSign=signed;
   await page.locator('#connect-node').click();
+  await page.getByText(/No matching local messaging identity/).waitFor();
+  assert.equal(requests.length,beforeNewUser);assert.equal(signed,beforeNewSign);
+  await page.locator('#create-messaging-account').click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
@@ -111,6 +125,25 @@ try{
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);assert.equal(sent,1);assert.equal(signed,4);
+  const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('nulladit-preview-identity-v1',1);
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const db=open.result;const tx=db.transaction('identities','readonly');
+      const req=tx.objectStore('identities').getAll();
+      req.onerror=()=>reject(req.error);
+      req.onsuccess=async()=>{try{assertSingle(req.result);const record=req.result[0];const raw=await crypto.subtle.exportKey('raw',record.keys.encryption.publicKey);resolve({identity:record.identity,key:btoa(String.fromCharCode(...new Uint8Array(raw)))});}catch(e){reject(e);}finally{db.close();}};
+    };
+    function assertSingle(records){if(records.length!==1)throw Error('Expected exactly one stored identity');}
+  }));
+  const original=await readDeviceKey(), beforeReturn=requests.length;
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await page.locator('#connect-and-authenticate').click();
+  await page.locator('#connect-node').click();
+  await page.locator('#show-key').waitFor();
+  assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
+  assert.deepEqual(await readDeviceKey(),original);
+  assert.equal(signed,6);
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
