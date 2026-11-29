@@ -334,7 +334,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     }
   }
 
-  if (!selected || !challenge) {
+  // A successful HTTP response for an identity is not evidence of absence,
+  // even if its challenge body is malformed. Never route that case to setup.
+  if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
     throw new Error('No matching local messaging identity. If you already have an account, use the original browser, profile and website origin containing your device keys. Do not create a replacement account.');
   }
