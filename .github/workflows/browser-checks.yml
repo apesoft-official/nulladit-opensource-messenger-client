@@ -10,6 +10,11 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Match the Playwright package below; browser binaries and OS libraries
+    # are preinstalled, avoiding runner apt mirror stalls.
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +24,8 @@ jobs:
       - run: npm run build
       - run: node --test tests/local-tools.test.js
       - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
-      - run: npx playwright install --with-deps chromium
+      - name: Verify preinstalled Chromium
+        run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
           npm run preview -- --port 4173 > /tmp/nulladit-preview.log 2>&1 &
           npm run preview -- --port 8765 > /tmp/nulladit-local-preview.log 2>&1 &
