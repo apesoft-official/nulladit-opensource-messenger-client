@@ -143,7 +143,7 @@ export class NulladitClient {
       }
     );
 
-    return this.post('/inbox', { signed });
+    return this.post('/inbox', { signed, include_sequence: true });
   }
 
   async decrypt(envelope) {
