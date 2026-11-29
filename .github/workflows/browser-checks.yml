@@ -34,11 +34,26 @@ jobs:
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-startup-smoke.mjs
+      # The Playwright container does not include the zip CLI.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Package tested public website
         run: |
-          test -f dist/index.html
-          cd dist
-          zip -qr ../nulladit-web-deploy.zip .
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("dist")
+          assert (root / "index.html").is_file(), "Missing tested index.html"
+          with ZipFile("nulladit-web-deploy.zip", "w", compression=ZIP_DEFLATED) as archive:
+              for file in sorted(root.rglob("*")):
+                  if file.is_file():
+                      archive.write(file, file.relative_to(root).as_posix())
+          with ZipFile("nulladit-web-deploy.zip") as archive:
+              assert "index.html" in archive.namelist(), "Missing root index.html"
+              assert archive.testzip() is None, "ZIP integrity check failed"
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: nulladit-web-deploy
