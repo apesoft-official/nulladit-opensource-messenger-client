@@ -13,6 +13,7 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let gatewayHealth='valid';
 const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -53,7 +54,10 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
-  else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
+  else if(path==='/health'){
+    if(gatewayHealth==='unavailable'){await route.fulfill({status:404,json:{error:'test gateway unavailable'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173'}});return;}
+    result=gatewayHealth==='valid'?{service:'NULLADIT',status:'experimental-local-preview'}:{service:'unexpected',status:'ok'};
+  }
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   if(path==='/setup/challenge')globalThis.challengeExpires=expires;
@@ -84,6 +88,28 @@ try{
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
+    if(tab==='active-nodes'){
+      await page.getByRole('heading',{name:'Apesoft founding gateway',exact:true}).waitFor();
+      await page.getByText('https://node.nulladit.org',{exact:true}).waitFor();
+      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
+      await page.getByText('Identity verification pending',{exact:true}).waitFor();
+      assert.equal(await page.getByText('Apesoft Relay 001',{exact:true}).count(),0);
+      assert.equal(await page.getByText('Apesoft Relay 002',{exact:true}).count(),0);
+      for(const mode of ['unavailable','unexpected']){
+        gatewayHealth=mode;
+        const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/health'&&r.request().method()==='GET');
+        await page.locator('#refresh-founding-health').click();
+        await response;
+        await page.getByText('Gateway unreachable or health response unverified',{exact:true}).waitFor();
+        await page.getByText('Identity verification pending',{exact:true}).waitFor();
+        assert.equal(await page.getByText('Gateway reachable · preview service',{exact:true}).count(),0);
+      }
+      gatewayHealth='valid';
+      await page.locator('#refresh-founding-health').click();
+      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
+      assert.equal(signed,2,'health checks must not request wallet signatures');
+      console.log('Founding gateway health: reachable, HTTP failure, unexpected body and recovery passed; identity remains unverified');
+    }
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
   await page.locator('#connect-node').click();
