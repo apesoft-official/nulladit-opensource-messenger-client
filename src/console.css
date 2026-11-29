@@ -740,3 +740,27 @@ h3 {
 .local-tools form {display:grid;gap:10px;}
 .local-tools .wallet-address {overflow-wrap:anywhere;font-family:monospace;}
 .local-tools .contact-row {display:grid;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);}
+
+/* Messenger viewport: override landing-page width and adapt to actual content space. */
+body:has(#app:not([hidden])) { max-width: none; padding: 0; margin: 0; }
+.console-shell { width: 100%; max-width: 100%; }
+.console-main { container-type: inline-size; }
+.message-layout { grid-template-columns: minmax(0, 330px) minmax(0, 1fr); }
+.contact-panel, .chat-panel { min-width: 0; }
+.contact-panel { overflow: auto; overflow-wrap: anywhere; }
+.chat-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+.bubble { max-width: min(100%, 520px); }
+.composer { grid-template-columns: minmax(0, 1fr) auto; }
+@container (max-width: 750px) {
+  .message-layout { grid-template-columns: minmax(0, 1fr); height: auto; width: calc(100% - 24px); }
+  .contact-panel { max-height: none; }
+  .chat-panel { min-height: 420px; height: min(680px, 75vh); }
+}
+@media (max-width: 1100px) {
+  body:has(#app:not([hidden])) { overflow: auto; }
+  .console-shell { grid-template-columns: minmax(0, 1fr); }
+  .console-sidebar nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
+  .console-main { height: auto; min-height: 0; }
+  .sidebar-foot { margin-top: 12px; }
+  .brand { margin-bottom: 12px; }
+}
