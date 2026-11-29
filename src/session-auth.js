@@ -38,7 +38,9 @@ async function assertWalletContext(provider, wallet) {
 }
 
 export async function signOnEra(provider, wallet, message, expires) {
-  await ensureEra(provider, wallet);
+  // The challenge belongs to the wallet context already established by the caller.
+  // Do not silently switch networks again after that challenge was issued.
+  await assertWalletContext(provider, wallet);
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
   const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
@@ -354,7 +356,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   });
 
   if (
-    typeof session.token !== 'string' ||
+    typeof session?.token !== 'string' ||
     !NONCE.test(session.token) ||
     session.identity !== selected ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
