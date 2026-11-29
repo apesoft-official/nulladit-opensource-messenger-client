@@ -28,12 +28,12 @@ Privacy is not a privilege conferred by an intermediary. NULLADIT seeks to make 
 | [PELAVIUM](https://github.com/apesoft-official/nulladit-pelavium) | Experimental privacy research, not deployed |
 
 
-Aurora graph deployment was reported on November 27, 2026, without verified production integration; see [AURORA-COVENANT.md](AURORA-COVENANT.md) for the client privilege boundary.
+Aurora graph deployment on November 27, 2026 was reconciled by project CI, including all nineteen children and 20/20 matching runtime native hashes at block 73141656, without independent verification or verified production integration; see [AURORA-COVENANT.md](AURORA-COVENANT.md) for the client privilege boundary.
 
 Developed by **Apesoft Canada** · **Inviolable Conversations**
 
 
-The proposed [VESTIGIUM accountability contract](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md) is research-only and grants no access to protected data.
+The deployed but inactive (per the dated project snapshot) [VESTIGIUM accountability contract](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md) is research-only and grants no access to protected data.
 
 ## VESTIGIUM — Evidence without surveillance
 
@@ -46,6 +46,6 @@ See the [NULL22 Representation and Node Service Compensation policy](TOKEN-REPRE
 
 ## NSELCBA client boundary
 
-The Node Service Exchange Lawful Canadian Barter Attestation (NSELCBA) is a separate, research-only node-operator attestation. A standalone deployment was reported on November 28, 2026, without verified production integration. It is not part of NOMC sign-in, message delivery, recipient access, or client installation. See [the client compatibility boundary](docs/NSELCBA-COMPATIBILITY.md).
+The Node Service Exchange Lawful Canadian Barter Attestation (NSELCBA) is a separate, research-only node-operator attestation. Project CI reconciled the standalone deployment receipt and runtime native hash on November 28, 2026 at block 73141656; independent review and production integration remain outstanding. See the [dated deployment bulletin](https://github.com/apesoft-official/nulladit-pelavium/blob/dfbad1266e7e37bd3bc8e7d90a82b62a86e598c2/docs/AURORA-DEPLOYMENT-2026-11-27.md). It is not part of NOMC sign-in, message delivery, recipient access, or client installation. See [the client compatibility boundary](docs/NSELCBA-COMPATIBILITY.md).
 
 See [the consolidated deployment and whitepaper bulletin](WHITEPAPER-DEPLOYMENT-UPDATE-2026-11-28.md) for recorded addresses and evidence limitations. No mining or production activation is implied.
