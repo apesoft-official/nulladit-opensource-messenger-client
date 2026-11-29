@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
@@ -22,9 +22,10 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
     if(path==='/wallet/login/challenge'){
       if(status!==200)return response({},status);
       if(body.identity!=='alice'||body.wallet!==A)return response({},403);
+      if(chainChangeAfterChallenge)chain='0x1';
       return response({nonce,expires,message:['NULLADIT Experimental Preview','Action: Sign in to messaging account','Identity: alice','Wallet: '+A,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')});
     }
-    if(path==='/wallet/login'){if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
+    if(path==='/wallet/login'){if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return response({revoked:true});
     if(path==='/setup/challenge')return response({},403);
     throw Error('Unexpected request '+path);
@@ -62,3 +63,6 @@ test('session for different account is rejected without setup',async()=>{const f
 
 test('challenge expiring during wallet approval is never submitted',async()=>{const f=await fixture({expireDuringSign:true});await assert.rejects(f.auth(f.provider,A),/expired while awaiting wallet approval/);assert.equal(f.signs(),1);assert.deepEqual(f.calls,['/wallet/login/challenge']);});
 test('network switch during login revokes the returned session',async()=>{const f=await fixture({chainChangeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/Switch to ZKsync Era/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
+
+test('network change after challenge issuance is not silently switched back',async()=>{const f=await fixture({chainChangeAfterChallenge:true});await assert.rejects(f.auth(f.provider,A),/Switch to ZKsync Era/);assert.equal(f.signs(),0);assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(await f.provider.request({method:'eth_chainId'}),'0x1');});
+test('null gateway session is rejected explicitly without setup or key writes',async()=>{const f=await fixture({nullSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
