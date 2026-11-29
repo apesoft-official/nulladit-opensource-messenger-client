@@ -90,7 +90,11 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
-    assert.equal(gatewayAttempts > 0, true, 'network sign-in should request a challenge from the gateway');
+    assert.equal(gatewayAttempts, 0, 'empty local storage must not trigger automatic setup');
+    await page.locator('#create-messaging-account').click();
+    await page.getByText(/Account creation incomplete:/).waitFor();
+    assert.equal(gatewayAttempts, 1, 'only explicit account creation requests a setup challenge');
+    assert.equal(localSignatures.length, 1, 'unavailable challenge must not trigger another signature');
     assert.deepEqual(errors, []);
     console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, local signature verified, gateway failure stayed fail-closed`);
   } catch (error) {
