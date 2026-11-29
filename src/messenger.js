@@ -19,7 +19,7 @@ function ordered(items) {
   return [...items].sort((a,b) => {
     const x=validSequence(a.sequence), y=validSequence(b.sequence);
     if(x && y) return a.sequence-b.sequence;
-    if(x!==y) return x?1:-1;
+    if(x!==y) return x?-1:1;
     return 0; // legacy entries have no reliable cross-direction sequence
   });
 }
@@ -28,7 +28,7 @@ function nodeLabel() {
   return url.origin==='https://node.nulladit.org' ? 'Apesoft Frankfurt 001' : url.host;
 }
 function receiptLabel(m) {
-  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(validSequence(m.sequence)?'':' · Order unavailable');
+  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(validSequence(m.sequence)?'':' · Legacy history (position unknown)');
 }
 function readArchive() {
   const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');
@@ -57,6 +57,7 @@ function paintConversation() {
     receipt.textContent = receiptLabel(m);
     row.append(bubble,receipt); fragment.append(row);
   }
+  if (history.some(m=>m.peer===selected&&!validSequence(m.sequence))) { const p=document.createElement('p'); p.textContent='Legacy messages without a recorded sequence are shown separately at the end; their original position cannot be verified.'; fragment.prepend(p); }
   if (!selected) { const p=document.createElement('p'); p.textContent='Select a saved contact or approve a new contact to begin.'; fragment.append(p); }
   body.replaceChildren(fragment);
   body.scrollTop = nearBottom ? body.scrollHeight : offset;
@@ -176,6 +177,7 @@ export function messengerView(state, esc) {
       <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2><p>${esc(health)}</p>
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval</button>` : ''}</header>
       <div class="chat-body">
+        ${history.some(m=>m.peer===selected&&!validSequence(m.sequence))?'<p>Legacy messages without a recorded sequence are shown at the end; their original position cannot be verified.</p>':''}
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
@@ -234,7 +236,7 @@ export function bindMessenger(state, render) {
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
       const sequence=validSequence(result.index)?result.index:null;
       await saveSent(api,id,message,sequence,scope);
-      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence}]);feedback='Gateway accepted ciphertext';}
+      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
     });
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
