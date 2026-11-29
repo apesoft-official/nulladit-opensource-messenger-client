@@ -50,6 +50,10 @@ The Node Service Exchange Lawful Canadian Barter Attestation (NSELCBA) is a sepa
 
 See [the consolidated deployment and whitepaper bulletin](WHITEPAPER-DEPLOYMENT-UPDATE-2026-11-28.md) for recorded addresses and evidence limitations. No mining or production activation is implied.
 
+## Hybrid messaging integration status (November 29, 2026)
+
+A temporary-wallet bidirectional hybrid messaging test passed in an isolated research fixture. The official browser messenger integration remains pending, and no public client release is established by this result. See the [test record](HYBRID-MESSAGING-INTEGRATION-UPDATE-2026-11-29.md).
+
 ## Security and assurance
 
 See [NULLADIT assurance and security readiness](ASSURANCE.md) for the review framework, release requirements and current limits of assurance. Readiness is not independent certification or attestation.
