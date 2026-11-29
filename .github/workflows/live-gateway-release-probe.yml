@@ -1,4 +1,4 @@
-name: Read-only live gateway release probe
+name: Live gateway and ephemeral setup release probe
 on:
   pull_request:
     branches: [fix/founding-gateway-health-display]
@@ -59,7 +59,7 @@ jobs:
                   if (!location) throw new Error('Missing redirect location');
                   const next=new URL(location,url);
                   const safe=origins.includes(next.origin) && next.pathname==='/' && next.searchParams.get('client')==='1' && !next.username && !next.password;
-                  console.log(JSON.stringify({label:'website redirect '+origin,status:res.status,allowedTarget:safe}));
+                  console.log(JSON.stringify({label:'website redirect '+origin,status:res.status,allowedTarget:safe,accessLogin:next.hostname.endsWith('.cloudflareaccess.com')||next.pathname.startsWith('/cdn-cgi/access/'),canonicalTarget:next.origin===origins[0],clientQueryPreserved:next.searchParams.get('client')==='1'}));
                   await res.body?.cancel();
                   if (!safe) throw new Error('Unexpected website redirect');
                   url=next; continue;
@@ -104,7 +104,7 @@ jobs:
               }
               return {pass:res.ok && valid && (allow===origin || allow==='*'), validPreviewHealth:valid, cors:allow===origin?'exact':allow==='*'?'wildcard':'missing-or-mismatch'};
             });
-            for (const path of ['/setup/challenge','/wallet/login/challenge']) {
+            for (const path of (origin===origins[0]?['/setup/challenge','/wallet/login/challenge','/wallet/login','/submit','/inbox','/contacts']:['/setup/challenge','/wallet/login/challenge'])) {
               await probe('preflight '+origin+' '+path, gateway+path, {method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}}, async res => {
                 const allow = res.headers.get('access-control-allow-origin');
                 const credentials = res.headers.get('access-control-allow-credentials')==='true';
