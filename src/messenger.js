@@ -8,10 +8,11 @@ let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
 const POLL_MS = 5000;
+let lastRenderedContact = '';
 function stopPolling() {
   if (pollTimer !== null) clearTimeout(pollTimer);
   pollTimer = null; pollSession = null; pollGeneration++; pollInFlight = false;
-  archiveLoaded = false; retryAt = 0; lastSyncError = '';
+  archiveLoaded = false; retryAt = 0; lastSyncError = ''; lastRenderedContact = '';
 }
 function archiveKey() { return contactScope + ':sent-ciphertext'; }
 const validSequence = n => Number.isSafeInteger(n) && n >= 0;
@@ -39,9 +40,13 @@ async function saveSent(api, peer, message, sequence, scope) {
   const keys = await exportPublicKeys(api.keys);
   const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence}), api.identity, api.identity);
   const key=scope+':sent-ciphertext';
-  const entries=JSON.parse(localStorage.getItem(key)||'[]');
-  if (!Array.isArray(entries)||entries.length>=5000) throw Error('Message accepted, but local sent archive unavailable or full');
-  localStorage.setItem(key,JSON.stringify([...entries,sealed]));
+  const append = () => {
+    const entries=JSON.parse(localStorage.getItem(key)||'[]');
+    if (!Array.isArray(entries)||entries.length>=5000) throw Error('Message accepted, but local sent archive unavailable or full');
+    localStorage.setItem(key,JSON.stringify([...entries,sealed]));
+  };
+  if (navigator.locks?.request) await navigator.locks.request(key,append);
+  else append();
 }
 function paintConversation() {
   const body = document.querySelector('.message-layout .chat-body');
@@ -76,6 +81,7 @@ async function synchronize(api, active) {
     if (!active()) return;
     history=ordered([...saved,...history.filter(m=>!m.mine)]); archiveLoaded=true; paintConversation();
   }
+  if (!active()) return;
   const result=await api.inbox();
   if (!Array.isArray(result.messages)) throw Error('Invalid inbox response');
   const incoming=[];
@@ -103,7 +109,7 @@ function startPolling(state) {
       if (!busy && !pollInFlight && navigator.onLine && !document.hidden && state.tab==='messages' && Date.now()>=retryAt) {
         pollInFlight=true;
         const record=await loadIdentity(identity);
-        if (!active() || !record?.keys) return;
+        if (!active() || !record?.keys || busy) return;
         const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
         const version=activityVersion;
         await synchronize(api,()=>active()&&!busy&&version===activityVersion);
@@ -186,6 +192,11 @@ export function messengerView(state, esc) {
 }
 export function bindMessenger(state, render) {
   startPolling(state);
+  const chatBody=document.querySelector('.message-layout .chat-body');
+  if(chatBody && lastRenderedContact!==selected) {
+    chatBody.scrollTop=chatBody.scrollHeight;
+    lastRenderedContact=selected;
+  }
   const on=(id,event,fn)=>document.querySelector(id)?.addEventListener(event,fn);
   const task=async work=>{
     if(busy||!state.session)return;
@@ -235,8 +246,9 @@ export function bindMessenger(state, render) {
       const result=await api.send(id,key,message);
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
       const sequence=validSequence(result.index)?result.index:null;
-      await saveSent(api,id,message,sequence,scope);
       if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
+      try { await saveSent(api,id,message,sequence,scope); }
+      catch { if(active()) feedback='Message accepted by node, but local history could not be saved. Do not resend automatically.'; }
     });
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
