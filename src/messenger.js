@@ -140,7 +140,7 @@ export function messengerView(state, esc) {
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
       <p>Your account: <strong>${esc(state.identity)}</strong></p>
-      <button id="show-key" ${disabled}>Show my public encryption key</button>
+      <button id="show-key" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       ${publicKey ? `<p style="overflow-wrap:anywhere">${esc(publicKey)}</p>` : ''}
       <p>Exchange account IDs and encryption keys through an independently trusted channel. Both users must approve each other.</p>
       <form id="contact-form" class="contact-form">
@@ -180,9 +180,12 @@ export function bindMessenger(state, render) {
     } catch(e){if(active())feedback=e.message||'Request failed';}
     finally{if(active()){busy=false;render();}}
   };
-  on('#show-key','click',()=>task(async(api,active)=>{
-    const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
-  }));
+  on('#show-key','click',()=>{
+    if(publicKey){ publicKey=''; render(); return; }
+    task(async(api,active)=>{
+      const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
+    });
+  });
   on('#contact-form','submit',event=>{
     event.preventDefault();
     const data=new FormData(event.currentTarget);
