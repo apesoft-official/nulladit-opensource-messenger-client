@@ -607,7 +607,7 @@ async function connectBrowserWallet() {
   }
 }
 
-async function connectNodeSession() {
+async function connectNodeSession(createAccount = false) {
   if (!state.wallet || state.session || state.authBusy) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
@@ -616,7 +616,7 @@ async function connectNodeSession() {
   state.walletError = '';
   renderConsole();
   try {
-    const result = await authenticateWallet(provider, wallet);
+    const result = await authenticateWallet(provider, wallet, { createAccount });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -624,7 +624,7 @@ async function connectNodeSession() {
       state.setupToken = result.setupToken;
       state.setupExpires = result.setupExpires;
       const offer = await generateNameOffer(result.setupToken);
-      if (attempt !== authGeneration) return;
+      if (attempt !== authGeneration) { await revokeSetupSession(result.setupToken); return; }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
       state.showAccountSetup = true;
@@ -645,7 +645,7 @@ async function connectNodeSession() {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
-    state.walletError = 'Messaging sign-in incomplete: ' + (error?.message || 'Connection failed') + '. No messaging signature was requested without a valid gateway challenge. Local wallet access remains available; retry when the gateway is online.';
+    state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
@@ -683,7 +683,8 @@ function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
   if (state.session) bindMessenger(state, renderConsole);
-  document.querySelector('#connect-node')?.addEventListener('click', connectNodeSession);
+  document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
   document.querySelector('#connect-wallet')
     ?.addEventListener('click', connectBrowserWallet);
@@ -854,7 +855,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode</h3><p>Your wallet has unlocked this device only. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode</h3><p>Your wallet has unlocked this device only. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><button id="create-messaging-account" class="secondary" ${state.authBusy ? 'disabled' : ''}>Create a new messaging account (new users only)</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
         ${view()}
       </main>
     </div>
