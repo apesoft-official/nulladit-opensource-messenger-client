@@ -43,6 +43,8 @@ export async function signOnEra(provider, wallet, message, expires) {
     throw new Error('Signing challenge expired; request a fresh challenge');
   const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   await assertWalletContext(provider, wallet);
+  if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+    throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
   return signature;
 }
 
