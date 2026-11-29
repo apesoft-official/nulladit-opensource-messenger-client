@@ -1,19 +1,146 @@
 import { NulladitClient } from './api.js';
 import { loadIdentity } from './key-storage.js';
-import { exportPublicKeys } from './crypto.js';
+import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', health = 'Not checked', balance = '';
+let contactScope = '';
+let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
+let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
+const POLL_MS = 5000;
+function stopPolling() {
+  if (pollTimer !== null) clearTimeout(pollTimer);
+  pollTimer = null; pollSession = null; pollGeneration++; pollInFlight = false;
+  archiveLoaded = false; retryAt = 0; lastSyncError = '';
+}
+function archiveKey() { return contactScope + ':sent-ciphertext'; }
+function readArchive() {
+  const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');
+  if (!Array.isArray(entries) || entries.length > 5000) throw Error('Invalid local sent archive');
+  return entries;
+}
+async function saveSent(api, peer, message, active) {
+  const keys = await exportPublicKeys(api.keys);
+  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message}), api.identity, api.identity);
+  if (!active()) return;
+  const entries = readArchive();
+  if (entries.length >= 5000) throw Error('Local sent archive full; message accepted but not archived');
+  localStorage.setItem(archiveKey(), JSON.stringify([...entries,sealed]));
+}
+function paintConversation() {
+  const body = document.querySelector('.message-layout .chat-body');
+  if (!body) return;
+  const nearBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+  const offset = body.scrollTop;
+  const fragment = document.createDocumentFragment();
+  for (const m of history.filter(m=>m.peer===selected)) {
+    const row = document.createElement('div');
+    row.className = 'message' + (m.mine ? ' mine' : '');
+    const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = m.text;
+    const receipt = document.createElement('div'); receipt.className = 'receipt';
+    receipt.textContent = m.mine ? 'Gateway accepted ciphertext; delivery not verified' : 'Decrypted from preview gateway; sender authentication relies on gateway';
+    row.append(bubble,receipt); fragment.append(row);
+  }
+  if (!selected) { const p=document.createElement('p'); p.textContent='Select a saved contact or approve a new contact to begin.'; fragment.append(p); }
+  body.replaceChildren(fragment);
+  body.scrollTop = nearBottom ? body.scrollHeight : offset;
+}
+async function synchronize(api, active) {
+  if (!archiveLoaded) {
+    const saved = [];
+    for (const envelope of readArchive()) {
+      if (!active()) return;
+      try {
+        const item=JSON.parse(await api.decrypt(envelope));
+        if (typeof item.peer==='string' && typeof item.text==='string' && contacts.has(item.peer))
+          saved.push({peer:item.peer,text:item.text,mine:true});
+      } catch { /* corrupt local archive entry is not trusted */ }
+    }
+    if (!active()) return;
+    history=[...saved,...history.filter(m=>!m.mine)]; archiveLoaded=true;
+  }
+  const result=await api.inbox();
+  if (!Array.isArray(result.messages)) throw Error('Invalid inbox response');
+  const incoming=[];
+  for (const envelope of result.messages) {
+    if (!active()) return;
+    if (!contacts.has(envelope.sender)) continue;
+    try { incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope)}); }
+    catch { /* individual corrupt envelopes must not block other messages */ }
+  }
+  if (!active()) return;
+  const next=[...history.filter(m=>m.mine),...incoming];
+  if (JSON.stringify(next)!==JSON.stringify(history)) {history=next;paintConversation();}
+}
+function startPolling(state) {
+  if (pollSession===state.session) return;
+  stopPolling();
+  pollSession=state.session;
+  const token=state.session, identity=state.identity, generation=pollGeneration;
+  const active=()=>generation===pollGeneration && state.session===token && state.sessionExpires*1000>Date.now();
+  const tick=async()=>{
+    if (!active()) return;
+    try {
+      if (!busy && !pollInFlight && navigator.onLine && !document.hidden && state.tab==='messages' && Date.now()>=retryAt) {
+        pollInFlight=true;
+        const record=await loadIdentity(identity);
+        if (!active() || !record?.keys) return;
+        const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
+        const version=activityVersion;
+        await synchronize(api,()=>active()&&!busy&&version===activityVersion);
+        if (active()) { lastSyncError=''; const el=document.querySelector('#auto-inbox-status'); if(el)el.textContent='Inbox updates automatically'; }
+      }
+    } catch(e) {
+      if(active()) {
+        retryAt=Date.now()+60000;
+        lastSyncError='Automatic inbox paused; retrying shortly';
+        const el=document.querySelector('#auto-inbox-status'); if(el)el.textContent=lastSyncError;
+      }
+    } finally {
+      if(active()) {pollInFlight=false;pollTimer=setTimeout(tick,POLL_MS);}
+    }
+  };
+  pollTimer=setTimeout(tick,0);
+}
+function storageScope(state) {
+  if (!state.session || !state.identity || !/^0x[0-9a-f]{40}$/i.test(state.wallet || '')) return '';
+  return 'nulladit:verified-contacts:v1:' + nodeBase().origin + ':324:' + state.wallet.toLowerCase() + ':' + state.identity;
+}
+function restoreContacts(state) {
+  const scope = storageScope(state);
+  if (scope === contactScope) return;
+  contacts.clear(); history = []; selected = ''; publicKey = '';
+  contactScope = scope;
+  if (!scope) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(scope) || '[]');
+    if (!Array.isArray(saved) || saved.length > 1000) throw Error('Invalid stored contacts');
+    for (const entry of saved) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [id,key] = entry;
+      if (typeof id === 'string' && /^[a-z0-9_-]{3,32}$/.test(id) && id !== state.identity &&
+          typeof key === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(key) && atob(key).length === 32) contacts.set(id,key);
+    }
+    selected = contacts.keys().next().value || '';
+  } catch { contacts.clear(); selected = ''; feedback = 'Saved contacts could not be restored'; }
+}
+function persistContacts() {
+  if (!contactScope) throw Error('Authenticated contact storage unavailable');
+  localStorage.setItem(contactScope, JSON.stringify([...contacts]));
+}
 export function resetMessenger() {
+  stopPolling();
+  contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; health = 'Not checked'; balance = '';
 }
 export function messengerView(state, esc) {
+  restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
       <p>Your account: <strong>${esc(state.identity)}</strong></p>
-      <button id="show-key" ${disabled}>Show my public encryption key</button>
+      <button id="show-key" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       ${publicKey ? `<p style="overflow-wrap:anywhere">${esc(publicKey)}</p>` : ''}
       <p>Exchange account IDs and encryption keys through an independently trusted channel. Both users must approve each other.</p>
       <form id="contact-form" class="contact-form">
@@ -25,25 +152,26 @@ export function messengerView(state, esc) {
       ${[...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('')}
       <button id="refresh-inbox" ${disabled}>Refresh inbox</button>
       <button id="gateway-health" ${disabled}>Check gateway</button>
-      <p role="status">${esc(feedback)}</p>
+      <p role="status">${esc(feedback)}</p><p id="auto-inbox-status" role="status">${esc(lastSyncError || "Inbox updates automatically")}</p>
     </aside>
     <section class="chat-panel">
       <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2><p>${esc(health)}</p>
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval</button>` : ''}</header>
       <div class="chat-body">
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${m.mine?'Gateway accepted ciphertext; delivery not verified':'Decrypted from preview gateway; sender authentication relies on gateway'}</div></div>`).join('')}
-        ${!selected ? '<p>Approve a contact to begin.</p>' : ''}
+        ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
 export function bindMessenger(state, render) {
+  startPolling(state);
   const on=(id,event,fn)=>document.querySelector(id)?.addEventListener(event,fn);
   const task=async work=>{
     if(busy||!state.session)return;
     const token=state.session, identity=state.identity;
     const active=()=>state.session===token && state.sessionExpires*1000>Date.now();
-    busy=true;feedback='';render();
+    activityVersion++; busy=true;feedback='';render();
     try {
       const record=await loadIdentity(identity);
       if(!active()||!record?.keys)throw new Error('Session or local device keys unavailable');
@@ -52,9 +180,12 @@ export function bindMessenger(state, render) {
     } catch(e){if(active())feedback=e.message||'Request failed';}
     finally{if(active()){busy=false;render();}}
   };
-  on('#show-key','click',()=>task(async(api,active)=>{
-    const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
-  }));
+  on('#show-key','click',()=>{
+    if(publicKey){ publicKey=''; render(); return; }
+    task(async(api,active)=>{
+      const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
+    });
+  });
   on('#contact-form','submit',event=>{
     event.preventDefault();
     const data=new FormData(event.currentTarget);
@@ -65,34 +196,27 @@ export function bindMessenger(state, render) {
       if(contacts.has(id)&&contacts.get(id)!==key)throw new Error('Withdraw approval before replacing a trusted key');
       const result=await api.setContact(id);
       if(result.accepted!==true)throw new Error('Approval not confirmed');
-      if(active()){contacts.set(id,key);selected=id;feedback='Approval accepted. Your contact must also approve you.';}
+      if(active()){contacts.set(id,key);selected=id;persistContacts();feedback='Approval accepted and saved on this device. Your contact must also approve you.';}
     });
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
   on('#withdraw-contact','click',()=>{const id=selected;task(async(api,active)=>{
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
-    if(active()){contacts.delete(id);history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
+    if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
   });});
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
       if(!key||!message.trim()||message.length>2000)throw new Error('Valid message and approved contact required');
+      if (!archiveLoaded) await synchronize(api,active);
+      if (!active()) return;
       const result=await api.send(id,key,message);
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
-      if(active()){history.push({peer:id,mine:true,text:message});feedback='Gateway accepted ciphertext';}
+      if(active()){history.push({peer:id,mine:true,text:message});feedback='Gateway accepted ciphertext'; await saveSent(api,id,message,active);}
     });
   });
-  on('#refresh-inbox','click',()=>task(async(api,active)=>{
-    const result=await api.inbox();if(!Array.isArray(result.messages))throw new Error('Invalid inbox response');
-    const incoming=[];
-    for(const envelope of result.messages){
-      if(!active())return;
-      if(!contacts.has(envelope.sender))continue;
-      incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope)});
-    }
-    if(active()){history=[...history.filter(m=>m.mine),...incoming];feedback='Inbox refreshed';}
-  }));
+  on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
   on('#gateway-health','click',()=>task(async(api,active)=>{
     const response=await fetch(new URL('/health',nodeBase()),{cache:'no-store',redirect:'error',credentials:'include',signal:AbortSignal.timeout(10000)});
     const data=await response.json();

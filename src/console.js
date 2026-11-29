@@ -1,3 +1,4 @@
+import { ensureEra, signOnEra } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import './console.css';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -516,25 +517,7 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let chainHex = await provider.request({
-      method: 'eth_chainId'
-    });
-    let chainId = Number.parseInt(chainHex, 16);
-
-    if (chainId !== 324) {
-      await provider.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: '0x144' }]
-      });
-      chainHex = await provider.request({
-        method: 'eth_chainId'
-      });
-      chainId = Number.parseInt(chainHex, 16);
-    }
-
-    if (chainId !== 324) {
-      throw new Error('ZKsync Era network switch was not confirmed');
-    }
+    await ensureEra(provider);
 
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
@@ -547,7 +530,7 @@ async function connectBrowserWallet() {
 
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
     const message = ['NULLADIT Wallet Access','Action: Unlock this browser console','Origin: '+location.origin,'Wallet: '+wallet.toLowerCase(),'Chain ID: 324','Nonce: '+nonce,'No transaction or payment is requested.'].join('\n');
-    const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+    const signature = await signOnEra(provider,wallet,message);
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature || '')) throw new Error('Wallet signature required');
     const { secp256k1 } = await import('@noble/curves/secp256k1');
     const { keccak_256 } = await import('@noble/hashes/sha3');

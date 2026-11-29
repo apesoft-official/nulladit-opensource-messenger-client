@@ -1,6 +1,8 @@
 # NSELCBA — NOMC compatibility boundary
 
-**RESEARCH ONLY — NOT DEPLOYED OR INTEGRATED INTO NOMC.**
+**STANDALONE MAINNET DEPLOYMENT RECONCILED — NOT PRODUCTION INTEGRATED INTO NOMC.**
+
+Project read-only CI on 28 November 2026 reconciled the successful chain-324 [NSELCBA receipt](https://explorer.zksync.io/tx/0x433d5f803842c19d8faa6ca3d01cf760c224100717a6f89b04d8d2c54718592c) and runtime native hash at block 73141656. This does not establish independent review, legal classification, or reward-gate integration. Do not redeploy the existing contract.
 
 NSELCBA is a separate operator-side candidate for voluntary acceptance of Proof-of-Service compensation terms and for recording an operator's service-exchange statement. It is not a messenger account feature.
 

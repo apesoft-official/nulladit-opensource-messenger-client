@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NULLADIT — Inviolable Conversations</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
-<main id="landing"><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
+<main id="landing"><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
 <h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
+<h2>Official NULLADIT Whitepaper</h2><p><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Download the official NULLADIT whitepaper (PDF)</a> — November 28, 2026. Architecture, philosophy, constitutional governance, recorded contracts and research ambitions.</p><h2>Research publication</h2><p><a href="https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md">Read “The Nonce Hypothesis: A causal field model of events”</a> and <a href="https://github.com/apesoft-official/nulladit-pelavium/tree/main/experiments/nonce_hypothesis">inspect the reproducible reference experiment</a>.</p><p><strong>Research only — not deployed.</strong> This is a falsifiable toy model and internal-consistency campaign, not proof of a physical theory and not part of NULLADIT production encryption.</p>
 <h2>Public source code and documentation</h2><ul><li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client">Open-source messenger client</a></li><li><a href="https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic">Deployed encryption logic</a></li><li><a href="https://github.com/apesoft-official/nulladit-pelavium">PELAVIUM research and documentation</a></li></ul>
 <h2>Privacy and terms</h2><details><summary>Privacy notice</summary>
 <p><strong>Current status:</strong> NULLADIT is an experimental preview. The public documentation says blockchain account registration and validator rewards are not operational. This site does not ask for identity documents, and the preview does not promise that every network or hosting operator can avoid processing connection metadata such as an IP address.</p>
@@ -23,4 +24,23 @@ I understand that acceptance and service-exchange attestations are public, perma
 
 This on-chain assent records my operator acceptance. It is not a legal opinion, a regulatory exemption, a determination by a Canadian authority, or proof that another party has paid or that a service has been independently verified.
 </pre><p>The project name does not certify legal or regulatory approval. See the <a href="https://github.com/apesoft-official/nulladit-pelavium/blob/1d5ad36a1f3d13280d7a79ff5c4548319cd7c3b5/docs/NSELCBA-OPERATOR-TERMS.md">canonical version 1 text</a>.</p></details>
-<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">if(new URLSearchParams(location.search).get('client')==='1'){document.querySelector('header').hidden=true;document.querySelector('#landing').hidden=true;document.querySelector('#app').hidden=false;import('/src/main.js');}</script></body></html>
+<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">if(new URLSearchParams(location.search).get('client')==='1'){document.querySelector('header').hidden=true;document.querySelector('#landing').hidden=true;document.querySelector('#app').hidden=false;import('/src/main.js');}</script><script>
+(() => {
+  const landing = document.getElementById('landing');
+  const trusted = () => location.origin === 'https://nulladit.org';
+  function guard(event) {
+    const link = event.target.closest?.('a[href]');
+    if (!link || !landing.contains(link)) return;
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    if (!trusted()) {
+      event.preventDefault();
+      alert('NULLADIT security warning: This is not https://nulladit.org. Close this page and type https://nulladit.org into your browser address bar yourself.');
+      return;
+    }
+    const destination = new URL(link.href, location.href);
+    if (!confirm('NULLADIT — Verify the official website\n\nDouble-check that your browser address bar shows https://nulladit.org before continuing. Do not trust lookalike domains. Never share your wallet recovery phrase.\n\nDestination: ' + destination.href + '\n\nSelect OK only after checking the address, or Cancel to stay here.')) event.preventDefault();
+  }
+  landing.addEventListener('click', guard, true);
+  landing.addEventListener('auxclick', guard, true);
+})();
+</script></body></html>

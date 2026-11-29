@@ -18,6 +18,34 @@ const CHAIN_ID = 324;
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const NONCE = /^[0-9a-f]{64}$/;
 
+export async function ensureEra(provider, wallet) {
+  if (!provider?.request) throw new Error('Wallet provider unavailable');
+  const readChain = () => provider.request({method:'eth_chainId'});
+  if (Number(await readChain()) !== CHAIN_ID) {
+    await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x144'}]});
+  }
+  await assertWalletContext(provider, wallet);
+}
+
+async function assertWalletContext(provider, wallet) {
+  if (Number(await provider.request({method:'eth_chainId'})) !== CHAIN_ID)
+    throw new Error('Switch to ZKsync Era Mainnet and retry');
+  if (wallet) {
+    const accounts = await provider.request({method:'eth_accounts'});
+    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase())
+      throw new Error('Connected wallet changed');
+  }
+}
+
+export async function signOnEra(provider, wallet, message, expires) {
+  await ensureEra(provider, wallet);
+  if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+    throw new Error('Signing challenge expired; request a fresh challenge');
+  const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+  await assertWalletContext(provider, wallet);
+  return signature;
+}
+
 export function nodeBase() {
   const url = new URL(NODE_URL || window.location.origin);
 
@@ -107,6 +135,7 @@ function expectedSetupMessage(wallet, nonce, expires) {
 }
 
 async function authenticateSetupWallet(provider, wallet) {
+  await ensureEra(provider, wallet);
   const challenge = await post('/setup/challenge', {
     wallet,
     chain_id: CHAIN_ID,
@@ -127,10 +156,7 @@ async function authenticateSetupWallet(provider, wallet) {
     throw new Error('Invalid account-setup challenge');
   }
 
-  const signature = await provider.request({
-    method: 'personal_sign',
-    params: [challenge.message, wallet],
-  });
+  const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
   const result = await post('/setup/authenticate', {
     wallet,
@@ -216,9 +242,7 @@ export async function registerTesterAccount({
     throw new Error('Valid setup and name offer required');
   }
 
-  const chain = await provider.request({method:'eth_chainId'});
-  const accounts = await provider.request({method:'eth_accounts'});
-  if (Number.parseInt(chain,16)!==CHAIN_ID || !accounts.some(a=>a.toLowerCase()===wallet.toLowerCase())) throw new Error('Connected wallet changed');
+  await ensureEra(provider, wallet);
   const identity = identityForName(networkName);
   let record = await loadIdentity(identity);
 
@@ -235,10 +259,7 @@ export async function registerTesterAccount({
   const lockMessage = permanentNameMessage(
     wallet, identity, networkName, offerToken
   );
-  const walletSignature = await provider.request({
-    method: 'personal_sign',
-    params: [lockMessage, wallet],
-  });
+  const walletSignature = await signOnEra(provider, wallet, lockMessage);
 
   const publicKeys = await exportPublicKeys(record.keys);
   const payload = {
@@ -284,21 +305,7 @@ export async function authenticateWallet(provider, wallet) {
     throw new Error('Invalid wallet address');
   }
 
-  const chainHex = await provider.request({
-    method: 'eth_chainId'
-  });
-  if (Number.parseInt(chainHex, 16) !== CHAIN_ID) {
-    throw new Error('ZKsync Era chain required');
-  }
-
-  const accounts = await provider.request({
-    method: 'eth_accounts'
-  });
-  if (!accounts.some(
-    address => address.toLowerCase() === wallet.toLowerCase()
-  )) {
-    throw new Error('Connected wallet changed');
-  }
+  await ensureEra(provider, wallet);
 
   const identities = await listIdentities();
   if (!Array.isArray(identities) || identities.length === 0) {
@@ -328,10 +335,7 @@ export async function authenticateWallet(provider, wallet) {
 
   validateChallenge(challenge, selected, wallet);
 
-  const signature = await provider.request({
-    method: 'personal_sign',
-    params: [challenge.message, wallet],
-  });
+  const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
   const session = await post('/wallet/login', {
     identity: selected,
