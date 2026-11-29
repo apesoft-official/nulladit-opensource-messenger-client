@@ -299,7 +299,7 @@ export async function registerTesterAccount({
   return result;
 }
 
-export async function authenticateWallet(provider, wallet) {
+export async function authenticateWallet(provider, wallet, { createAccount = false } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -310,9 +310,7 @@ export async function authenticateWallet(provider, wallet) {
   await ensureEra(provider, wallet);
 
   const identities = await listIdentities();
-  if (!Array.isArray(identities) || identities.length === 0) {
-    return authenticateSetupWallet(provider, wallet);
-  }
+  if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
 
   let selected = null;
   let challenge = null;
@@ -333,10 +331,16 @@ export async function authenticateWallet(provider, wallet) {
   }
 
   if (!selected || !challenge) {
-    return authenticateSetupWallet(provider, wallet);
+    if (createAccount) return authenticateSetupWallet(provider, wallet);
+    throw new Error('No matching local messaging identity. If you already have an account, use the original browser, profile and website origin containing your device keys. Do not create a replacement account.');
   }
 
+  if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
+  const record = await loadIdentity(selected);
+  if (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey) {
+    throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
+  }
 
   const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
@@ -355,6 +359,9 @@ export async function authenticateWallet(provider, wallet) {
   ) {
     throw new Error('Invalid session response');
   }
+
+  try { await assertWalletContext(provider, wallet); }
+  catch (error) { await revokeSession(session.token); throw error; }
 
   return {
     needsRegistration: false,
