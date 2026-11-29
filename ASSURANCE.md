@@ -19,6 +19,8 @@ The program calls for hourly review of available engineering and assurance evide
 ## Operator safety and release integrity
 Production node containment is a release gate: least privilege, restricted filesystem and shell access, independently enforced network isolation, authorized peer communication and authenticated management. Production claims require actual packaged-runtime evidence on supported platforms. Installer distribution must use a verified, approved artifact with source commit, checksum, signature where required, and successful applicable release gates. Failed or unverified builds must not supersede the last approved release. A preview is not proof of production containment.
 
+**Preview distribution status (2026-11-29):** The November 27 Windows preview's downloaded bytes match the published checksum. The file does not have a verified Authenticode signature (Windows reports NotSigned). It is not a production-approved installer; do not treat checksum consistency as publisher authentication or safety clearance.
+
 Audit evidence must not include plaintext conversations, wallet private keys or recovery phrases. Assurance does not authorize backdoors, weakened encryption or unauthorized contract changes.
 
 Independent auditors and certification bodies determine formal outcomes; legal applicability requires qualified review. No automatic test suite substitutes for those assessments.
