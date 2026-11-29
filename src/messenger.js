@@ -4,10 +4,39 @@ import { exportPublicKeys } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', health = 'Not checked', balance = '';
+let contactScope = '';
+function storageScope(state) {
+  if (!state.session || !state.identity || !/^0x[0-9a-f]{40}$/i.test(state.wallet || '')) return '';
+  return 'nulladit:verified-contacts:v1:' + nodeBase().origin + ':324:' + state.wallet.toLowerCase() + ':' + state.identity;
+}
+function restoreContacts(state) {
+  const scope = storageScope(state);
+  if (scope === contactScope) return;
+  contacts.clear(); history = []; selected = ''; publicKey = '';
+  contactScope = scope;
+  if (!scope) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(scope) || '[]');
+    if (!Array.isArray(saved) || saved.length > 1000) throw Error('Invalid stored contacts');
+    for (const entry of saved) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [id,key] = entry;
+      if (typeof id === 'string' && /^[a-z0-9_-]{3,32}$/.test(id) && id !== state.identity &&
+          typeof key === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(key) && atob(key).length === 32) contacts.set(id,key);
+    }
+    selected = contacts.keys().next().value || '';
+  } catch { contacts.clear(); selected = ''; feedback = 'Saved contacts could not be restored'; }
+}
+function persistContacts() {
+  if (!contactScope) throw Error('Authenticated contact storage unavailable');
+  localStorage.setItem(contactScope, JSON.stringify([...contacts]));
+}
 export function resetMessenger() {
+  contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; health = 'Not checked'; balance = '';
 }
 export function messengerView(state, esc) {
+  restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
@@ -32,7 +61,7 @@ export function messengerView(state, esc) {
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval</button>` : ''}</header>
       <div class="chat-body">
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${m.mine?'Gateway accepted ciphertext; delivery not verified':'Decrypted from preview gateway; sender authentication relies on gateway'}</div></div>`).join('')}
-        ${!selected ? '<p>Approve a contact to begin.</p>' : ''}
+        ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
@@ -65,14 +94,14 @@ export function bindMessenger(state, render) {
       if(contacts.has(id)&&contacts.get(id)!==key)throw new Error('Withdraw approval before replacing a trusted key');
       const result=await api.setContact(id);
       if(result.accepted!==true)throw new Error('Approval not confirmed');
-      if(active()){contacts.set(id,key);selected=id;feedback='Approval accepted. Your contact must also approve you.';}
+      if(active()){contacts.set(id,key);selected=id;persistContacts();feedback='Approval accepted and saved on this device. Your contact must also approve you.';}
     });
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
   on('#withdraw-contact','click',()=>{const id=selected;task(async(api,active)=>{
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
-    if(active()){contacts.delete(id);history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
+    if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
   });});
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
