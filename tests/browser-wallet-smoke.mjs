@@ -13,7 +13,7 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
-let registeredIdentity=null, loginChallenge=null;
+let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -42,8 +42,8 @@ await page.route('https://node.nulladit.org/**',async route=>{
   requests.push(path);
   const expires=Math.floor(Date.now()/1000)+120;
   let result;
-  if(path==='/setup/challenge')result={nonce,expires,message:['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
-  else if(path==='/setup/authenticate'){assert.equal(verifyMessage(['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+(globalThis.challengeExpires||expires),'No transaction or payment is requested.'].join('\n'),body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires};}
+  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
+  else if(path==='/setup/authenticate'){assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires};}
   else if(path==='/setup/name'){offers++;result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};}
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
@@ -61,12 +61,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
-  else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true};}
+  else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
-  if(path==='/setup/challenge')globalThis.challengeExpires=expires;
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
 });
 try{
@@ -114,7 +113,7 @@ try{
   assert.equal(await page.getByLabel('Verified public encryption key').inputValue(),key);
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
-  await page.getByText('Approval accepted. Your contact must also approve you.').waitFor();
+  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
   await page.getByLabel('Message',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
@@ -122,9 +121,7 @@ try{
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   await page.locator('#gateway-health').click();
   await page.getByText('Preview gateway reachable',{exact:true}).waitFor();
-  await page.locator('#withdraw-contact').click();
-  await page.getByText('Approval withdrawn',{exact:true}).waitFor();
-  assert.equal(approved,false);assert.equal(sent,1);assert.equal(signed,4);
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,4);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -143,7 +140,13 @@ try{
   await page.locator('#show-key').waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
+  assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,6);
+  await page.locator('#withdraw-contact').click();
+  await page.getByText('Approval withdrawn',{exact:true}).waitFor();
+  assert.equal(approved,false);
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
