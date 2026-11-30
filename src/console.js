@@ -38,7 +38,6 @@ function storedWalletKind() {
 
 let localWalletAutoPromptStarted = false;
 let waitingForLocalWalletChoice = false;
-let localMessagingAuthAutoStarted = false;
 
 const state = {
   tab: 'messages',
@@ -674,8 +673,7 @@ async function connectBrowserWallet() {
     if (attempt === authGeneration) {
       state.authBusy = false;
       renderConsole();
-      if (state.wallet && LOCAL_OPERATOR_MODE && !state.session && !localMessagingAuthAutoStarted) {
-        localMessagingAuthAutoStarted = true;
+      if (state.wallet && !state.session) {
         void connectNodeSession();
       }
     }
@@ -949,7 +947,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode</h3><p>Your wallet has unlocked this device only. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><button id="create-messaging-account" class="secondary" ${state.authBusy ? 'disabled' : ''}>Create a new messaging account (new users only)</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p>Approve the fresh messaging sign-in request in your wallet to open your existing account.</p><p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Retry messaging sign-in'}</button>${state.authBusy ? '' : `<details><summary>New to NULLADIT?</summary><button id="create-messaging-account" class="secondary">Create my first messaging account</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>
