@@ -51,8 +51,8 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.ok(body.signed_registration.signature);
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
-  else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true};}
-  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
+  else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
+  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[],sequences:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
@@ -100,10 +100,13 @@ try{
   assert.equal(await page.getByLabel('Verified public encryption key').inputValue(),key);
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
-  await page.getByText('Approval accepted. Your contact must also approve you.').waitFor();
+  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  assert.equal(approved,true,'gateway must receive the signed contact approval before sending');
   await page.getByLabel('Message',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
+  assert.equal(sent,1,'gateway must receive one encrypted submission');
+  assert.equal(await page.getByText('Legacy history (position unknown)',{exact:false}).count(),0,'valid gateway index must not be displayed as unordered legacy history');
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   await page.locator('#gateway-health').click();
