@@ -77,26 +77,26 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
       const parent = node.parentElement;
       if (!parent || parent.closest('#read-controls,script,style,[hidden]') || !node.nodeValue.trim()) continue;
 
-      if (pageText && !/\\s$/.test(pageText)) pageText += ' ';
+      if (pageText && !/\s$/.test(pageText)) pageText += ' ';
       const raw = node.nodeValue;
       const offsets = new Array(raw.length + 1);
       for (let i = 0; i <= raw.length; i += 1) {
         offsets[i] = pageText.length;
         if (i === raw.length) break;
         const char = raw[i];
-        if (/\\s/.test(char)) {
-          if (pageText && !/\\s$/.test(pageText)) pageText += ' ';
+        if (/\s/.test(char)) {
+          if (pageText && !/\s$/.test(pageText)) pageText += ' ';
         } else {
           pageText += char;
         }
       }
       textOffsets.set(node, offsets);
     }
-    pageText = pageText.replace(/\\s+/g, ' ').trim();
+    pageText = pageText.replace(/\s+/g, ' ').trim();
   }
 
   function getWordStart(offset) {
-    const wordChar = (char) => char && /[\\p{L}\\p{N}_]/u.test(char);
+    const wordChar = (char) => char && /[\p{L}\p{N}_]/u.test(char);
     let at = Math.max(0, Math.min(offset, pageText.length - 1));
     while (at < pageText.length && !wordChar(pageText[at])) at += 1;
     if (at >= pageText.length) return 0;
