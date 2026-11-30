@@ -106,7 +106,7 @@ try{
   }
   const beforeNewUser=requests.length, beforeNewSign=signed;
   await page.locator('#connect-node').click();
-  await page.getByText(/No matching local messaging identity/).waitFor();
+  await page.getByText(/No messaging identity is saved/).waitFor();
   assert.equal(requests.length,beforeNewUser);assert.equal(signed,beforeNewSign);
   await page.getByText('New to NULLADIT?', {exact:true}).click();
     await page.locator('#create-messaging-account').click();

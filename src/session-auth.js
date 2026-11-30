@@ -381,7 +381,10 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    throw new Error('No matching local messaging identity. If you already have an account, use the original browser, profile and website origin containing your device keys. Do not create a replacement account.');
+    if (!identities.length) {
+      throw new Error('No messaging identity is saved in this browser. Open nulladit.org in the browser profile where you registered. A messaging signature can be requested once your device keys are available.');
+    }
+    throw new Error('The gateway rejected the saved messaging identities for this wallet. Select the wallet address used at registration. No signing challenge was issued.');
   }
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
