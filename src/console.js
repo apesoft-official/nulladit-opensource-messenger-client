@@ -1,4 +1,5 @@
 import { ensureEra, signOnEra } from './session-auth.js';
+import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
@@ -102,7 +103,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<img class="logo-image" src="/nulladit-loon.png" alt="NULLADIT loon">';
+  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -392,6 +393,7 @@ const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
+let stopAudioGridVisualizer = null;
 
 function accountSetupGate() {
   return `
@@ -433,6 +435,7 @@ function authenticationGate() {
 
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card">
         ${logo()}
         <p class="eyebrow">Inviolable conversations</p>
@@ -453,6 +456,12 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">
+          Enable local audio visualizer
+        </button>
+        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">
+          Off by default. The share prompt may include voices or other sounds; choose only audio you are comfortable and authorized to share. Audio stays on this device.
+        </p>
         ${state.needsRegistration ? `
           <button id="begin-account-setup" class="secondary" disabled>
             Account setup is the next sweep
@@ -610,8 +619,22 @@ async function connectBrowserWallet() {
     }
 
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
-    const message = ['NULLADIT Wallet Access','Action: Unlock this browser console','Origin: '+location.origin,'Wallet: '+wallet.toLowerCase(),'Chain ID: 324','Nonce: '+nonce,'No transaction or payment is requested.'].join('\n');
-    const signature = await signOnEra(provider,wallet,message);
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const message = [
+      'NULLADIT Wallet Access',
+      'Action: Unlock this browser console',
+      'Purpose: Prove control of this wallet so this browser can open the NULLADIT console at the origin below.',
+      'This signature unlocks only this browser console. It does not sign you in to a messaging account.',
+      'Messaging sign-in requires a separate fresh gateway challenge. Review that request separately before signing.',
+      'No transaction or payment is requested. This is not a blockchain transaction. It does not transfer funds or approve tokens.',
+      'Origin: ' + location.origin,
+      'Wallet: ' + wallet.toLowerCase(),
+      'Network: ZKsync Era Mainnet (Chain ID: 324)',
+      'Nonce: ' + nonce,
+      'Expires (UTC): ' + new Date(expires * 1000).toISOString(),
+      'Only approve if you initiated this action on the displayed origin.'
+    ].join('\n');
+    const signature = await signOnEra(provider,wallet,message,expires);
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature || '')) throw new Error('Wallet signature required');
     const { secp256k1 } = await import('@noble/curves/secp256k1');
     const { keccak_256 } = await import('@noble/hashes/sha3');
@@ -805,7 +828,17 @@ function startLocalWalletAuth() {
 
 export function renderConsole() {
   if (!state.wallet || state.showAccountSetup) {
+    stopAudioGridVisualizer?.();
+    stopAudioGridVisualizer = null;
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (!state.showAccountSetup) {
+      stopAudioGridVisualizer = attachLocalAudioGridVisualizer({
+        root: document.querySelector('.auth-page'),
+        canvas: document.querySelector('#audio-grid-visualizer'),
+        button: document.querySelector('#audio-grid-toggle'),
+        status: document.querySelector('#audio-grid-status'),
+      });
+    }
     document.querySelector('#wallet-choice')?.addEventListener('change', e => {
       state.walletKind = e.target.value;
       try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
@@ -879,6 +912,8 @@ export function renderConsole() {
     if (LOCAL_OPERATOR_MODE) startLocalWalletAuth();
     return;
   }
+  stopAudioGridVisualizer?.();
+  stopAudioGridVisualizer = null;
   document.querySelector('#app').innerHTML = `
     <div class="console-shell">
       <aside class="console-sidebar">
