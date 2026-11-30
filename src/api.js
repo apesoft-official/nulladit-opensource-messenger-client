@@ -9,6 +9,12 @@ import {
   inboxDomain
 } from './crypto.js';
 
+export const MAX_MESSAGE_CHARACTERS = 500;
+
+function messageCharacterCount(text) {
+  return Array.from(text).length;
+}
+
 function nonce() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes]
@@ -121,6 +127,9 @@ export class NulladitClient {
   async send(recipient, trustedEncryptionPublicKey, text) {
     if (typeof text !== 'string' || !text.trim()) {
       throw new Error('Message required');
+    }
+    if (messageCharacterCount(text) > MAX_MESSAGE_CHARACTERS) {
+      throw new Error('Messages are limited to ' + MAX_MESSAGE_CHARACTERS + ' characters');
     }
     if (!trustedEncryptionPublicKey) {
       throw new Error('Trusted recipient key required');
