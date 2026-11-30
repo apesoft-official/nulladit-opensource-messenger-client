@@ -1,6 +1,5 @@
 import { ensureEra, signOnEra } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
-import './console.css';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import {
