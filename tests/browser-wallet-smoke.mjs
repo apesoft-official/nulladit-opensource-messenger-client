@@ -80,6 +80,15 @@ try{
   await page.locator('[data-tab=contacts]').click();
   assert.equal(signed,2);
   assert.equal(unlockMessages.length,2);
+  for (const message of unlockMessages) {
+    assert.match(message, /Purpose: Prove control of this wallet/);
+    assert.match(message, /Origin: /);
+    assert.match(message, /Network: ZKsync Era Mainnet \(Chain ID: 324\)/);
+    assert.match(message, /Nonce: /);
+    assert.match(message, /Expires \(UTC\): /);
+    assert.match(message, /separate fresh gateway challenge/);
+    assert.match(message, /does not transfer funds or approve tokens/);
+  }
   assert.notEqual(unlockMessages[0],unlockMessages[1]);
   await page.getByLabel('Wallet to whitelist').fill(other.address);
   await page.getByRole('button',{name:'Add wallet'}).click();
