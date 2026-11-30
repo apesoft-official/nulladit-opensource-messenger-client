@@ -1,6 +1,11 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}.read-aloud-controls{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:.6rem;margin:1rem auto}.read-aloud-controls button{font:inherit;padding:.45rem .8rem;cursor:pointer}.read-aloud-controls button:focus-visible{outline:3px solid #174b3e;outline-offset:3px}#read-aloud-status{min-height:1.5em}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
+<div id="read-aloud-controls" role="group" aria-label="Page audio controls">
+  <button id="read-aloud-toggle" type="button">Listen to page</button>
+  <button id="read-aloud-stop" type="button" hidden>Stop listening</button>
+  <span id="read-aloud-status" role="status" aria-live="polite"></span>
+</div>
 <main id="landing"><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
 <h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
 <h2>Official NULLADIT Whitepaper</h2><p><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Download the official NULLADIT whitepaper (PDF)</a> — November 28, 2026. Architecture, philosophy, constitutional governance, recorded contracts and research ambitions.</p><h2>Research publication</h2><p><a href="https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md">Read “The Nonce Hypothesis: A causal field model of events”</a> and <a href="https://github.com/apesoft-official/nulladit-pelavium/tree/main/experiments/nonce_hypothesis">inspect the reproducible reference experiment</a>.</p><p><strong>Research only — not deployed.</strong> This is a falsifiable toy model and internal-consistency campaign, not proof of a physical theory and not part of NULLADIT production encryption.</p>
@@ -42,5 +47,65 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
   }
   landing.addEventListener('click', guard, true);
   landing.addEventListener('auxclick', guard, true);
+})();
+</script>
+<script>
+(() => {
+  const listen = document.getElementById('read-aloud-toggle');
+  const stop = document.getElementById('read-aloud-stop');
+  const status = document.getElementById('read-aloud-status');
+  const speech = window.speechSynthesis;
+  let generation = 0;
+  const supported = Boolean(speech && window.SpeechSynthesisUtterance);
+  if (!supported) {
+    listen.disabled = true;
+    status.textContent = 'Read-aloud is not supported in this browser.';
+    return;
+  }
+  function reset(message = '') {
+    generation++;
+    speech.cancel();
+    listen.textContent = 'Listen to page';
+    listen.setAttribute('aria-pressed', 'false');
+    stop.hidden = true;
+    status.textContent = message;
+  }
+  listen.addEventListener('click', () => {
+    if (speech.speaking && !speech.paused) {
+      speech.pause();
+      listen.textContent = 'Resume reading';
+      status.textContent = 'Reading paused.';
+      return;
+    }
+    if (speech.paused) {
+      speech.resume();
+      listen.textContent = 'Pause reading';
+      status.textContent = 'Reading page aloud.';
+      return;
+    }
+    const page = document.querySelector('#app:not([hidden])') || document.getElementById('landing');
+    const text = page?.innerText?.trim();
+    if (!text) {
+      status.textContent = 'There is no visible page text to read.';
+      return;
+    }
+    const current = ++generation;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = document.documentElement.lang || 'en';
+    utterance.onend = () => { if (current === generation) reset('Finished reading the visible page.'); };
+    utterance.onerror = (event) => { if (current === generation) reset(event.error === 'voice-unavailable' ? 'No speech voice is available. Enable a device voice or use your screen reader.' : 'Read-aloud could not start in this browser. Enable a device voice or use your screen reader.'); };
+    listen.textContent = 'Pause reading';
+    listen.setAttribute('aria-pressed', 'true');
+    stop.hidden = false;
+    status.textContent = 'Reading page aloud.';
+    speech.cancel();
+    speech.speak(utterance);
+  });
+  stop.addEventListener('click', () => reset('Reading stopped.'));
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-tab], #logout, #connect-and-authenticate, #connect-node')) {
+      reset('Reading stopped.');
+    }
+  }, true);
 })();
 </script></body></html>
