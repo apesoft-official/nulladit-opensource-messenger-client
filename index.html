@@ -5,10 +5,16 @@
 #read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
 #read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
 #read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}
+#destination-dialog form { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
+#destination-continue {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 44px; padding: .45rem 1rem; border: 3px solid #00b8a9;
+  background: #c40000; color: #fff; font-weight: 700; text-decoration: none;
+}
 .chat-now-wrap{text-align:center;margin:1.25rem auto}
 .chat-now{display:flex;align-items:center;justify-content:center;width:min(11rem,42vw);aspect-ratio:1/1;margin:0 auto;background:#c40000;color:#fff;border:4px solid #00b8a9;box-shadow:inset 0 0 0 2px #fff;font:700 1.25rem/1.2 "Book Antiqua",Palatino,Georgia,serif;letter-spacing:.1em;text-decoration:none;text-indent:0}
-.chat-now:hover,.chat-now:focus-visible{background:#00b8a9;color:#102d2a}
-.chat-now:focus-visible{outline:4px solid #222;outline-offset:4px}
+.chat-now:hover,.chat-now:focus-visible,#destination-continue:hover,#destination-continue:focus-visible{background:#00b8a9;color:#102d2a}
+.chat-now:focus-visible,#destination-continue:focus-visible{outline:4px solid #222;outline-offset:4px}
 .chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
