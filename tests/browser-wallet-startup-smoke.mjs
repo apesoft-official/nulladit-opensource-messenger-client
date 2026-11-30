@@ -48,11 +48,18 @@ async function runStartupFlow({ remembered }) {
     window.ethereum = { providers: [wrong, selected], request: wrong.request };
   }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered });
 
-  await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ service: 'NULLADIT', status: 'local', node: 'a'.repeat(64) })
-  }));
+  // Keep the health response pending until automatic messaging authentication
+  // has changed its generation. Local reachability must not disappear.
+  let releaseHealth;
+  const healthReady = new Promise(resolve => { releaseHealth = resolve; });
+  await page.route('http://127.0.0.1:8765/health', async route => {
+    await healthReady;
+    await route.fulfill({
+      status: remembered ? 200 : 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ service: 'NULLADIT', status: 'local', node: 'a'.repeat(64) })
+    });
+  });
 
   await page.route('https://node.nulladit.org/**', async route => {
     const request = route.request();
@@ -82,6 +89,11 @@ async function runStartupFlow({ remembered }) {
     }
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
+    releaseHealth();
+    await page.getByText(remembered ? 'Online locally' : 'Unreachable or invalid response', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText('Network verification not established', { exact: true }).waitFor();
+    await page.getByText('Local wallet mode — messaging not authenticated', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Network session active', { exact: true }).count(), 0);
 
     assert.equal(localSignatures.length, 1, 'startup must request exactly one local wallet signature');
     assert.match(localSignatures[0].message, /Action: Unlock this browser console/);
