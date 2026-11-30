@@ -42,19 +42,19 @@ await page.route('https://node.nulladit.org/**',async route=>{
   requests.push(path);
   const expires=Math.floor(Date.now()/1000)+120;
   let result;
-  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
+  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
   else if(path==='/setup/authenticate'){assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires};}
   else if(path==='/setup/name'){offers++;result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};}
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
-    const message=['NULLADIT Permanent Network Name','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Offer: '+body.offer_token,'Chain ID: 324','This name is permanent and cannot be transferred, renamed, or reused.'].join('\n');
+    const message=['NULLADIT — Permanent Account Name Request','Action: Permanently reserve the displayed NULLADIT name','Purpose: Attach this permanent public network name to your NULLADIT account.','What this approves: The exact account and name shown below become permanently bound to this wallet.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.','Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.','Origin: https://nulladit.org','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Network: ZKsync Era Mainnet (Chain ID: 324)','Offer token (one-time request ID; not a payment): '+body.offer_token].join('\n');
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
     registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
     assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
-    loginChallenge={nonce,expires,message:['NULLADIT Experimental Preview','Action: Sign in to messaging account','Identity: '+registeredIdentity,'Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
+    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
     result=loginChallenge;
   }else if(path==='/wallet/login'){
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
@@ -80,6 +80,15 @@ try{
   await page.locator('[data-tab=contacts]').click();
   assert.equal(signed,2);
   assert.equal(unlockMessages.length,2);
+  for (const message of unlockMessages) {
+    assert.match(message, /Purpose: Prove control of this wallet/);
+    assert.match(message, /Origin: /);
+    assert.match(message, /Network: ZKsync Era Mainnet \(Chain ID: 324\)/);
+    assert.match(message, /Nonce: /);
+    assert.match(message, /Expires \(UTC\): /);
+    assert.match(message, /separate fresh gateway challenge/);
+    assert.match(message, /does not transfer funds or approve tokens/);
+  }
   assert.notEqual(unlockMessages[0],unlockMessages[1]);
   await page.getByLabel('Wallet to whitelist').fill(other.address);
   await page.getByRole('button',{name:'Add wallet'}).click();

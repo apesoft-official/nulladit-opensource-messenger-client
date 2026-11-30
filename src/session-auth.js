@@ -89,16 +89,24 @@ async function post(path, body) {
   return response.json();
 }
 
+function signingExpiry(expires) {
+  return new Date(expires * 1000).toISOString();
+}
+
 function expectedMessage(identity, wallet, nonce, expires) {
   return [
-    'NULLADIT Experimental Preview',
-    'Action: Sign in to messaging account',
-    `Identity: ${identity}`,
+    'NULLADIT — Wallet Access Request',
+    'Action: Sign in to an existing NULLADIT messaging account',
+    'Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.',
+    'What this approves: A temporary messaging login session for this account.',
+    'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.',
+    'Review: Approve only if you opened https://nulladit.org and started messaging sign-in.',
+    'Origin: https://nulladit.org',
+    `Account: ${identity}`,
     `Wallet: ${wallet}`,
-    `Chain ID: ${CHAIN_ID}`,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${nonce}`,
-    `Expires: ${expires}`,
-    'No transaction or payment is requested.',
+    `Expires (UTC): ${signingExpiry(expires)}`,
   ].join('\n');
 }
 
@@ -130,13 +138,17 @@ function validateChallenge(challenge, identity, wallet) {
 
 function expectedSetupMessage(wallet, nonce, expires) {
   return [
-    'NULLADIT Account Setup',
-    'Action: Authenticate wallet for account setup',
+    'NULLADIT — Wallet Access Request',
+    'Action: Start NULLADIT account setup',
+    'Purpose: Open a short-lived setup session so you can choose a messaging account name.',
+    'What this approves: Temporary authorization to continue account setup for this wallet.',
+    'What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.',
+    'Review: Approve only if you opened https://nulladit.org and chose Create account.',
+    'Origin: https://nulladit.org',
     `Wallet: ${wallet}`,
-    `Chain ID: ${CHAIN_ID}`,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${nonce}`,
-    `Expires: ${expires}`,
-    'No transaction or payment is requested.',
+    `Expires (UTC): ${signingExpiry(expires)}`,
   ].join('\n');
 }
 
@@ -223,13 +235,18 @@ function permanentNameMessage(
   wallet, identity, networkName, offerToken
 ) {
   return [
-    'NULLADIT Permanent Network Name',
+    'NULLADIT — Permanent Account Name Request',
+    'Action: Permanently reserve the displayed NULLADIT name',
+    'Purpose: Attach this permanent public network name to your NULLADIT account.',
+    'What this approves: The exact account and name shown below become permanently bound to this wallet.',
+    'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.',
+    'Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.',
+    'Origin: https://nulladit.org',
     `Wallet: ${wallet.toLowerCase()}`,
     `Account: ${identity}`,
     `Name: ${networkName}`,
-    `Offer: ${offerToken}`,
-    `Chain ID: ${CHAIN_ID}`,
-    'This name is permanent and cannot be transferred, renamed, or reused.',
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
+    `Offer token (one-time request ID; not a payment): ${offerToken}`,
   ].join('\n');
 }
 

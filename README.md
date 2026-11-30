@@ -12,6 +12,10 @@ A network should not require its participants to depend on one vendor's interfac
 ## Trust boundary
 Client software must not contain proprietary node binaries, private administration, credentials or privileged services. Official signed releases and independent builds must be distinguishable. NODSEL is the deployed-encryption reference; PELAVIUM is not a production dependency.
 
+## Wallet prompts and NULLADIT presentation
+
+Follow [the signature-intent and pixel UI contract](docs/SIGNATURE-INTENT-AND-NULLADIT-PIXEL-UI.md): wallet prompts explain each action in plain language, and the square red/teal NULLADIT visual system must not change security behavior. The specification is not deployment evidence.
+
 ## Build and release evidence
 Publish dependency locks, platform support, build instructions, protocol versions, hashes and test results as they become verified. This README does not establish that every target is currently buildable or interoperable.
 

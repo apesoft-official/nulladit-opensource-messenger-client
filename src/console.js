@@ -103,7 +103,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<img class="logo-image" src="/nulladit-loon.png" alt="NULLADIT loon">';
+  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -611,8 +611,22 @@ async function connectBrowserWallet() {
     }
 
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
-    const message = ['NULLADIT Wallet Access','Action: Unlock this browser console','Origin: '+location.origin,'Wallet: '+wallet.toLowerCase(),'Chain ID: 324','Nonce: '+nonce,'No transaction or payment is requested.'].join('\n');
-    const signature = await signOnEra(provider,wallet,message);
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const message = [
+      'NULLADIT Wallet Access',
+      'Action: Unlock this browser console',
+      'Purpose: Prove control of this wallet so this browser can open the NULLADIT console at the origin below.',
+      'This signature unlocks only this browser console. It does not sign you in to a messaging account.',
+      'Messaging sign-in requires a separate fresh gateway challenge. Review that request separately before signing.',
+      'No transaction or payment is requested. This is not a blockchain transaction. It does not transfer funds or approve tokens.',
+      'Origin: ' + location.origin,
+      'Wallet: ' + wallet.toLowerCase(),
+      'Network: ZKsync Era Mainnet (Chain ID: 324)',
+      'Nonce: ' + nonce,
+      'Expires (UTC): ' + new Date(expires * 1000).toISOString(),
+      'Only approve if you initiated this action on the displayed origin.'
+    ].join('\n');
+    const signature = await signOnEra(provider,wallet,message,expires);
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature || '')) throw new Error('Wallet signature required');
     const { secp256k1 } = await import('@noble/curves/secp256k1');
     const { keccak_256 } = await import('@noble/hashes/sha3');
