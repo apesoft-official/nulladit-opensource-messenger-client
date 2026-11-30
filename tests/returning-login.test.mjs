@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, mutateChallenge=null, setupChallengeMode=null, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
@@ -24,11 +24,27 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
       if(body.identity!=='alice'||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
-      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: alice','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+      const message=['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: alice','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n');
+      return response({nonce,expires,message:mutateChallenge?mutateChallenge(message):message});
     }
     if(path==='/wallet/login'){if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return response({revoked:true});
-    if(path==='/setup/challenge')return response({},403);
+    if(path==='/setup/challenge'){
+      if(!setupChallengeMode)return response({},403);
+      assert.equal(body.wallet,A);
+      assert.equal(body.chain_id,324);
+      const message=setupChallengeMode==='legacy'
+        ? ['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+A,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')
+        : ['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n');
+      return response({nonce,expires,message});
+    }
+    if(path==='/setup/authenticate' && setupChallengeMode==='current'){
+      assert.equal(body.wallet,A);
+      assert.equal(body.chain_id,324);
+      assert.equal(body.nonce,nonce);
+      assert.equal(body.signature,'synthetic-signature');
+      return response({token,wallet:A,expires});
+    }
     throw Error('Unexpected request '+path);
   };
   const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
@@ -70,3 +86,38 @@ test('null gateway session is rejected explicitly without setup or key writes',a
 
 test('malformed successful existing identity challenge cannot initiate account setup',async()=>{const f=await fixture({nullChallenge:true});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);});
 test('null login challenge is rejected without signing or account setup',async()=>{const f=await fixture({nullChallenge:true});await assert.rejects(f.auth(f.provider,A),/Invalid login challenge/);assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);});
+
+// Test strict challenge contract without publishing server implementation or weakening validation.
+for (const [label, mutateChallenge] of [
+  ['obsolete or unrecognized wording', () => 'Unrecognized wallet login request'],
+  ['wrong action', m => m.replace('Sign in to an existing NULLADIT messaging account', 'Start account setup')],
+  ['wrong origin', m => m.replace('Origin: https://nulladit.org', 'Origin: https://example.invalid')],
+  ['wrong chain', m => m.replace('Chain ID: 324', 'Chain ID: 1')],
+  ['wrong wallet', m => m.replace('Wallet: '+A, 'Wallet: '+B)],
+  ['wrong identity', m => m.replace('Account: alice', 'Account: bob')],
+  ['wrong nonce', m => m.replace('Nonce: '+nonce, 'Nonce: '+'c'.repeat(64))],
+  ['unexpected trailing text', m => m+'\\nUnexpected additional authorization'],
+]) {
+  test('challenge contract rejects '+label+' without signing or setup', async()=>{
+    const f=await fixture({mutateChallenge});
+    await assert.rejects(f.auth(f.provider,A),/Invalid login challenge/);
+    assert.equal(f.signs(),0);
+    assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  });
+}
+
+// Synthetic setup fixtures cover the deployed-format mismatch independently of returning login.
+test('explicit setup rejects obsolete setup challenge before requesting signature',async()=>{
+  const f=await fixture({identities:[],setupChallengeMode:'legacy'});
+  await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/Invalid account-setup challenge/);
+  assert.equal(f.signs(),0);
+  assert.deepEqual(f.calls,['/setup/challenge']);
+});
+test('explicit setup accepts current challenge without creating a name or device keys',async()=>{
+  const f=await fixture({identities:[],setupChallengeMode:'current'});
+  const result=await f.auth(f.provider,A,{createAccount:true});
+  assert.equal(result.needsRegistration,true);
+  assert.equal(result.setupToken,token);
+  assert.equal(f.signs(),1);
+  assert.deepEqual(f.calls,['/setup/challenge','/setup/authenticate']);
+});
