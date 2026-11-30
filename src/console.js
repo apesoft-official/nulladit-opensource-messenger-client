@@ -50,6 +50,7 @@ const state = {
   walletKind: storedWalletKind(),
   walletError: '',
   session: null,
+  walletOnly: false,
   sessionWallet: null,
   identity: null,
   sessionExpires: null,
@@ -109,6 +110,7 @@ function statusPill(text, tone = 'safe') {
 }
 
 function messagesView() {
+  if (state.session && state.walletOnly) return `<article class="card"><h3>Signed in as ${escapeHTML(state.identity)}</h3><p>Your wallet session is open. Encrypted messages still require the device keys from your original browser.</p></article>`;
   if (state.session) return messengerView(state, escapeHTML);
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
@@ -488,7 +490,7 @@ async function clearSession(reason, revoke = true) {
   state.showAccountSetup = false;
   state.needsRegistration = false;
 
-  state.session = null;
+  state.session = null; state.walletOnly = false;
   state.sessionWallet = null;
   state.identity = null;
   state.sessionExpires = null;
@@ -680,7 +682,7 @@ async function connectBrowserWallet() {
   }
 }
 
-async function connectNodeSession(createAccount = false) {
+async function connectNodeSession(createAccount = false, accountName = '') {
   if (!state.wallet || state.session || state.authBusy) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
@@ -689,7 +691,7 @@ async function connectNodeSession(createAccount = false) {
   state.walletError = '';
   renderConsole();
   try {
-    const result = await authenticateWallet(provider, wallet, { createAccount });
+    const result = await authenticateWallet(provider, wallet, { createAccount, accountName });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -706,6 +708,7 @@ async function connectNodeSession(createAccount = false) {
       return;
     }
 
+    state.walletOnly = result.walletOnly === true;
     state.session = result.token;
     state.sessionWallet = wallet;
     state.identity = result.identity;
@@ -728,7 +731,7 @@ async function connectNodeSession(createAccount = false) {
 }
 
 window.addEventListener('offline', () => {
-  authGeneration++; resetMessenger(); state.session = null; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
+  authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
 
@@ -757,8 +760,8 @@ async function refreshLocalNodeHealth() {
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
-  if (state.session) bindMessenger(state, renderConsole, validateSessionWallet);
-  document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  if (state.session && !state.walletOnly) bindMessenger(state, renderConsole, validateSessionWallet);
+  document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false, document.querySelector('#existing-account-name')?.value || ''));
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
   document.querySelector('#connect-wallet')
@@ -947,7 +950,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details><summary>New to NULLADIT?</summary><button id="create-messaging-account" class="secondary">Create my first messaging account</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p>${state.walletError ? '<label for="existing-account-name">Existing NULLADIT account name</label><input id="existing-account-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64">' : ''}<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details><summary>New to NULLADIT?</summary><button id="create-messaging-account" class="secondary">Create my first messaging account</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>

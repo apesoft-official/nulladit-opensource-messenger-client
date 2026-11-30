@@ -89,3 +89,19 @@ test('Coinbase unknown-chain response offers Era before requesting a login signa
   assert.equal((await f.auth(f.provider, A)).identity, 'alice');
   assert.equal(added, true);
 });
+
+test('fresh phone requests and signs the existing account challenge without device keys', async () => {
+  const f = await fixture({identities: [], missingKeys: true});
+  const result = await f.auth(f.provider, A, {accountName: ' Alice '});
+  assert.equal(result.walletOnly, true);
+  assert.equal(result.identity, 'alice');
+  assert.equal(f.signs(), 1);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+test('wrong account on a fresh phone never prompts or starts registration', async () => {
+  const f = await fixture({identities: []});
+  await assert.rejects(f.auth(f.provider, A, {accountName: 'other'}), /did not accept/);
+  assert.equal(f.signs(), 0);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+});
