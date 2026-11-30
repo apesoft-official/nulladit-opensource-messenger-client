@@ -32,6 +32,7 @@ export async function ensureEra(provider, wallet) {
       const unknownChain = Number(error?.code) === 4902 ||
         /chainId\s+0x144\s+not supported/i.test(error?.message || '');
       if (Number(error?.code) === 4001 || !unknownChain) throw error;
+      let stage = 'adding';
       try {
         await provider.request({ method: 'wallet_addEthereumChain', params: [{
           chainId, chainName: 'ZKsync Era Mainnet',
@@ -39,10 +40,13 @@ export async function ensureEra(provider, wallet) {
           rpcUrls: ['https://mainnet.era.zksync.io'],
           blockExplorerUrls: ['https://explorer.zksync.io']
         }] });
+        stage = 'selecting';
         if (Number(await readChain()) !== CHAIN_ID) await switchNetwork();
       } catch (addError) {
         if (Number(addError?.code) === 4001) throw addError;
-        throw new Error('Could not activate ZKsync Era (324). Select it in your wallet network settings and retry, or use a wallet that supports ZKsync Era.');
+        const code = Number.isInteger(addError?.code) ? ' (wallet code ' + addError.code + ')' : '';
+        throw new Error('Wallet stopped while ' + stage + ' ZKsync Era' + code +
+          '. In Coinbase, open Assets → Settings → Networks. Select ZKsync Era, or tap + to add it: chain ID 324, currency ETH, RPC https://mainnet.era.zksync.io. Then return here and tap Connect.');
       }
     }
   }
