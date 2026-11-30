@@ -11,7 +11,7 @@ async function runStartupFlow({ remembered }) {
   const page = await browser.newPage();
   const errors = [];
   const localSignatures = [];
-  let gatewayAttempts = 0;
+  const gatewayAttempts = [];
 
   page.on('pageerror', error => errors.push(error.message));
 
@@ -66,7 +66,7 @@ async function runStartupFlow({ remembered }) {
       await route.fulfill({ status: 204, headers });
       return;
     }
-    gatewayAttempts++;
+    gatewayAttempts.push(new URL(request.url()).pathname);
     await route.fulfill({
       status: 503,
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -90,11 +90,11 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
-    assert.equal(gatewayAttempts, 0, 'empty local storage must not trigger automatic setup');
+    assert.deepEqual(gatewayAttempts, ['/wallet/login/challenge'], 'empty local storage must not trigger automatic setup');
     await page.getByText('New to NULLADIT?', {exact:true}).click();
     await page.locator('#create-messaging-account').click();
     await page.getByText(/Account creation incomplete:/).waitFor();
-    assert.equal(gatewayAttempts, 1, 'only explicit account creation requests a setup challenge');
+    assert.deepEqual(gatewayAttempts, ['/wallet/login/challenge','/setup/challenge'], 'only explicit account creation requests a setup challenge');
     assert.equal(localSignatures.length, 1, 'unavailable challenge must not trigger another signature');
     assert.deepEqual(errors, []);
     console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, local signature verified, gateway failure stayed fail-closed`);

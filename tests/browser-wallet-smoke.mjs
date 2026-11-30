@@ -53,6 +53,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
+    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
     assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
     loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
     result=loginChallenge;
@@ -106,8 +107,8 @@ try{
   }
   const beforeNewUser=requests.length, beforeNewSign=signed;
   await page.locator('#connect-node').click();
-  await page.getByText(/No messaging identity is saved/).waitFor();
-  assert.equal(requests.length,beforeNewUser);assert.equal(signed,beforeNewSign);
+  await page.getByText(/node did not accept wallet-address sign-in/).waitFor();
+  assert.deepEqual(requests.slice(beforeNewUser),['/wallet/login/challenge']);assert.equal(signed,beforeNewSign);
   await page.getByText('New to NULLADIT?', {exact:true}).click();
     await page.locator('#create-messaging-account').click();
   await page.locator('#generate-setup-name').click();

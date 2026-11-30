@@ -21,10 +21,10 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
       if(status!==200)return response({},status);
-      if(body.identity!=='alice'||body.wallet!==A)return response({},403);
+      if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
-      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: alice','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+(body.identity??'Existing account linked to this wallet'),'Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
     }
     if(path==='/wallet/login'){if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return response({revoked:true});
@@ -47,7 +47,19 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
   return {auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
-test('missing local identity never enters setup',async()=>{const f=await fixture({identities:[]});await assert.rejects(f.auth(f.provider,A),/No messaging identity is saved/);assert.deepEqual(f.calls,[]);assert.equal(f.signs(),0);});
+test('empty phone signs in using only the connected wallet', async () => {
+  const f = await fixture({identities: []});
+  const session = await f.auth(f.provider, A);
+  assert.equal(session.identity, 'alice');
+  assert.equal(session.walletOnly, true);
+  assert.equal(f.signs(), 1);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge','/wallet/login']);
+});
+test('pasted address must match the selected wallet before a challenge', async () => {
+  const f = await fixture({identities: []});
+  await assert.rejects(f.auth(f.provider, A, {accountName:B}), /same wallet address/);
+  assert.deepEqual(f.calls, []);
+});
 test('all 403 mismatches never enter setup',async()=>{const f=await fixture({identities:['bob','carol']});await assert.rejects(f.auth(f.provider,A),/gateway rejected the saved messaging identities/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);assert.equal(f.signs(),0);});
 test('wrong local identity is skipped, matching account selected',async()=>{const f=await fixture({identities:['bob','alice']});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.signs(),1);});
 test('rate limit and server error fail closed',async()=>{for(const status of [429,500,404]){const f=await fixture({status});await assert.rejects(f.auth(f.provider,A),new RegExp(String(status)));assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);}});
