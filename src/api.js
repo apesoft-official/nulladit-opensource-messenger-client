@@ -40,14 +40,23 @@ function endpoint(base, path) {
 }
 
 export class NulladitClient {
-  constructor(baseURL, identity, keys, sessionToken = null) {
+  constructor(baseURL, identity, keys, sessionToken = null, sessionWalletGuard = null) {
     this.baseURL = baseURL;
     this.identity = identity;
     this.keys = keys;
     this.sessionToken = sessionToken;
+    this.sessionWalletGuard = sessionWalletGuard;
   }
 
   async post(path, data) {
+    const walletBound = this.sessionToken && ['/contacts', '/submit', '/inbox'].includes(path);
+    const verifyWallet = async () => {
+      if (!walletBound || !this.sessionWalletGuard) return true;
+      const valid = await this.sessionWalletGuard();
+      if (!valid) throw new Error('Wallet changed or disconnected; session ended.');
+      return true;
+    };
+    await verifyWallet();
     const response = await fetch(
       endpoint(this.baseURL, path),
       {
@@ -61,13 +70,16 @@ export class NulladitClient {
       }
     );
 
+    await verifyWallet();
     if (!response.ok) {
       const error = new Error(`NULLADIT request rejected (${response.status})`);
       error.status = response.status;
       throw error;
     }
 
-    return response.json();
+    const result = await response.json();
+    await verifyWallet();
+    return result;
   }
 
   async register(invitation) {
