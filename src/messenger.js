@@ -97,7 +97,7 @@ async function synchronize(api, active) {
   const next=ordered([...history.filter(m=>m.mine),...incoming]);
   if (JSON.stringify(next)!==JSON.stringify(history)) {history=next;paintConversation();}
 }
-function startPolling(state) {
+function startPolling(state, validateSessionWallet) {
   if (pollSession===state.session) return;
   stopPolling();
   pollSession=state.session;
@@ -108,9 +108,12 @@ function startPolling(state) {
     try {
       if (!busy && !pollInFlight && navigator.onLine && !document.hidden && state.tab==='messages' && Date.now()>=retryAt) {
         pollInFlight=true;
+        if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+        if (!active()) return;
         const record=await loadIdentity(identity);
         if (!active() || !record?.keys || busy) return;
-        const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
+        const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
+        const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
         const version=activityVersion;
         await synchronize(api,()=>active()&&!busy&&version===activityVersion);
         if (active()) { lastSyncError=''; const el=document.querySelector('#auto-inbox-status'); if(el)el.textContent='Inbox updates automatically'; }
@@ -190,8 +193,8 @@ export function messengerView(state, esc) {
       <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render) {
-  startPolling(state);
+export function bindMessenger(state, render, validateSessionWallet) {
+  startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;
@@ -202,11 +205,14 @@ export function bindMessenger(state, render) {
     if(busy||!state.session)return;
     const token=state.session, identity=state.identity;
     const active=()=>state.session===token && state.sessionExpires*1000>Date.now();
+    const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
     activityVersion++; busy=true;feedback='';render();
     try {
+      if (verifyWallet && !(await verifyWallet())) return;
+      if (!active()) return;
       const record=await loadIdentity(identity);
       if(!active()||!record?.keys)throw new Error('Session or local device keys unavailable');
-      const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
+      const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
       await work(api,active);
     } catch(e){if(active())feedback=e.message||'Request failed';}
     finally{if(active()){busy=false;render();}}
