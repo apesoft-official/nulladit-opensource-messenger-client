@@ -607,8 +607,6 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    await ensureEra(provider);
-
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -617,6 +615,8 @@ async function connectBrowserWallet() {
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
       throw new Error('Wallet did not provide a valid address');
     }
+
+    await ensureEra(provider, wallet);
 
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
     const expires = Math.floor(Date.now() / 1000) + 300;
