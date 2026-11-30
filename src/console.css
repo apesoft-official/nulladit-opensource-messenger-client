@@ -771,13 +771,22 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
     linear-gradient(90deg, rgba(196,0,0,.045) 1px, transparent 1px);
   background-size: 24px 24px;
 }
-.audio-grid-visualizer {
-  position: fixed;
-  z-index: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+@media (prefers-reduced-motion: no-preference) {
+  .auth-page::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(196,0,0,.12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,184,169,.14) 1px, transparent 1px);
+    background-size: 24px 24px;
+    animation: auth-grid-pulse 5s ease-in-out infinite alternate;
+  }
+}
+@keyframes auth-grid-pulse {
+  from { opacity: .15; }
+  to { opacity: .85; }
 }
 .auth-card {
   width: min(500px, 100%);
@@ -883,16 +892,6 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
   max-width: 360px;
   color: #445267;
   font-size: 12px;
-}
-.audio-grid-toggle {
-  margin-top: 8px;
-}
-.auth-card .audio-grid-status {
-  width: 100%;
-  margin: 8px 0 0;
-  color: #445267;
-  font-size: 13px;
-  line-height: 1.4;
 }
 @media (max-width: 480px) {
   .auth-page { padding: 20px 16px; }
