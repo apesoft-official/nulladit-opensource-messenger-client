@@ -22,7 +22,29 @@ export async function ensureEra(provider, wallet) {
   if (!provider?.request) throw new Error('Wallet provider unavailable');
   const readChain = () => provider.request({method:'eth_chainId'});
   if (Number(await readChain()) !== CHAIN_ID) {
-    await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x144'}]});
+    const chainId = '0x144';
+    const switchNetwork = () => provider.request({
+      method: 'wallet_switchEthereumChain', params: [{ chainId }]
+    });
+    try {
+      await switchNetwork();
+    } catch (error) {
+      const unknownChain = Number(error?.code) === 4902 ||
+        /chainId\s+0x144\s+not supported/i.test(error?.message || '');
+      if (Number(error?.code) === 4001 || !unknownChain) throw error;
+      try {
+        await provider.request({ method: 'wallet_addEthereumChain', params: [{
+          chainId, chainName: 'ZKsync Era Mainnet',
+          nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+          rpcUrls: ['https://mainnet.era.zksync.io'],
+          blockExplorerUrls: ['https://explorer.zksync.io']
+        }] });
+        if (Number(await readChain()) !== CHAIN_ID) await switchNetwork();
+      } catch (addError) {
+        if (Number(addError?.code) === 4001) throw addError;
+        throw new Error('Could not activate ZKsync Era (324). Select it in your wallet network settings and retry, or use a wallet that supports ZKsync Era.');
+      }
+    }
   }
   await assertWalletContext(provider, wallet);
 }
