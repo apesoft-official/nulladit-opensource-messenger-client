@@ -1,6 +1,6 @@
 import { ensureEra, signOnEra } from './session-auth.js';
+import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
-import './console.css';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import {
@@ -393,6 +393,7 @@ const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
+let stopAudioGridVisualizer = null;
 
 function accountSetupGate() {
   return `
@@ -434,6 +435,7 @@ function authenticationGate() {
 
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card">
         ${logo()}
         <p class="eyebrow">Inviolable conversations</p>
@@ -454,6 +456,12 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">
+          Enable local audio visualizer
+        </button>
+        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">
+          Off by default. The share prompt may include voices or other sounds; choose only audio you are comfortable and authorized to share. Audio stays on this device.
+        </p>
         ${state.needsRegistration ? `
           <button id="begin-account-setup" class="secondary" disabled>
             Account setup is the next sweep
@@ -820,7 +828,17 @@ function startLocalWalletAuth() {
 
 export function renderConsole() {
   if (!state.wallet || state.showAccountSetup) {
+    stopAudioGridVisualizer?.();
+    stopAudioGridVisualizer = null;
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (!state.showAccountSetup) {
+      stopAudioGridVisualizer = attachLocalAudioGridVisualizer({
+        root: document.querySelector('.auth-page'),
+        canvas: document.querySelector('#audio-grid-visualizer'),
+        button: document.querySelector('#audio-grid-toggle'),
+        status: document.querySelector('#audio-grid-status'),
+      });
+    }
     document.querySelector('#wallet-choice')?.addEventListener('change', e => {
       state.walletKind = e.target.value;
       try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
@@ -894,6 +912,8 @@ export function renderConsole() {
     if (LOCAL_OPERATOR_MODE) startLocalWalletAuth();
     return;
   }
+  stopAudioGridVisualizer?.();
+  stopAudioGridVisualizer = null;
   document.querySelector('#app').innerHTML = `
     <div class="console-shell">
       <aside class="console-sidebar">

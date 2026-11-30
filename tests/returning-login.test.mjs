@@ -31,7 +31,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
     if(path==='/setup/challenge')return response({},403);
     throw Error('Unexpected request '+path);
   };
-  const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console});
+  const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
     this.setExport('loadIdentity',async()=>missingKeys?null:{keys});

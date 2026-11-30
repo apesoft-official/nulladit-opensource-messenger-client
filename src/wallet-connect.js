@@ -2,7 +2,7 @@ import { linkWallet } from './wallet-auth.js';
 import { loadIdentity } from './key-storage.js';
 
 const NODE_URL = (
-  import.meta.env.VITE_NULLADIT_NODE_URL || ''
+  window.NULLADIT_CONFIG?.nodeUrl || ''
 ).trim();
 
 const addressPattern = /^0x[a-fA-F0-9]{40}$/;

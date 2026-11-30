@@ -9,7 +9,7 @@
 .chat-now{display:flex;align-items:center;justify-content:center;width:min(11rem,42vw);aspect-ratio:1/1;margin:0 auto;background:#c40000;color:#fff;border:4px solid #00b8a9;box-shadow:inset 0 0 0 2px #fff;font:700 1.25rem/1.2 "Book Antiqua",Palatino,Georgia,serif;letter-spacing:.1em;text-decoration:none;text-indent:0}
 .chat-now:hover,.chat-now:focus-visible{background:#00b8a9;color:#102d2a}
 .chat-now:focus-visible{outline:4px solid #222;outline-offset:4px}
-.chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
+.chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
@@ -39,7 +39,29 @@ I understand that acceptance and service-exchange attestations are public, perma
 
 This on-chain assent records my operator acceptance. It is not a legal opinion, a regulatory exemption, a determination by a Canadian authority, or proof that another party has paid or that a service has been independently verified.
 </pre><p>The project name does not certify legal or regulatory approval. See the <a href="https://github.com/apesoft-official/nulladit-pelavium/blob/1d5ad36a1f3d13280d7a79ff5c4548319cd7c3b5/docs/NSELCBA-OPERATOR-TERMS.md">canonical version 1 text</a>.</p></details>
-<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">if(new URLSearchParams(location.search).get('client')==='1'){document.querySelector('header').hidden=true;document.querySelector('#landing').hidden=true;document.querySelector('#app').hidden=false;import('/src/main.js');}</script><script>
+<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">
+if (new URLSearchParams(location.search).get('client') === '1') {
+  document.querySelector('header').hidden = true;
+  document.querySelector('#landing').hidden = true;
+  document.querySelector('#app').hidden = false;
+
+  const loadAsset = (element) => new Promise((resolve, reject) => {
+    element.onload = resolve;
+    element.onerror = () => reject(new Error('NULLADIT client asset failed to load'));
+    document.head.append(element);
+  });
+  const config = document.createElement('script');
+  config.src = '/nulladit-config.js';
+  await loadAsset(config);
+  for (const href of ['/src/style.css', '/src/console.css']) {
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = href;
+    await loadAsset(stylesheet);
+  }
+  await import('/src/main.js');
+}
+</script><script>
 (() => {
   const landing = document.getElementById('landing');
   const trusted = () => location.origin === 'https://nulladit.org';
