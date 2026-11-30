@@ -39,7 +39,12 @@ I understand that acceptance and service-exchange attestations are public, perma
 
 This on-chain assent records my operator acceptance. It is not a legal opinion, a regulatory exemption, a determination by a Canadian authority, or proof that another party has paid or that a service has been independently verified.
 </pre><p>The project name does not certify legal or regulatory approval. See the <a href="https://github.com/apesoft-official/nulladit-pelavium/blob/1d5ad36a1f3d13280d7a79ff5c4548319cd7c3b5/docs/NSELCBA-OPERATOR-TERMS.md">canonical version 1 text</a>.</p></details>
-<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">
+<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><dialog id="destination-dialog" aria-labelledby="destination-title" style="max-width:min(32rem,85vw);overflow-wrap:anywhere">
+<h2 id="destination-title">Verify the official website</h2>
+<p>Check that your address bar shows https://nulladit.org. Before approving a wallet request, verify the network, recipient, amount and requested action. Never share your recovery phrase.</p>
+<p>Continue to <strong id="destination-address"></strong>?</p>
+<form method="dialog"><button autofocus>Cancel</button> <a id="destination-continue">Continue</a></form>
+</dialog><div id="app" hidden></div><script type="module">
 if (new URLSearchParams(location.search).get('client') === '1') {
   document.querySelector('header').hidden = true;
   document.querySelector('#landing').hidden = true;
@@ -74,9 +79,15 @@ if (new URLSearchParams(location.search).get('client') === '1') {
       alert('NULLADIT security warning: This is not https://nulladit.org. Close this page and type https://nulladit.org into your browser address bar yourself.');
       return;
     }
-    const destination = new URL(link.href, location.href);
-    if (!confirm('NULLADIT — Verify the official website\n\nDouble-check that your browser address bar shows https://nulladit.org before continuing. Do not trust lookalike domains. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, verify the network, recipient address, amount, and requested action in your wallet against official information from nulladit.org or apesoft.ca. Cancel anything you cannot verify. Never share your wallet recovery phrase.\n\nDestination: ' + destination.href + '\n\nSelect OK only after checking the address, or Cancel to stay here.')) event.preventDefault();
+    event.preventDefault();
+    const destination = link.href;
+    document.getElementById('destination-address').textContent = destination;
+    const proceed = document.getElementById('destination-continue');
+    proceed.href = destination;
+    const dialog = document.getElementById('destination-dialog');
+    dialog.showModal();
   }
+  document.getElementById('destination-continue').addEventListener('click', () => document.getElementById('destination-dialog').close());
   landing.addEventListener('click', guard, true);
   landing.addEventListener('auxclick', guard, true);
 })();
