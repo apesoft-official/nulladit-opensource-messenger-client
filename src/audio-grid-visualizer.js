@@ -118,7 +118,12 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     button.disabled = true;
     status.textContent = 'Choose a screen or tab and explicitly include audio in the browser share prompt.';
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia(CAPTURE_OPTIONS);
+      const granted = await navigator.mediaDevices.getDisplayMedia(CAPTURE_OPTIONS);
+      if (stopped) {
+        for (const track of granted.getTracks()) track.stop();
+        return;
+      }
+      stream = granted;
       const audioTrack = stream.getAudioTracks()[0];
       for (const track of stream.getVideoTracks()) track.stop();
       if (!audioTrack || audioTrack.readyState !== 'live') {
@@ -133,6 +138,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
       }
       audioContext = new AudioContextClass();
       await audioContext.resume();
+      if (stopped) return;
       analyser = audioContext.createAnalyser();
       analyser.fftSize = 128;
       source = audioContext.createMediaStreamSource(new MediaStream([audioTrack]));
@@ -153,15 +159,16 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     }
   }
 
-  button.addEventListener('click', () => {
+  function toggle() {
     if (stopped) {
       stopped = false;
       void enable();
     } else {
       stop();
     }
-  });
-  window.addEventListener('pagehide', handlePageHide, { once: true });
+  }
+  button.addEventListener('click', toggle);
+  window.addEventListener('pagehide', handlePageHide);
   const observer = new ResizeObserver(resizeCanvas);
   observer.observe(root);
 
@@ -170,6 +177,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
   button.setAttribute('aria-pressed', 'false');
   return () => {
     observer.disconnect();
+    button.removeEventListener('click', toggle);
     window.removeEventListener('pagehide', handlePageHide);
     stop();
   };

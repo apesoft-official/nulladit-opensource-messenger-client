@@ -1,0 +1,8 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' __MAP_HASH__; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' __NODE_ORIGIN__; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'

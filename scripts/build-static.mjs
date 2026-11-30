@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +45,7 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
 const nodeURL = (process.env.NULLADIT_NODE_URL || "https://node.nulladit.org").trim();
 const parsedNode = new URL(nodeURL);
 if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.password ||
-    parsedNode.search || parsedNode.hash) {
+    !/^([a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(parsedNode.hostname) || parsedNode.search || parsedNode.hash) {
   throw new Error("NULLADIT_NODE_URL must be a clean HTTPS URL.");
 }
 
@@ -69,8 +70,12 @@ await writeFile(
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
   throw new Error("index.html is missing the import map marker.");
 }
-const importMapTag =
-  '<script type="importmap">\n' + JSON.stringify(importMap) + "\n</script>";
-const html = sourceHTML.replace("<!-- NULLADIT_IMPORT_MAP -->", importMapTag);
+const mapText = "\n" + JSON.stringify(importMap) + "\n";
+const importMapTag = '<script type="importmap">' + mapText + "</script>";
+const html = sourceHTML.replace("<!-- NULLADIT_IMPORT_MAP -->", () => importMapTag);
+const digest = createHash("sha256").update(mapText).digest("base64");
+const template = await readFile(path.join(root, "scripts/headers.template"), "utf8");
+const headers = template.replace("__MAP_HASH__", "'sha256-" + digest + "'")
+  .replace("__NODE_ORIGIN__", parsedNode.origin);
+await writeFile(path.join(output, "_headers"), headers);
 await writeFile(path.join(output, "index.html"), html);
-console.log("Built static native ESM site into " + output + " without a bundler.");
