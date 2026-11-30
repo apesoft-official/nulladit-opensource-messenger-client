@@ -1,4 +1,5 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,4 +74,16 @@ const importMapTag =
   '<script type="importmap">\n' + JSON.stringify(importMap) + "\n</script>";
 const html = sourceHTML.replace("<!-- NULLADIT_IMPORT_MAP -->", importMapTag);
 await writeFile(path.join(output, "index.html"), html);
+// Hash the final HTML so the generated import map and the homepage scripts
+// receive the same policy on every reproducible build.
+const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter(([, attributes]) => !/\bsrc\s*=/i.test(attributes));
+const hashes = inlineScripts.map(([, , body]) => {
+  const digest = createHash("sha256").update(body.replace(/\r\n?/g, "\n")).digest("base64");
+  return "'sha256-" + digest + "'";
+});
+const headerPath = path.join(output, "_headers");
+const headers = await readFile(headerPath, "utf8");
+if (!headers.includes("NULLADIT_SCRIPT_HASHES")) throw new Error("Missing CSP hash placeholder");
+await writeFile(headerPath, headers.replace("NULLADIT_SCRIPT_HASHES", hashes.join(" ")));
 console.log("Built static native ESM site into " + output + " without a bundler.");
