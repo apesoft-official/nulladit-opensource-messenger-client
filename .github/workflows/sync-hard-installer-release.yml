@@ -1,0 +1,44 @@
+name: Sync hard installer release to homepage
+
+on:
+  release:
+    types: [published, released, edited]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: homepage-installer-release-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-homepage:
+    if: ${{ github.event_name != 'release' || (github.event.release && !github.event.release.draft && !github.event.release.prerelease) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out current main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Update homepage from latest hard release
+        run: node scripts/sync-hard-installer-release.mjs
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Commit homepage update
+        run: |
+          if git diff --quiet -- index.html; then
+            echo "Homepage already points to the latest hard installer release."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Sync homepage to latest hard installer release"
+          git push origin HEAD:main
