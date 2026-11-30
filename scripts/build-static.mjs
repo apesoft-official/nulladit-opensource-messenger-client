@@ -51,7 +51,7 @@ if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.passwo
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
-await cp(path.join(root, "public"), path.join(output, "public"), { recursive: true });
+await cp(path.join(root, "public"), output, { recursive: true, filter: (source) => !source.endsWith("nulladit-config.js") });
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
   const packageRoot = path.join(root, "node_modules", packageName);
   const targetRoot = path.join(output, "vendor", packageName);
