@@ -357,19 +357,22 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   await ensureEra(provider, wallet);
 
   const requested = accountName.trim().toLowerCase().replace(/\s+/g, '-');
-  if (requested && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
+  const addressInput = ADDRESS.test(requested);
+  if (addressInput && requested !== wallet.toLowerCase()) throw new Error('Select the same wallet address in your wallet app.');
+  if (requested && !addressInput && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
     throw new Error('Enter your existing NULLADIT account name');
   }
-  const identities = requested ? [requested] : await listIdentities();
+  const identities = addressInput ? [] : requested ? [requested] : await listIdentities();
   if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
 
+  const byWallet = !createAccount && identities.length === 0;
   let selected = null;
   let challenge = null;
 
-  for (const identity of identities) {
+  for (const identity of byWallet ? ['Existing account linked to this wallet'] : identities) {
     try {
       const result = await post('/wallet/login/challenge', {
-        identity,
+        ...(byWallet ? {} : {identity}),
         wallet,
       });
       selected = identity;
@@ -385,6 +388,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
+    if (byWallet) throw new Error('The node did not accept wallet-address sign-in. You can also enter your existing NULLADIT account name.');
     if (requested) throw new Error('The node did not accept this account name and wallet. Check both and try again.');
     if (!identities.length) {
       throw new Error('No messaging identity is saved in this browser. Enter your existing account name below to request a wallet signature.');
@@ -394,15 +398,16 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const record = requested ? null : await loadIdentity(selected);
-  if (!requested && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
+  const walletOnly = Boolean(requested) || byWallet;
+  const record = walletOnly ? null : await loadIdentity(selected);
+  if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
   const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
   const session = await post('/wallet/login', {
-    identity: selected,
+    ...(byWallet ? {} : {identity: selected}),
     wallet,
     nonce: challenge.nonce,
     signature,
@@ -411,7 +416,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (
     typeof session?.token !== 'string' ||
     !NONCE.test(session.token) ||
-    session.identity !== selected ||
+    (byWallet ? typeof session.identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(session.identity) : session.identity !== selected) ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
   ) {
     throw new Error('Invalid session response');
@@ -422,7 +427,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   return {
     needsRegistration: false,
-    walletOnly: Boolean(requested),
+    walletOnly,
     token: session.token,
     identity: session.identity,
     expires: session.expires,
