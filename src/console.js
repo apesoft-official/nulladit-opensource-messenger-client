@@ -62,6 +62,7 @@ const state = {
   nameOffer: null,
   showAccountSetup: false,
   localHealth: null,
+  localHealthState: 'unchecked',
   localHealthBusy: false,
 };
 
@@ -123,15 +124,15 @@ function myNodeView() {
           <p class="eyebrow">Operator console</p>
           <h2>My Node</h2>
         </div>
-        ${statusPill(state.localHealth ? 'Local runtime reachable' : 'Not verified', state.localHealth ? 'safe' : 'neutral')}
+        ${statusPill('Network verification not established', 'neutral')}
       </div>
 
       <div class="card-grid two">
         <article class="card">
           <h3>Node status</h3>
-          <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
+          <div class="metric">${({unchecked:'Not checked',checking:'Checking local node…',reachable:'Online locally',unreachable:'Unreachable or invalid response'})[state.localHealthState]}</div>
           <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher. It does not start another process. Peer enrollment and mining are unavailable in this preview.'}
+            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) + '. Loopback reachability only; network enrollment is not verified.' : 'This dashboard checks the local node started by the NULLADIT launcher. It does not start another process. Peer enrollment and mining are unavailable in this preview.'}
           </p>
           <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
           <small>Mining is unavailable and remains paused.</small>
@@ -715,7 +716,7 @@ async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
   state.localHealth = null;
-  const attempt = authGeneration;
+  state.localHealthState = 'checking';
   renderConsole();
   try {
     const response = await fetch('/health', {
@@ -723,11 +724,15 @@ async function refreshLocalNodeHealth() {
     });
     const data = await response.json();
     if (response.ok && data.service === 'NULLADIT' && data.status === 'local' &&
-        /^[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
+        /^[0-9a-f]{64}$/.test(data.node)) {
       state.localHealth = data.node;
+      state.localHealthState = 'reachable';
     }
-  } catch {}
+  } catch { /* A local health failure does not establish node verification. */ }
   finally {
+    // Loopback health is independent of messaging auth generations. The busy
+    // guard ensures only one request can update this state at a time.
+    if (state.localHealthState !== 'reachable') state.localHealthState = 'unreachable';
     state.localHealthBusy = false;
     renderConsole();
   }
@@ -911,7 +916,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode</h3><p>Your wallet has unlocked this device only. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><button id="create-messaging-account" class="secondary" ${state.authBusy ? 'disabled' : ''}>Create a new messaging account (new users only)</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode — messaging not authenticated</h3><p>Your wallet has unlocked this device only. New users must explicitly choose account creation; returning users need their existing device keys. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><button id="create-messaging-account" class="secondary" ${state.authBusy ? 'disabled' : ''}>Create a new messaging account (new users only)</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
         ${view()}
       </main>
     </div>
