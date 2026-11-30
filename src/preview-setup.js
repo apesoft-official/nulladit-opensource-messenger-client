@@ -8,7 +8,7 @@ import {
 // Configured by the operator at build time.
 // Never accept an arbitrary messaging node from user input.
 const NODE_URL = (
-  import.meta.env.VITE_NULLADIT_NODE_URL || ''
+  window.NULLADIT_CONFIG?.nodeUrl || ''
 ).trim();
 
 function trustedNode() {
