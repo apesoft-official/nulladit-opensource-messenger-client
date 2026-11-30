@@ -8,6 +8,7 @@ let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
 const POLL_MS = 5000;
+const MAX_MESSAGE_CHARACTERS = 500;
 let lastRenderedContact = '';
 function stopPolling() {
   if (pollTimer !== null) clearTimeout(pollTimer);
@@ -190,7 +191,7 @@ export function messengerView(state, esc) {
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
-      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
+      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="${MAX_MESSAGE_CHARACTERS}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet) {
@@ -245,7 +246,7 @@ export function bindMessenger(state, render, validateSessionWallet) {
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
-      if(!key||!message.trim()||message.length>2000)throw new Error('Valid message and approved contact required');
+      if(!key||!message.trim()||Array.from(message).length>MAX_MESSAGE_CHARACTERS)throw new Error('Valid message and approved contact required');
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
       const scope=contactScope;
