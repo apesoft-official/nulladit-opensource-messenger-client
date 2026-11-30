@@ -9,6 +9,17 @@ A network should not require its participants to depend on one vendor's interfac
 - Host an independent website or build a standalone application using versioned public interfaces.
 - Verify network configuration, authentication, encryption compatibility and messaging behavior without access to private infrastructure.
 
+## Build the browser client without a bundler
+
+The browser client uses native JavaScript modules and an import map. The project-owned build script copies reviewed source and pinned runtime crypto modules into `dist/`; it does not invoke Vite, Rollup, or esbuild.
+
+```sh
+npm ci
+npm run build
+```
+
+Serve the resulting `dist/` directory from the approved HTTPS site origin. Set `NULLADIT_NODE_URL` at build time only to a clean HTTPS node URL. The build rejects non-HTTPS URLs, credentials, query strings, and fragments. This build does not test live authentication, encryption interoperability, or the production deployment.
+
 ## Trust boundary
 Client software must not contain proprietary node binaries, private administration, credentials or privileged services. Official signed releases and independent builds must be distinguishable. NODSEL is the deployed-encryption reference; PELAVIUM is not a production dependency.
 
