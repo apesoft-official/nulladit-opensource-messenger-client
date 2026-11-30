@@ -10,7 +10,7 @@ const packageFile = JSON.parse(await readFile(path.join(root, "package.json"), "
 function importTarget(value) {
   if (typeof value === "string") return value;
   if (!value || typeof value !== "object") return null;
-  for (const key of ["browser", "import", "default"]) {
+  for (const key of ["import", "browser", "default"]) {
     const resolved = importTarget(value[key]);
     if (resolved) return resolved;
   }
@@ -21,21 +21,23 @@ const importMap = { imports: {} };
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
   const packageRoot = path.join(root, "node_modules", packageName);
   const metadata = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
-  const exports = metadata.exports;
-  if (!exports || typeof exports !== "object") {
-    throw new Error(`Dependency ${packageName} must declare explicit ESM exports.`);
+  if (!metadata.exports || typeof metadata.exports !== "object") {
+    throw new Error("Dependency " + packageName + " must declare explicit ESM exports.");
   }
-  for (const [subpath, conditions] of Object.entries(exports)) {
+
+  for (const [subpath, conditions] of Object.entries(metadata.exports)) {
     if (subpath.includes("*")) {
-      throw new Error(`Wildcard exports are not supported by the static import map: ${packageName} ${subpath}`);
+      throw new Error("Wildcard exports are not supported: " + packageName + " " + subpath);
     }
     const target = importTarget(conditions);
-    if (!target || !target.startsWith("./") || !target.endsWith(".js")) continue;
+    if (!target || !target.startsWith("./esm/") || !target.endsWith(".js")) continue;
     const key = subpath === "." ? packageName : packageName + subpath.slice(1);
-    importMap.imports[key] = `/vendor/${packageName}/${target.slice(2)}`;
+    importMap.imports[key] = "/vendor/" + packageName + "/" + target.slice(2);
   }
-  if (!importMap.imports[packageName + "/"]) {
-    throw new Error(`No explicit ESM export map found for ${packageName}.`);
+
+  if (!Object.keys(importMap.imports).some((key) =>
+    key === packageName || key.startsWith(packageName + "/"))) {
+    throw new Error("No importable ESM exports found for " + packageName + ".");
   }
 }
 
@@ -43,34 +45,32 @@ const nodeURL = (process.env.NULLADIT_NODE_URL || "https://node.nulladit.org").t
 const parsedNode = new URL(nodeURL);
 if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.password ||
     parsedNode.search || parsedNode.hash) {
-  throw new Error("NULLADIT_NODE_URL must be a clean HTTPS origin.");
+  throw new Error("NULLADIT_NODE_URL must be a clean HTTPS URL.");
 }
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
-await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
+await cp(path.join(root, "public"), path.join(output, "public"), { recursive: true });
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
-  const from = path.join(root, "node_modules", packageName);
-  const to = path.join(output, "vendor", packageName);
-  await cp(from, to, {
-    recursive: true,
-    filter: (source) => !source.endsWith(".map") &&
-      !source.endsWith(".d.ts") && !source.endsWith(".d.ts.map"),
-  });
+  const packageRoot = path.join(root, "node_modules", packageName);
+  const targetRoot = path.join(output, "vendor", packageName);
+  await cp(path.join(packageRoot, "esm"), path.join(targetRoot, "esm"), { recursive: true });
+  await cp(path.join(packageRoot, "LICENSE"), path.join(targetRoot, "LICENSE"));
 }
+await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
+
 const configValue = JSON.stringify(nodeURL).replaceAll("<", "\\u003c");
 await writeFile(
   path.join(output, "nulladit-config.js"),
-  `window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: ${configValue} });\\n`,
+  "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue + " });\n",
 );
-const importMapTag = `<script type="importmap">\\n${JSON.stringify(importMap)}\\n</script>`;
+
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
   throw new Error("index.html is missing the import map marker.");
 }
-const html = sourceHTML
-  .replace("<!-- NULLADIT_IMPORT_MAP -->", importMapTag)
-  .replace("</body>", '<script src="/nulladit-config.js"></script>\\n<script type="module" src="/src/main.js"></script>\\n</body>')
-  .replace(/\\s*<script type="module" src="\\/src\\/main\\.js"><\\/script>/, "");
+const importMapTag =
+  '<script type="importmap">\n' + JSON.stringify(importMap) + "\n</script>";
+const html = sourceHTML.replace("<!-- NULLADIT_IMPORT_MAP -->", importMapTag);
 await writeFile(path.join(output, "index.html"), html);
-console.log(`Built static native ESM site into ${output} without a bundler.`);
+console.log("Built static native ESM site into " + output + " without a bundler.");
