@@ -91,6 +91,7 @@ async function runStartupFlow({ remembered }) {
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
     assert.equal(gatewayAttempts, 0, 'empty local storage must not trigger automatic setup');
+    await page.getByText('New to NULLADIT?', {exact:true}).click();
     await page.locator('#create-messaging-account').click();
     await page.getByText(/Account creation incomplete:/).waitFor();
     assert.equal(gatewayAttempts, 1, 'only explicit account creation requests a setup challenge');

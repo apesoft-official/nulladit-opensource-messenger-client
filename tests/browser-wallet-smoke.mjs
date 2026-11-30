@@ -108,7 +108,8 @@ try{
   await page.locator('#connect-node').click();
   await page.getByText(/No matching local messaging identity/).waitFor();
   assert.equal(requests.length,beforeNewUser);assert.equal(signed,beforeNewSign);
-  await page.locator('#create-messaging-account').click();
+  await page.getByText('New to NULLADIT?', {exact:true}).click();
+    await page.locator('#create-messaging-account').click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
@@ -145,7 +146,6 @@ try{
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
-  await page.locator('#connect-node').click();
   await page.locator('#show-key').waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
