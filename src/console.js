@@ -618,7 +618,7 @@ async function connectBrowserWallet() {
       'Purpose: Prove control of this wallet so this browser can open the NULLADIT console at the origin below.',
       'This signature unlocks only this browser console. It does not sign you in to a messaging account.',
       'Messaging sign-in requires a separate fresh gateway challenge. Review that request separately before signing.',
-      'This is not a blockchain transaction. It does not transfer funds or approve tokens.',
+      'No transaction or payment is requested. This is not a blockchain transaction. It does not transfer funds or approve tokens.',
       'Origin: ' + location.origin,
       'Wallet: ' + wallet.toLowerCase(),
       'Network: ZKsync Era Mainnet (Chain ID: 324)',
