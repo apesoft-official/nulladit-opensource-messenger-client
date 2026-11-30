@@ -1,4 +1,4 @@
-name: Sync hard installer release to homepage
+name: Inspect hard installer release metadata (no promotion)
 
 on:
   release:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: homepage-installer-release-sync
@@ -23,22 +23,19 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           ref: main
-          persist-credentials: true
+          persist-credentials: false
 
-      - name: Update homepage from latest hard release
+      - name: Inspect latest release metadata in disposable checkout
         run: node scripts/sync-hard-installer-release.mjs
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Commit homepage update
+      - name: Report proposed change without publishing
         run: |
           if git diff --quiet -- index.html; then
-            echo "Homepage already points to the latest hard installer release."
-            exit 0
+            echo "No homepage metadata change proposed."
+          else
+            echo "Homepage change proposed locally. Independent release approval, verified publisher signing, provenance and exact-artifact parity are required before a protected PR may promote it."
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
-          git commit -m "Sync homepage to latest hard installer release"
-          git push origin HEAD:main
+          git restore -- index.html
