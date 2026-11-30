@@ -70,3 +70,22 @@ test('null gateway session is rejected explicitly without setup or key writes',a
 
 test('malformed successful existing identity challenge cannot initiate account setup',async()=>{const f=await fixture({nullChallenge:true});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);});
 test('null login challenge is rejected without signing or account setup',async()=>{const f=await fixture({nullChallenge:true});await assert.rejects(f.auth(f.provider,A),/Invalid login challenge/);assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);});
+
+test('Coinbase unknown-chain response offers Era before requesting a login signature', async () => {
+  const f = await fixture({initialChain: '0x1'});
+  const request = f.provider.request;
+  let added = false;
+  f.provider.request = async call => {
+    if (call.method === 'wallet_switchEthereumChain' && !added)
+      throw Error('wallet_switchEthereumChain::chainId 0x144 not supported');
+    if (call.method === 'wallet_addEthereumChain') {
+      assert.equal(call.params[0].chainId, '0x144');
+      assert.equal(f.signs(), 0);
+      added = true;
+      return null;
+    }
+    return request(call);
+  };
+  assert.equal((await f.auth(f.provider, A)).identity, 'alice');
+  assert.equal(added, true);
+});
