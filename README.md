@@ -17,6 +17,10 @@ Publish dependency locks, platform support, build instructions, protocol version
 
 All contributions follow the [engineering constitution](CONSTITUTION.md).
 
+## Node choice and optional updates
+
+Node operators retain control over whether and when to install compatible updates; an approved release is not a forced upgrade. The client design aims to let messaging users choose nodes using accurate information about versions, evidence, and service behavior. Research agents may investigate and propose post-quantum changes, but research output does not itself change this client or certify a release. These controls must not be described as deployed until the specific client features and releases are verified. See [the research and optional-update policy](https://github.com/apesoft-official/nulladit-pelavium/blob/main/RESEARCH-AND-OPTIONAL-UPDATES.md).
+
 ## The architecture of trust
 Privacy is not a privilege conferred by an intermediary. NULLADIT seeks to make confidential communication an architectural property rather than a promise of institutional discretion. Independent operation, verifiable cryptography and interoperable clients are complementary goals, not substitutes for security review. No system is invulnerable; claims must follow evidence.
 
