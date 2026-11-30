@@ -9,7 +9,7 @@
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
 <button id="stop-reading-button" type="button" disabled>Stop reading</button>
-<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight follows the spoken word. All sections will open.</p>
+<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight with a teal outline follows the spoken word. All sections will open.</p>
 <p id="read-status" role="status" aria-live="polite">Ready to read the page.</p>
 </div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
 <h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
@@ -116,8 +116,29 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     return last ? { node: last.node, offset: last.offsets.length - 1 } : null;
   }
 
+  let currentWordRange = null;
+  let currentWordOutline = null;
+
+  function syncCurrentWordOutline() {
+    if (!currentWordRange || !currentWordOutline) return;
+    const rect = currentWordRange.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      currentWordOutline.hidden = true;
+      return;
+    }
+    currentWordOutline.hidden = false;
+    Object.assign(currentWordOutline.style, {
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
   function clearCurrentWordHighlight() {
     window.CSS?.highlights?.delete('nulladit-current-word');
+    currentWordRange = null;
+    if (currentWordOutline) currentWordOutline.hidden = true;
   }
 
   function highlightCurrentWord(offset) {
@@ -134,11 +155,28 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     range.setEnd(to.node, to.offset);
     clearCurrentWordHighlight();
     window.CSS.highlights.set('nulladit-current-word', new window.Highlight(range));
+    currentWordRange = range;
     const bounds = range.getBoundingClientRect();
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
       from.node.parentElement?.scrollIntoView({ block: 'center' });
     }
+    syncCurrentWordOutline();
   }
+
+  currentWordOutline = document.createElement('span');
+  currentWordOutline.setAttribute('aria-hidden', 'true');
+  currentWordOutline.hidden = true;
+  Object.assign(currentWordOutline.style, {
+    position: 'fixed',
+    pointerEvents: 'none',
+    border: '2px solid #00b8a9',
+    borderRadius: '3px',
+    boxSizing: 'border-box',
+    zIndex: '2147483647',
+  });
+  document.body.append(currentWordOutline);
+  window.addEventListener('scroll', () => requestAnimationFrame(syncCurrentWordOutline), { passive: true });
+  window.addEventListener('resize', syncCurrentWordOutline);
 
   function positionAtPoint(x, y) {
     let node = null;
