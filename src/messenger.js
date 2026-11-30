@@ -1,4 +1,4 @@
-import { NulladitClient } from './api.js';
+import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
@@ -74,7 +74,7 @@ async function synchronize(api, active) {
       if (!active()) return;
       try {
         const item=JSON.parse(await api.decrypt(envelope));
-        if (typeof item.peer==='string' && typeof item.text==='string' && contacts.has(item.peer))
+        if (typeof item.peer==='string' && typeof item.text==='string' && Array.from(item.text).length <= MAX_MESSAGE_CHARACTERS && contacts.has(item.peer))
           saved.push({peer:item.peer,text:item.text,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
       } catch { /* corrupt local archive entry is not trusted */ }
     }
@@ -90,7 +90,7 @@ async function synchronize(api, active) {
   for (const [i,envelope] of result.messages.entries()) {
     if (!active()) return;
     if (!contacts.has(envelope.sender)) continue;
-    try { incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope),sequence:hasSequence?sequences[i]:null}); }
+    try { const text=await api.decrypt(envelope); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,mine:false,text,sequence:hasSequence?sequences[i]:null}); }
     catch { /* individual corrupt envelopes must not block other messages */ }
   }
   if (!active()) return;
@@ -190,7 +190,7 @@ export function messengerView(state, esc) {
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
-      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
+      <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 characters)" maxlength="1000" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet) {
@@ -245,7 +245,8 @@ export function bindMessenger(state, render, validateSessionWallet) {
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
-      if(!key||!message.trim()||message.length>2000)throw new Error('Valid message and approved contact required');
+      if(!key||!message.trim())throw new Error('Valid message and approved contact required');
+       if(Array.from(message).length>MAX_MESSAGE_CHARACTERS)throw new Error('Messages are limited to '+MAX_MESSAGE_CHARACTERS+' characters');
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
       const scope=contactScope;
