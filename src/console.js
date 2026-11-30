@@ -456,6 +456,16 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
+          <summary>Copy ZKsync Era network settings</summary>
+          ${[
+            ['Network name', 'ZKsync Era Mainnet'], ['Chain ID', '324'],
+            ['Currency symbol', 'ETH'], ['RPC URL', 'https://mainnet.era.zksync.io'],
+            ['Block explorer URL', 'https://explorer.zksync.io']
+          ].map(([label, value]) => `<div><label>${label}<input readonly value="${value}"></label>
+            <button type="button" data-copy-network aria-label="Copy ${label}">Copy</button></div>`).join('')}
+          <span role="status" data-copy-status></span>
+        </details>
         <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">
           Enable local audio visualizer
         </button>
@@ -839,6 +849,21 @@ export function renderConsole() {
         status: document.querySelector('#audio-grid-status'),
       });
     }
+    document.querySelector('#network-settings')?.addEventListener('click', async event => {
+      const button = event.target.closest('[data-copy-network]');
+      if (!button) return;
+      const input = button.parentElement.querySelector('input');
+      const status = event.currentTarget.querySelector('[data-copy-status]');
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = button.getAttribute('aria-label').replace('Copy ', '') + ' copied.';
+      } catch {
+        input.focus();
+        input.select();
+        input.setSelectionRange(0, input.value.length);
+        status.textContent = 'Value selected. Touch and hold it, then choose Copy.';
+      }
+    });
     document.querySelector('#wallet-choice')?.addEventListener('change', e => {
       state.walletKind = e.target.value;
       try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
