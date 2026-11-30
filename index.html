@@ -1,7 +1,17 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}
+#read-controls{display:flex;align-items:center;justify-content:center;gap:.55rem;flex-wrap:wrap;margin:1rem auto;padding:.65rem;border:1px solid #ccc;background:#f6f6f6}
+#read-controls button{font:inherit;padding:.35rem .7rem;cursor:pointer}
+#read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
+#read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
+#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
-<main id="landing"><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
+<main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
+<button id="read-page-button" type="button">Read page aloud</button>
+<button id="stop-reading-button" type="button" disabled>Stop reading</button>
+<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. All sections will open.</p>
+<p id="read-status" role="status" aria-live="polite">Ready to read the page.</p>
+</div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
 <h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
 <h2>Official NULLADIT Whitepaper</h2><p><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Download the official NULLADIT whitepaper (PDF)</a> — November 28, 2026. Architecture, philosophy, constitutional governance, recorded contracts and research ambitions.</p><h2>Research publication</h2><p><a href="https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md">Read “The Nonce Hypothesis: A causal field model of events”</a> and <a href="https://github.com/apesoft-official/nulladit-pelavium/tree/main/experiments/nonce_hypothesis">inspect the reproducible reference experiment</a>.</p><p><strong>Research only — not deployed.</strong> This is a falsifiable toy model and internal-consistency campaign, not proof of a physical theory and not part of NULLADIT production encryption.</p>
 <h2>Public source code and documentation</h2><ul><li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client">Open-source messenger client</a></li><li><a href="https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic">Deployed encryption logic</a></li><li><a href="https://github.com/apesoft-official/nulladit-pelavium">PELAVIUM research and documentation</a></li></ul>
@@ -42,5 +52,149 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
   }
   landing.addEventListener('click', guard, true);
   landing.addEventListener('auxclick', guard, true);
+})();
+</script><script>
+(() => {
+  const readButton = document.getElementById('read-page-button');
+  const stopButton = document.getElementById('stop-reading-button');
+  const status = document.getElementById('read-status');
+  const controlPanel = document.getElementById('read-controls');
+  if (!readButton || !stopButton || !status || !controlPanel) return;
+
+  let pageText = '';
+  let textOffsets = new WeakMap();
+  let pendingStart = null;
+  let reading = false;
+  let generation = 0;
+  let cursor = 0;
+
+  function collectPageText() {
+    pageText = '';
+    textOffsets = new WeakMap();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('#read-controls,script,style,[hidden]') || !node.nodeValue.trim()) continue;
+
+      if (pageText && !/\\s$/.test(pageText)) pageText += ' ';
+      const raw = node.nodeValue;
+      const offsets = new Array(raw.length + 1);
+      for (let i = 0; i <= raw.length; i += 1) {
+        offsets[i] = pageText.length;
+        if (i === raw.length) break;
+        const char = raw[i];
+        if (/\\s/.test(char)) {
+          if (pageText && !/\\s$/.test(pageText)) pageText += ' ';
+        } else {
+          pageText += char;
+        }
+      }
+      textOffsets.set(node, offsets);
+    }
+    pageText = pageText.replace(/\\s+/g, ' ').trim();
+  }
+
+  function getWordStart(offset) {
+    const wordChar = (char) => char && /[\\p{L}\\p{N}_]/u.test(char);
+    let at = Math.max(0, Math.min(offset, pageText.length - 1));
+    while (at < pageText.length && !wordChar(pageText[at])) at += 1;
+    if (at >= pageText.length) return 0;
+    while (at > 0 && wordChar(pageText[at - 1])) at -= 1;
+    return at;
+  }
+
+  function positionAtPoint(x, y) {
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const caret = document.caretPositionFromPoint(x, y);
+      if (caret) { node = caret.offsetNode; offset = caret.offset; }
+    } else if (document.caretRangeFromPoint) {
+      const caret = document.caretRangeFromPoint(x, y);
+      if (caret) { node = caret.startContainer; offset = caret.startOffset; }
+    }
+    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    const map = textOffsets.get(node);
+    if (!map) return null;
+    return map[Math.max(0, Math.min(offset, map.length - 1))] ?? null;
+  }
+
+  function speakFrom(offset) {
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      status.textContent = 'Read-aloud is not supported by this browser.';
+      return;
+    }
+    generation += 1;
+    const thisGeneration = generation;
+    window.speechSynthesis.cancel();
+    cursor = getWordStart(offset);
+    reading = true;
+    stopButton.disabled = false;
+    status.textContent = 'Reading. Click a word to jump to it; use Stop reading to finish.';
+    speakNext(thisGeneration);
+  }
+
+  function speakNext(thisGeneration) {
+    if (!reading || thisGeneration !== generation) return;
+    if (cursor >= pageText.length) {
+      reading = false;
+      stopButton.disabled = true;
+      status.textContent = 'Finished reading the page.';
+      return;
+    }
+    let end = Math.min(cursor + 220, pageText.length);
+    if (end < pageText.length) {
+      const boundary = pageText.lastIndexOf(' ', end);
+      if (boundary > cursor + 80) end = boundary;
+    }
+    const spokenText = pageText.slice(cursor, end).trim();
+    const nextCursor = end + 1;
+    if (!spokenText) { cursor = nextCursor; speakNext(thisGeneration); return; }
+    const utterance = new SpeechSynthesisUtterance(spokenText);
+    utterance.onend = () => {
+      if (thisGeneration !== generation || !reading) return;
+      cursor = nextCursor;
+      speakNext(thisGeneration);
+    };
+    utterance.onerror = (event) => {
+      if (thisGeneration !== generation) return;
+      reading = false;
+      stopButton.disabled = true;
+      status.textContent = event.error === 'canceled' ? 'Reading stopped.' : 'The browser could not continue reading this page.';
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  readButton.addEventListener('click', () => {
+    document.querySelectorAll('details').forEach((section) => { section.open = true; });
+    collectPageText();
+    if (!pageText) {
+      status.textContent = 'There is no page text available to read.';
+      return;
+    }
+    const start = pendingStart === null ? 0 : pendingStart;
+    pendingStart = null;
+    speakFrom(start);
+  });
+
+  stopButton.addEventListener('click', () => {
+    generation += 1;
+    reading = false;
+    window.speechSynthesis?.cancel();
+    stopButton.disabled = true;
+    status.textContent = 'Reading stopped.';
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#read-controls,button,a,summary,input,textarea,select')) return;
+    if (!pageText) collectPageText();
+    const offset = positionAtPoint(event.clientX, event.clientY);
+    if (offset === null) return;
+    const wordStart = getWordStart(offset);
+    pendingStart = wordStart;
+    if (reading) speakFrom(wordStart);
+    else status.textContent = 'Starting word selected. Press “Read page aloud” to begin there.';
+  }, true);
 })();
 </script></body></html>
