@@ -103,11 +103,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return `
-    <div class="logo-mark" aria-label="NULLADIT loon speech-bubble logo">
-      <img src="/nulladit-loon.png" alt="NULLADIT loon logo">
-    </div>
-  `;
+  return '<img class="logo-image" src="/nulladit-loon.png" alt="NULLADIT loon">';
 }
 
 function statusPill(text, tone = 'safe') {
