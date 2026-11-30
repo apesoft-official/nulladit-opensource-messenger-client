@@ -1,4 +1,9 @@
 # NOMC contributor instructions
+
 Read and follow [CONSTITUTION.md](CONSTITUTION.md) before modifying or publishing code. Stop if a change requires private source, secrets, undocumented privileged interfaces or unverified network configuration. Do not weaken release gates.
 
 For every relevant engineering sweep, execute the constitution's mandatory dual-target maintenance checklist: updated device client installers AND independently deployable websites/apps. Report evidence or blockers for both; do not certify completion on documentation alone.
+
+## Canadian law research requirement
+
+Before relevant client, authentication, telemetry, messaging, or installer changes, read the latest `docs/legal/` Canadian-law research note. Identify the affected personal data, purpose, consent or other legal assumption, collection and retention behavior, security controls, and any interception or disclosure issue. Apply data minimization and update tests or documentation when behavior changes. Flag legal questions for qualified Canadian counsel; do not treat this note as legal approval or technical evidence. Keep public research free of private implementation details, credentials, user data, and security-sensitive operations.
