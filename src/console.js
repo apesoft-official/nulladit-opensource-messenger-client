@@ -52,6 +52,7 @@ const state = {
   walletKind: storedWalletKind(),
   walletError: '',
   session: null,
+  sessionWallet: null,
   identity: null,
   sessionExpires: null,
   authBusy: false,
@@ -395,6 +396,7 @@ function candidate() {
 const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
+let walletContextTimer = null;
 
 function accountSetupGate() {
   return `
@@ -483,6 +485,7 @@ async function clearSession(reason, revoke = true) {
   state.needsRegistration = false;
 
   state.session = null;
+  state.sessionWallet = null;
   state.identity = null;
   state.sessionExpires = null;
   state.wallet = null;
@@ -494,6 +497,10 @@ async function clearSession(reason, revoke = true) {
   if (sessionExpiryTimer) {
     clearTimeout(sessionExpiryTimer);
     sessionExpiryTimer = null;
+  }
+  if (walletContextTimer) {
+    clearTimeout(walletContextTimer);
+    walletContextTimer = null;
   }
 
   renderConsole();
@@ -530,6 +537,55 @@ function scheduleSessionExpiry(expires) {
     clearSession('Session expired. Sign in again.');
   }, delay);
 }
+
+async function validateSessionWallet(token = state.session) {
+  if (!token || state.session !== token) return false;
+  const wallet = state.sessionWallet;
+  const provider = state.walletProvider;
+  if (!wallet || !provider?.request) {
+    await clearSession('Active wallet could not be verified. Sign in again.');
+    return false;
+  }
+
+  try {
+    const [accounts, chainHex] = await Promise.all([
+      provider.request({ method: 'eth_accounts' }),
+      provider.request({ method: 'eth_chainId' }),
+    ]);
+    if (state.session !== token) return false;
+    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+        Number.parseInt(chainHex, 16) !== 324) {
+      await clearSession('Wallet changed or disconnected. Sign in again.');
+      return false;
+    }
+    return true;
+  } catch {
+    if (state.session === token) {
+      await clearSession('Active wallet could not be verified. Session ended.');
+    }
+    return false;
+  }
+}
+
+function scheduleWalletContextCheck(token) {
+  if (walletContextTimer) clearTimeout(walletContextTimer);
+  const check = async () => {
+    if (state.session !== token) return;
+    if (await validateSessionWallet(token) && state.session === token) {
+      walletContextTimer = setTimeout(check, 2000);
+    }
+  };
+  walletContextTimer = setTimeout(check, 1500);
+}
+
+window.addEventListener('focus', () => {
+  if (state.session) void validateSessionWallet(state.session);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.session) {
+    void validateSessionWallet(state.session);
+  }
+});
 
 async function connectBrowserWallet() {
   const attempt = ++authGeneration;
@@ -634,9 +690,11 @@ async function connectNodeSession(createAccount = false) {
     }
 
     state.session = result.token;
+    state.sessionWallet = wallet;
     state.identity = result.identity;
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
+    scheduleWalletContextCheck(result.token);
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -653,7 +711,7 @@ async function connectNodeSession(createAccount = false) {
 }
 
 window.addEventListener('offline', () => {
-  authGeneration++; resetMessenger(); state.session = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); renderConsole();
+  authGeneration++; resetMessenger(); state.session = null; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
 
@@ -682,7 +740,7 @@ async function refreshLocalNodeHealth() {
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
-  if (state.session) bindMessenger(state, renderConsole);
+  if (state.session) bindMessenger(state, renderConsole, validateSessionWallet);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
@@ -802,6 +860,7 @@ export function renderConsole() {
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
           state.session = result.session.token;
+          state.sessionWallet = state.wallet;
           state.identity = result.identity;
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
@@ -809,6 +868,7 @@ export function renderConsole() {
           state.setupToken = null;
           state.nameOffer = null;
           scheduleSessionExpiry(result.session.expires);
+          scheduleWalletContextCheck(result.session.token);
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
