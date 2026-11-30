@@ -16,6 +16,10 @@ const response = await fetch(
   },
 );
 
+if (response.status === 404) {
+  console.log("No published hard installer release exists yet; homepage was not changed.");
+  process.exit(0);
+}
 if (!response.ok) {
   throw new Error(
     `Could not resolve the latest hard release (${response.status}); homepage was not changed.`,
