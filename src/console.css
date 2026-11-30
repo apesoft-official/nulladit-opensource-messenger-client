@@ -95,54 +95,13 @@ button.secondary {
   margin-bottom: 30px;
 }
 
-.logo-mark {
-  position: relative;
-  flex: 0 0 50px;
-  width: 50px;
-  height: 44px;
-  border: 3px solid var(--pine);
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 4px 4px 0 var(--birch);
-}
-
-.logo-mark::after {
-  content: "";
-  position: absolute;
-  left: 7px;
-  bottom: -8px;
-  width: 12px;
-  height: 12px;
-  background: #fff;
-  border-left: 3px solid var(--pine);
-  border-bottom: 3px solid var(--pine);
-  transform: skewY(-35deg);
-}
-
-.logo-loon {
-  position: absolute;
-  left: 9px;
-  top: 8px;
-  color: #111d19;
-  font-size: 24px;
-  line-height: 1;
-}
-
-.logo-maple {
-  position: absolute;
-  right: 7px;
-  top: 7px;
-  color: #c54435;
-  font-size: 13px;
-}
-
-.logo-dots {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  color: var(--cedar);
-  font-size: 10px;
-  letter-spacing: 1px;
+.logo-image {
+  display: block;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 
 .brand-name {
@@ -654,23 +613,12 @@ h3 {
   }
 }
 
-.logo-mark img {
-  position: absolute;
-  inset: 3px;
-  width: calc(100% - 6px);
-  height: calc(100% - 6px);
-  object-fit: contain;
-  image-rendering: pixelated;
-  z-index: 1;
-}
-
 .auth-page {
   display: grid;
   place-items: center;
   min-height: 100vh;
   padding: 24px;
-  background:
-    #e60012;
+  background: var(--cream);
 }
 
 .auth-card {
@@ -685,9 +633,9 @@ h3 {
   text-align: center;
 }
 
-.auth-card .logo-mark {
-  width: 86px;
-  height: 76px;
+.auth-card .logo-image {
+  width: 112px;
+  height: 112px;
   margin-bottom: 20px;
 }
 
@@ -730,10 +678,6 @@ h3 {
 .chat-body .message:not(.mine) {margin:16px 0;}
 .chat-body .message:not(.mine) .bubble {background:var(--sage);color:var(--ink);width:fit-content;}
 
-.logo-mark { background: transparent; border: 0; border-radius: 0; box-shadow: none; width: 52px; height: 52px; }
-.logo-mark::after { display: none; }
-.logo-mark img { inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-.auth-card .logo-mark { width: 112px; height: 112px; flex: none; }
 
 .local-tools input:not([type=checkbox]), .local-tools textarea {width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font:inherit;}
 .local-tools textarea {min-height:100px;overflow-wrap:anywhere;}
