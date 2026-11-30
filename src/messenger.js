@@ -190,7 +190,7 @@ export function messengerView(state, esc) {
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
-      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="${MAX_MESSAGE_CHARACTERS}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
+      <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet) {
