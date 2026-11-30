@@ -5,15 +5,7 @@
   "type": "module",
   "description": "Official open-source NULLADIT encrypted messenger interface",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1"
-  },
-  "devDependencies": {
-    "vite": "^7.0.0"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true
+    "build": "node scripts/build-static.mjs"
   },
   "dependencies": {
     "@noble/curves": "1.2.0",

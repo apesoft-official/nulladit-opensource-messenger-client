@@ -190,7 +190,7 @@ export function messengerView(state, esc) {
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
-      <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 characters)" maxlength="1000" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
+      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="${MAX_MESSAGE_CHARACTERS}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet) {
@@ -246,7 +246,7 @@ export function bindMessenger(state, render, validateSessionWallet) {
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
       if(!key||!message.trim())throw new Error('Valid message and approved contact required');
-       if(Array.from(message).length>MAX_MESSAGE_CHARACTERS)throw new Error('Messages are limited to '+MAX_MESSAGE_CHARACTERS+' characters');
+      if(Array.from(message).length>MAX_MESSAGE_CHARACTERS)throw new Error('Messages are limited to '+MAX_MESSAGE_CHARACTERS+' characters');
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
       const scope=contactScope;
