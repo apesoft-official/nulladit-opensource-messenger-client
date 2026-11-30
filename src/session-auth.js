@@ -346,7 +346,7 @@ export async function registerTesterAccount({
   return result;
 }
 
-export async function authenticateWallet(provider, wallet, { createAccount = false } = {}) {
+export async function authenticateWallet(provider, wallet, { createAccount = false, accountName = '' } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -356,7 +356,11 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   await ensureEra(provider, wallet);
 
-  const identities = await listIdentities();
+  const requested = accountName.trim().toLowerCase().replace(/\s+/g, '-');
+  if (requested && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
+    throw new Error('Enter your existing NULLADIT account name');
+  }
+  const identities = requested ? [requested] : await listIdentities();
   if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
 
   let selected = null;
@@ -381,16 +385,17 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
+    if (requested) throw new Error('The node did not accept this account name and wallet. Check both and try again.');
     if (!identities.length) {
-      throw new Error('No messaging identity is saved in this browser. Open nulladit.org in the browser profile where you registered. A messaging signature can be requested once your device keys are available.');
+      throw new Error('No messaging identity is saved in this browser. Enter your existing account name below to request a wallet signature.');
     }
     throw new Error('The gateway rejected the saved messaging identities for this wallet. Select the wallet address used at registration. No signing challenge was issued.');
   }
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const record = await loadIdentity(selected);
-  if (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey) {
+  const record = requested ? null : await loadIdentity(selected);
+  if (!requested && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
@@ -417,6 +422,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   return {
     needsRegistration: false,
+    walletOnly: Boolean(requested),
     token: session.token,
     identity: session.identity,
     expires: session.expires,
