@@ -4,12 +4,12 @@
 #read-controls button{font:inherit;padding:.35rem .7rem;cursor:pointer}
 #read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
 #read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
-#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
+#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
 <button id="stop-reading-button" type="button" disabled>Stop reading</button>
-<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. All sections will open.</p>
+<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight follows the spoken word. All sections will open.</p>
 <p id="read-status" role="status" aria-live="polite">Ready to read the page.</p>
 </div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
 <h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
@@ -63,6 +63,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
 
   let pageText = '';
   let textOffsets = new WeakMap();
+  let textSegments = [];
   let pendingStart = null;
   let reading = false;
   let generation = 0;
@@ -71,6 +72,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
   function collectPageText() {
     pageText = '';
     textOffsets = new WeakMap();
+    textSegments = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
@@ -91,6 +93,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
         }
       }
       textOffsets.set(node, offsets);
+      textSegments.push({ node, offsets });
     }
     pageText = pageText.replace(/\s+/g, ' ').trim();
   }
@@ -102,6 +105,39 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     if (at >= pageText.length) return 0;
     while (at > 0 && wordChar(pageText[at - 1])) at -= 1;
     return at;
+  }
+
+  function pageLocation(offset) {
+    for (const segment of textSegments) {
+      const rawOffset = segment.offsets.findIndex((pageOffset) => pageOffset >= offset);
+      if (rawOffset >= 0) return { node: segment.node, offset: rawOffset };
+    }
+    const last = textSegments[textSegments.length - 1];
+    return last ? { node: last.node, offset: last.offsets.length - 1 } : null;
+  }
+
+  function clearCurrentWordHighlight() {
+    window.CSS?.highlights?.delete('nulladit-current-word');
+  }
+
+  function highlightCurrentWord(offset) {
+    if (!window.CSS?.highlights || typeof window.Highlight !== 'function') return;
+    const start = getWordStart(offset);
+    const wordChar = (char) => char && /[\p{L}\p{N}_]/u.test(char);
+    let end = start;
+    while (end < pageText.length && wordChar(pageText[end])) end += 1;
+    if (end <= start) return;
+    const from = pageLocation(start), to = pageLocation(end);
+    if (!from || !to) return;
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    clearCurrentWordHighlight();
+    window.CSS.highlights.set('nulladit-current-word', new window.Highlight(range));
+    const bounds = range.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+      from.node.parentElement?.scrollIntoView({ block: 'center' });
+    }
   }
 
   function positionAtPoint(x, y) {
@@ -128,6 +164,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     generation += 1;
     const thisGeneration = generation;
     window.speechSynthesis.cancel();
+    clearCurrentWordHighlight();
     cursor = getWordStart(offset);
     reading = true;
     stopButton.disabled = false;
@@ -140,6 +177,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     if (cursor >= pageText.length) {
       reading = false;
       stopButton.disabled = true;
+      clearCurrentWordHighlight();
       status.textContent = 'Finished reading the page.';
       return;
     }
@@ -152,6 +190,10 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     const nextCursor = end + 1;
     if (!spokenText) { cursor = nextCursor; speakNext(thisGeneration); return; }
     const utterance = new SpeechSynthesisUtterance(spokenText);
+    utterance.onboundary = (event) => {
+      if (thisGeneration !== generation || (event.name && event.name !== 'word') || !Number.isInteger(event.charIndex)) return;
+      highlightCurrentWord(cursor + event.charIndex);
+    };
     utterance.onend = () => {
       if (thisGeneration !== generation || !reading) return;
       cursor = nextCursor;
@@ -161,6 +203,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
       if (thisGeneration !== generation) return;
       reading = false;
       stopButton.disabled = true;
+      clearCurrentWordHighlight();
       status.textContent = event.error === 'canceled' ? 'Reading stopped.' : 'The browser could not continue reading this page.';
     };
     window.speechSynthesis.speak(utterance);
@@ -182,6 +225,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
     generation += 1;
     reading = false;
     window.speechSynthesis?.cancel();
+    clearCurrentWordHighlight();
     stopButton.disabled = true;
     status.textContent = 'Reading stopped.';
   });
