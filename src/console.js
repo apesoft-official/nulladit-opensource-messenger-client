@@ -103,7 +103,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<img class="logo-image" src="/nulladit-loon.png" alt="NULLADIT loon">';
+  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
 }
 
 function statusPill(text, tone = 'safe') {
