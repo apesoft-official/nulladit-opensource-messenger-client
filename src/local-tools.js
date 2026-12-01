@@ -31,7 +31,7 @@ export function formatAmount(value, decimals=18){
   const base=10n**BigInt(decimals), whole=n/base;
   if(decimals===0)return String(whole);
   const fraction=String(n%base).padStart(decimals,'0').replace(/0+$/,'');
-  return fraction?String(whole)+'.'+fraction:String(whole);
+  return fraction?String(whole)+'.'+fraction:String(whole)+'.0';
 }
 
 function decodeAbiString(value){
