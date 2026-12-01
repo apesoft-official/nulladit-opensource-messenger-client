@@ -13,6 +13,7 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+const contactActions=[];
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -73,7 +74,12 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);assert.ok(body.signed.signature);
+    const payload=body.signed.payload;contactActions.push(payload);
+    if(payload.contact==='test-recipient')approved=payload.action==='approve';
+    result={accepted:true};
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
@@ -155,6 +161,13 @@ try{
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,2);
+  const secondKey=await page.evaluate(async()=>{const k=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw',k.publicKey))));});
+  await page.locator('[data-tab=contacts]').click();
+  await page.getByLabel('Their permanent account ID').fill('other-contact');
+  await page.getByLabel('Their public encryption key').fill(secondKey);
+  await page.getByLabel('I verified this key independently').check();
+  await page.getByRole('button',{name:'Approve contact'}).click();
+  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -177,13 +190,19 @@ try{
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
-  assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
+  assert.equal(await page.locator('[data-withdraw-contact="other-contact"]').count(),1);
+  assert.equal(await page.locator('[data-withdraw-contact="test-recipient"]').count(),1,'approved contact restored after reload');
   await page.getByText(/Era block 4660/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
-  await page.locator('#withdraw-contact').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[data-withdraw-contact="other-contact"]').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
-  assert.equal(approved,false);
+  assert.equal(await page.locator('[data-withdraw-contact="test-recipient"]').count(),1,'withdrawing one contact must leave the other approval in place');
+  assert.equal(await page.locator('[data-withdraw-contact="other-contact"]').count(),0,'withdrawn contact must be removed');
+  assert.equal(contactActions.at(-1).contact,'other-contact','withdrawal request must identify the clicked contact');
+  assert.equal(contactActions.at(-1).action,'withdraw');
+  assert.equal(approved,true,'withdrawing another contact must not withdraw test-recipient');
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
