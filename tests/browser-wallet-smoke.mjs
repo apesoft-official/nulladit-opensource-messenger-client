@@ -79,7 +79,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if(body.signed){assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+    else result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:false}]:[]};
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
@@ -120,15 +124,14 @@ try{
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  await page.getByText('Wallet added locally',{exact:true}).waitFor();
-  await page.locator('[data-remove-wallet]').click();
-  await page.getByText('Local approval removed',{exact:true}).waitFor();
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  page.once('dialog',d=>d.accept());await page.locator('#clear-local-whitelist').click();
-  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
+  // Local preferences are only rendered inside an authenticated contacts view.
+  assert.equal(await page.locator('#wallet-whitelist-form').count(),0);
+  const beforeContactCheck=requests.length;
+  await page.getByRole('button',{name:'Check my contacts'}).click();
+  await page.getByText(/Contact check incomplete:/).waitFor();
+  assert.deepEqual(requests.slice(beforeContactCheck).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge']);
+  assert.equal(signed,0,'rejected contact login must not request a signature');
+  assert.equal(await page.locator('#wallet-whitelist-form').count(),0);
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
@@ -161,6 +164,28 @@ try{
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
+  // Preserve local preference coverage after authenticated registration. Rendering
+  // recreates the collapsed details element, so reopen it before each action.
+  async function openLocalPreferences(){
+    const summary=page.getByText('Local wallet preferences',{exact:true});
+    await summary.waitFor();
+    if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();
+  }
+  await openLocalPreferences();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  await page.getByText('Wallet added locally',{exact:true}).waitFor();
+  await page.locator('[data-remove-wallet]').click();
+  await openLocalPreferences();
+  await page.getByText('Local approval removed',{exact:true}).waitFor();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#clear-local-whitelist').click();
+  await openLocalPreferences();
+  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   const key=await page.evaluate(async()=>{const k=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw',k.publicKey))));});
