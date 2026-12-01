@@ -70,6 +70,8 @@ const state = {
   localHealthBusy: false,
   localNodeInfo: null,
   localNodeMessage: '',
+  discoveredNodes: [],
+  discoveryMessage: 'Network discovery has not run yet.',
 };
 
 
@@ -83,23 +85,6 @@ const nav = [
   ['updates', 'Updates'],
   ['governance', 'PoS Proposals & Voting'],
   ['settings', 'Settings'],
-];
-
-const nodes = [
-  {
-    id: 'founding-relay-001',
-    name: 'Apesoft Relay 001',
-    status: 'Awaiting live health check',
-    receipts: 0,
-    flagged: false,
-  },
-  {
-    id: 'founding-relay-002',
-    name: 'Apesoft Relay 002',
-    status: 'Awaiting live health check',
-    receipts: 0,
-    flagged: false,
-  },
 ];
 
 function escapeHTML(value) {
@@ -164,104 +149,72 @@ function messagesView() {
 }
 
 function myNodeView() {
+  const enabled = state.localNodeInfo?.node_enabled === true;
+  const known = state.localNodeInfo?.node_enabled === false;
   return `
     <div class="content-page">
       <div class="page-title">
-        <div>
-          <p class="eyebrow">Operator console</p>
-          <h2>My Node</h2>
-        </div>
-        ${statusPill(state.localHealth ? 'Local runtime reachable' : 'Not verified', state.localHealth ? 'safe' : 'neutral')}
+        <div><p class="eyebrow">Operator console</p><h2>My Node</h2></div>
+        ${statusPill(enabled ? 'Node on' : known ? 'Node off' : 'Status not verified', enabled ? 'safe' : 'warning')}
       </div>
-
       <div class="card-grid two">
         <article class="card">
           <h3>Node status</h3>
-          <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
-          <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher.'}
-          </p>
-          <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
-          ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
+          <div class="metric">${enabled ? 'On' : known ? 'Off' : 'Not checked'}</div>
+          <p>${state.localHealth ? 'This device’s node: ' + escapeHTML(state.localHealth) : 'This controls the node running on this device.'}</p>
+          ${LOCAL_OPERATOR_MODE ? `<button id="node-toggle" ${state.localHealthBusy || !state.localNodeInfo ? 'disabled' : ''}>${state.localHealthBusy ? 'Updating…' : enabled ? 'Turn node off' : 'Turn node on'}</button>` : '<p>Node controls are available in the installed client.</p>'}
+          <button id="local-health" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>${state.localHealthBusy ? 'Checking…' : 'Refresh node status'}</button>
           <p role="status">${escapeHTML(state.localNodeMessage)}</p>
-          <small>Mining is unavailable and remains paused.</small>
+          <small>Turning the node off stops its local node process. The dashboard stays open. Mining remains paused.</small>
         </article>
-
         <article class="card">
-          <h3>Operator support</h3>
-          <p>
-            Verified working node operators may contact <strong>apesoft.eth</strong> through dedicated support for setup assistance,
-            a support ticket, or to report malicious wallet activity
-            observed through your node.
-          </p>
-          <button disabled>Open operator support</button><small>Working-node eligibility verification and encrypted support transport are not connected yet. Private chat permissions are unchanged.</small>
-          <small>
-            Reports never automatically blacklist or punish a wallet.
-          </small>
+          <h3>Network discovery</h3>
+          <div class="metric">${state.discoveredNodes.length} found</div>
+          <p>${escapeHTML(state.discoveryMessage)}</p>
+          <button id="refresh-nodes" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>Refresh found nodes</button>
         </article>
       </div>
-
+      <article class="card">
+        <h3>Operator support</h3>
+        <p>Verified working node operators may contact <strong>apesoft.eth</strong> through dedicated support for setup assistance, a support ticket, or to report malicious wallet activity observed through your node.</p>
+        <button disabled>Open operator support</button><small>Working-node eligibility verification and encrypted support transport are not connected yet. Private chat permissions are unchanged.</small>
+      </article>
       <article class="card">
         <h3>Diagnostics sharing</h3>
-        <p>
-          Diagnostic logs are never sent automatically. Message content
-          and encryption keys are never included.
-        </p>
-        <label class="toggle-row">
-          <input type="checkbox" disabled>
-          <span>Share selected diagnostics with a support ticket</span>
-        </label>
+        <p>Diagnostic logs are never sent automatically. Message content and encryption keys are never included.</p>
+        <label class="toggle-row"><input type="checkbox" disabled><span>Share selected diagnostics with a support ticket</span></label>
       </article>
     </div>
   `;
 }
 
 function activeNodesView() {
+  const rows = state.discoveredNodes.map((node) => `
+    <article class="node-card">
+      <div>
+        <div class="node-title">
+          <h3>${escapeHTML(node.node_id)}</h3>
+          ${statusPill('Reachable · identity verified', 'safe')}
+        </div>
+        <p>${escapeHTML(node.endpoint)}</p>
+        <small>Found through configured, signature-verified network discovery.</small>
+      </div>
+    </article>
+  `).join('');
+  const empty = LOCAL_OPERATOR_MODE
+    ? `<article class="card"><h3>No verified nodes found by this device</h3><p>${escapeHTML(state.discoveryMessage)}</p></article>`
+    : '<article class="card"><h3>Open the installed client</h3><p>Verified network discovery is shown in the installed operator dashboard.</p></article>';
   return `
     <div class="content-page">
       <div class="page-title">
-        <div>
-          <p class="eyebrow">Relay selection</p>
-          <h2>Active Nodes</h2>
-        </div>
-        ${statusPill('Health checks pending', 'warning')}
+        <div><p class="eyebrow">NULLADIT network</p><h2>Found nodes</h2></div>
+        ${statusPill(LOCAL_OPERATOR_MODE ? `${state.discoveredNodes.length} found` : 'Installed client required', LOCAL_OPERATOR_MODE && state.discoveredNodes.length ? 'safe' : 'warning')}
       </div>
-
       <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled
-            ${state.autoSelect ? 'checked' : ''}>
-          <span>
-            <strong>Choose the most reliable eligible node</strong>
-            <small>
-              Selection will use verified delivery receipts and your
-              safety parameters.
-            </small>
-          </span>
-        </label>
+        <p>Only nodes returned by configured, signature-verified discovery are listed here. A local node or a placeholder is never presented as a network peer.</p>
+        <button id="refresh-nodes" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>Refresh found nodes</button>
       </article>
-
-      <div class="node-list">
-        ${nodes.map((node) => `
-          <article class="node-card">
-            <div>
-              <div class="node-title">
-                <h3>${escapeHTML(node.name)}</h3>
-                ${node.flagged
-                  ? statusPill('Mandated update installed', 'danger')
-                  : statusPill('Access flag not verified', 'warning')}
-              </div>
-              <p>${escapeHTML(node.status)}</p>
-              <small>
-                ${node.receipts} locally verified delivery receipts
-              </small>
-            </div>
-            <button disabled>
-              Discovery unavailable
-            </button>
-          </article>
-        `).join('')}
-      </div>
+      <div class="node-list">${rows || empty}</div>
     </div>
   `;
 }
@@ -860,8 +813,7 @@ window.addEventListener('offline', () => {
 async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
-  state.localHealth = null;
-  state.localNodeInfo = null;
+  state.localNodeMessage = '';
   const attempt = authGeneration;
   renderConsole();
   try {
@@ -869,14 +821,63 @@ async function refreshLocalNodeHealth() {
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3000)
     });
     const data = await response.json();
-    if (response.ok && data.service === 'NULLADIT' &&
-        ['local','experimental-local-preview'].includes(data.status) &&
-        /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
-      state.localHealth = data.node;
-      state.localNodeInfo = data;
+    if (!response.ok || data.service !== 'NULLADIT' || data.control !== true ||
+        typeof data.node_enabled !== 'boolean' || attempt !== authGeneration) {
+      throw Error();
     }
-  } catch {}
-  finally {
+    state.localNodeInfo = data;
+    state.localHealth = /^nd-[0-9a-f]{64}$/.test(data.node || '') ? data.node : null;
+    const nodesResponse = await fetch('/nodes', {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)
+    });
+    const nodesData = await nodesResponse.json();
+    if (!nodesResponse.ok || !Array.isArray(nodesData.nodes) || attempt !== authGeneration) {
+      throw Error();
+    }
+    state.discoveredNodes = nodesData.nodes.filter(node =>
+      node && typeof node.node_id === 'string' &&
+      /^nd-[0-9a-f]{64}$/.test(node.node_id) &&
+      typeof node.endpoint === 'string'
+    ).slice(0, 256);
+    state.discoveryMessage = typeof nodesData.message === 'string'
+      ? nodesData.message
+      : nodesData.discovery_configured
+        ? 'Nodes are refreshed from configured verified network sources.'
+        : 'No trusted, multi-source network directory is configured for this installer.';
+  } catch {
+    state.localNodeInfo = null;
+    state.localHealth = null;
+    state.discoveredNodes = [];
+    state.discoveryMessage = 'Verified network discovery is unavailable. No nodes are being assumed or listed.';
+  } finally {
+    state.localHealthBusy = false;
+    renderConsole();
+  }
+}
+
+async function setLocalNodeEnabled(enabled) {
+  if (!LOCAL_OPERATOR_MODE || state.localHealthBusy || !state.localNodeInfo) return;
+  state.localHealthBusy = true;
+  state.localNodeMessage = '';
+  renderConsole();
+  try {
+    const response = await fetch('/node/control', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled}),
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await response.json();
+    if (!response.ok || data.service !== 'NULLADIT' ||
+        data.node_enabled !== enabled) throw Error();
+    state.localNodeInfo = data;
+    state.localHealth = /^nd-[0-9a-f]{64}$/.test(data.node || '') ? data.node : null;
+    state.localNodeMessage = enabled ? 'Local node started.' : 'Local node stopped.';
+    await refreshLocalNodeHealth();
+  } catch {
+    state.localNodeMessage = 'Node control failed. The node status was not changed.';
     state.localHealthBusy = false;
     renderConsole();
   }
@@ -925,6 +926,10 @@ async function enrollLocalNode() {
 
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#refresh-nodes')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#node-toggle')?.addEventListener('click', () => {
+    void setLocalNodeEnabled(state.localNodeInfo?.node_enabled !== true);
+  });
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
