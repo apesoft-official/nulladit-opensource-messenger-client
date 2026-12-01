@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  base64DecodedLength,
   openHistoryRecovery,
   sealHistoryRecovery
 } from '../src/history-recovery.js';
+
+function encodedBytes(length) {
+  return btoa(String.fromCharCode(...new Uint8Array(length)));
+}
 
 const account = 'owner';
 const recoverySecret = 'correct horse battery staple';
@@ -55,4 +60,11 @@ test('history validation rejects oversized messages and malformed records', asyn
     messages: [{ peer: 'friend', mine: 'yes', text: 'invalid', sequence: 0 }],
     recoverySecret
   }), /message body/);
+});
+
+test('gateway capacity preflight counts decoded ciphertext bytes exactly', () => {
+  assert.equal(encodedBytes(47000).length, encodedBytes(47001).length);
+  assert.equal(base64DecodedLength(encodedBytes(47000)), 47000);
+  assert.equal(base64DecodedLength(encodedBytes(47001)), 47001);
+  assert.throws(() => base64DecodedLength('AAAA==='), /Invalid recovery encoding/);
 });
