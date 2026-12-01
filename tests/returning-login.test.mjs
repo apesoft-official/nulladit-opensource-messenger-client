@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, partialKeys=false, storageFailure=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[], keyReads=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
@@ -34,7 +34,12 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
   const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
-    this.setExport('loadIdentity',async identity=>{keyReads.push(identity);return missingKeys||!identities.includes(identity)?null:{keys};});
+    this.setExport('loadIdentity',async identity=>{
+      keyReads.push(identity);
+      if(storageFailure) throw Error('Synthetic identity storage failure');
+      if(missingKeys||!identities.includes(identity)) return null;
+      return {keys:partialKeys?{signing:keys.signing}:keys};
+    });
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
@@ -135,4 +140,23 @@ test('explicit existing account never uses a different local identity key', asyn
   assert.equal(result.walletOnly, true);
   assert.deepEqual(f.keyReads, ['alice']);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+
+test('named returning account with incomplete device keys remains wallet-only', async () => {
+  const f = await fixture({partialKeys:true});
+  const result = await f.auth(f.provider,A,{accountName:'alice'});
+  assert.equal(result.identity,'alice');
+  assert.equal(result.walletOnly,true);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+  assert.equal(f.signs(),1);
+});
+
+test('named returning account storage failure stops before signature or setup', async () => {
+  const f = await fixture({storageFailure:true});
+  await assert.rejects(f.auth(f.provider,A,{accountName:'alice'}),/Synthetic identity storage failure/);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
 });
