@@ -163,6 +163,9 @@ export function recoveryView(canExport) {
     <p>Use a recovery passphrase of at least 16 characters. Keep the passphrase separately from the file. Anyone with both can read the saved messages.</p>
     <label>Recovery passphrase <input type="password" id="history-secret" autocomplete="off" maxlength="512"></label>
     ${canExport ? '<button type="button" id="history-save">Save readable messages to encrypted file</button>' : ''}
+    ${canExport ? '<button type="button" id="history-upload">Back up readable messages to my gateway</button>' : ''}
+    <button type="button" id="history-download">Read my gateway backup</button>
+    <button type="button" id="history-delete">Delete my gateway backup</button>
     <label>Open encrypted history file <input type="file" id="history-file" accept=".json,application/json"></label>
     <p id="history-result" role="status"></p><div id="history-preview"></div></details>`;
 }
@@ -186,9 +189,57 @@ export function bindRecovery(state, validateWallet) {
       if (active()) result.textContent = error.message || 'Recovery failed';
     }
   }
-  document.querySelector('#history-save')?.addEventListener('click', () => run(async passphrase => {
+  async function gateway(operation, fields = {}) {
+    if (!active() || !await validateWallet(token) || !active()) throw Error('Session expired');
+    const response = await fetch(new URL('/history/' + operation, nodeBase()), {
+      method: 'POST', credentials: 'include', redirect: 'error', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...fields, session_token: token }), signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw Error('Gateway backup request failed (' + response.status + ').');
+    const data = await response.json();
+    if (!active() || !Number.isSafeInteger(data.revision) || data.revision < 0) throw Error('Invalid backup response');
+    return data;
+  }
+  function snapshot() {
     if (!archiveLoaded || !history.length) throw Error('Refresh your inbox and wait for readable messages before saving.');
-    const messages = history.map(({ peer, mine, text, sequence }) => ({ peer, mine, text, sequence: sequence ?? null }));
+    return history.map(({ peer, mine, text, sequence }) => ({ peer, mine, text, sequence: sequence ?? null }));
+  }
+  function show(messages) {
+    const rows = document.createDocumentFragment();
+    for (const message of messages) {
+      const row = document.createElement('p');
+      row.textContent = (message.mine ? 'To ' : 'From ') + message.peer + ': ' + message.text;
+      rows.append(row);
+    }
+    preview.replaceChildren(rows);
+    result.textContent = 'Opened ' + messages.length + ' archived messages for this session.';
+  }
+  document.querySelector('#history-upload')?.addEventListener('click', () => run(async passphrase => {
+    const messages = snapshot();
+    const previous = await gateway('read');
+    if (previous.package) throw Error('A gateway backup already exists. Save a copy before deleting or replacing it.');
+    const sealed = await sealHistoryRecovery({account, revision: previous.revision + 1, messages, recoverySecret: passphrase});
+    if (sealed.ciphertext.length > 4 * Math.ceil(47000 / 3)) throw Error('This backup exceeds gateway capacity. Save it to an encrypted file.');
+    await gateway('save', {previous_revision: previous.revision, package: sealed});
+    if (active()) result.textContent = 'Encrypted backup saved to your gateway.';
+  }));
+  document.querySelector('#history-download').addEventListener('click', () => run(async passphrase => {
+    const stored = await gateway('read');
+    if (!stored.package) throw Error('No gateway backup found for this account.');
+    if (stored.package.revision !== stored.revision) throw Error('Backup revision mismatch');
+    const messages = await openHistoryRecovery(stored.package, {account, recoverySecret: passphrase, minimumRevision: stored.revision});
+    if (active()) show(messages);
+  }));
+  document.querySelector('#history-delete').addEventListener('click', () => run(async () => {
+    const stored = await gateway('read');
+    if (!stored.package) throw Error('No gateway backup found for this account.');
+    if (!active() || !window.confirm('Permanently delete this encrypted backup from the gateway?')) return;
+    await gateway('delete', {previous_revision: stored.revision});
+    if (active()) result.textContent = 'Gateway backup deleted.';
+  }));
+  document.querySelector('#history-save')?.addEventListener('click', () => run(async passphrase => {
+    const messages = snapshot();
     const sealed = await sealHistoryRecovery({ account, revision: 1, messages, recoverySecret: passphrase });
     if (!active()) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(sealed)], {type:'application/json'}));
@@ -206,14 +257,7 @@ export function bindRecovery(state, validateWallet) {
       const sealed = JSON.parse(await file.text());
       const messages = await openHistoryRecovery(sealed, {account, recoverySecret: passphrase});
       if (!active()) return;
-      const rows = document.createDocumentFragment();
-      for (const message of messages) {
-        const row = document.createElement('p');
-        row.textContent = (message.mine ? 'To ' : 'From ') + message.peer + ': ' + message.text;
-        rows.append(row);
-      }
-      preview.replaceChildren(rows);
-      result.textContent = 'Opened ' + messages.length + ' archived messages for this session.';
+      show(messages);
     });
   });
 }
