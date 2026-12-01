@@ -4,7 +4,7 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
-import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
+import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
 import {
   authenticateWallet, hasGatewayAccount,
   generateNameOffer,
@@ -560,6 +560,7 @@ async function showRegistrationPrice(output) {
 function accountSetupGate() {
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card account-setup-card">
         ${logo()}
         <p class="eyebrow">Permanent network name</p>
@@ -583,7 +584,18 @@ function accountSetupGate() {
           Signing a name reservation does not pay the registration fee.
         </small>
       </section>
+      ${audioGridControls()}
+      <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
+  `;
+}
+
+function audioGridControls() {
+  return `
+    <section class="audio-grid-controls" aria-label="Music response settings">
+      <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
+      <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
+    </section>
   `;
 }
 
@@ -617,8 +629,6 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
-        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
-        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
@@ -639,11 +649,14 @@ function authenticationGate() {
           account change, chain change, or server expiry.
         </small>
       </section>
+      ${audioGridControls()}
+      <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
 
 async function clearSession(reason, revoke = true) {
+  stopLocalAudioGridResponse();
   const token = state.session;
   const setupToken = state.setupToken;
   authGeneration++;
@@ -1132,16 +1145,17 @@ function startLocalWalletAuth() {
 export function renderConsole() {
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
+  const authenticationMode = !state.wallet || state.showAccountSetup;
+  document.body.style.overflowX = 'hidden';
+  document.body.style.overflowY = authenticationMode ? 'auto' : '';
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
-    if (!state.showAccountSetup) {
-      stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
-        root: document.querySelector('.auth-page'),
-        canvas: document.querySelector('#audio-grid-visualizer'),
-        button: document.querySelector('#audio-grid-toggle'),
-        status: document.querySelector('#audio-grid-status'),
-      });
-    }
+    stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+      root: document.querySelector('.auth-page'),
+      canvas: document.querySelector('#audio-grid-visualizer'),
+      button: document.querySelector('#audio-grid-toggle'),
+      status: document.querySelector('#audio-grid-status'),
+    });
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1237,7 +1251,8 @@ export function renderConsole() {
     return;
   }
   document.querySelector('#app').innerHTML = `
-    <div class="console-shell">
+    <div class="console-shell has-audio-grid">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <aside class="console-sidebar">
         <div class="brand">
           ${logo()}
@@ -1266,12 +1281,19 @@ export function renderConsole() {
         <div class="top-strip">
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
+          ${audioGridControls()}
         </div>
         ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>
   `;
+  stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+    root: document.querySelector('.console-shell'),
+    canvas: document.querySelector('#audio-grid-visualizer'),
+    button: document.querySelector('#audio-grid-toggle'),
+    status: document.querySelector('#audio-grid-status'),
+  });
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
     localHealthAutoCheckStarted = true;
