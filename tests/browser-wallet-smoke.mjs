@@ -12,7 +12,7 @@ page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
-let offers=0, signed=0, approved=false, sent=0;
+let offers=0, signed=0, approved=false, sent=0, registrationPaid=false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -29,10 +29,18 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
+    if(method==='eth_sendTransaction') {
+      assert.equal(params[0].to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
+      assert.equal(BigInt(params[0].value),0n);
+      assert.ok(params[0].data.startsWith('0xd66d6c10'));
+      registrationPaid=true;
+      return '0x'+'e'.repeat(64);
+    }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
-      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':'0x1'};
+      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registrationPaid?'0x1':'0x0','0x398daa85':'0x1'};
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
@@ -108,6 +116,16 @@ try{
     await page.locator('#create-messaging-account').click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
+  await page.locator('#lock-setup-name').click();
+  const paymentReview=page.getByRole('dialog');
+  await paymentReview.waitFor();
+  await paymentReview.getByText('Register one NULLADIT messaging account',{exact:true}).waitFor();
+  await paymentReview.getByText('ZKsync Era Mainnet · Chain ID 324',{exact:true}).waitFor();
+  await paymentReview.getByText('0x18918563bf8876db7951321ee5ef7318d8685706',{exact:true}).waitFor();
+  await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
+  await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
+  await page.getByText(/Registration submitted/).waitFor();
+  assert.equal(registrationPaid,true);
   await page.locator('#lock-setup-name').click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
