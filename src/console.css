@@ -97,6 +97,16 @@ button.secondary {
   text-align: center;
 }
 
+.brand-home {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border-radius: 2px;
+}
+.brand-home:focus-visible {
+  outline: 3px solid var(--null-teal, #008b80);
+  outline-offset: 4px;
+}
+
 .logo-image {
   display: block;
   flex: 0 0 52px;

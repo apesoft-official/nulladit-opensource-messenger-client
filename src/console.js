@@ -73,6 +73,9 @@ const state = {
   localHealthBusy: false,
   localNodeInfo: null,
   localNodeMessage: '',
+  frankfurtHealth: null,
+  nodeDirectoryMessage: 'Independent-node directory has not been checked.',
+  activeNodesBusy: false,
 };
 
 
@@ -96,7 +99,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
+  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -104,7 +107,13 @@ function statusPill(text, tone = 'safe') {
 }
 
 function contactWhitelistView() {
-  if (!state.session) return whitelistView(state, escapeHTML);
+  if (!state.session) return `<div class="content-page"><h2>My contacts</h2>
+    <article class="card"><h3>Check contact approvals</h3>
+      <p>Check your saved NULLADIT contacts and see which ones approved you back. A short wallet-authorized contact session is required to read the server's contact list. This does not open the message inbox.</p>
+      <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
+      <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
+    </article>${whitelistView(state, escapeHTML)}</div>`;
+  }
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
@@ -144,6 +153,22 @@ function messagesView() {
 }
 
 function myNodeView() {
+  const runtimeLabel = state.localHealthBusy
+    ? 'CHECKING LOCAL NODE'
+    : state.localHealth
+      ? 'ACTIVE · LOCAL RUNTIME RESPONDING'
+      : LOCAL_OPERATOR_MODE
+        ? 'NOT RESPONDING · LOCAL NODE INACTIVE'
+        : 'UNKNOWN · NO LOCAL NODE LINKED';
+  const runtimeTone = state.localHealth ? 'safe' : 'warning';
+  const runtimeMetric = state.localHealthBusy
+    ? 'Checking this device…'
+    : state.localHealth
+      ? 'ACTIVE ON THIS DEVICE'
+      : LOCAL_OPERATOR_MODE
+        ? 'NOT RESPONDING'
+        : 'STATUS UNKNOWN';
+
   return `
     <div class="content-page">
       <div class="page-title">
@@ -151,20 +176,31 @@ function myNodeView() {
           <p class="eyebrow">Operator console</p>
           <h2>My Node</h2>
         </div>
-        ${statusPill(state.localHealth ? 'Local runtime reachable' : 'Not verified', state.localHealth ? 'safe' : 'neutral')}
+        ${statusPill(runtimeLabel, runtimeTone)}
       </div>
 
       <div class="card-grid two">
         <article class="card">
-          <h3>Node status</h3>
-          <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
+          <h3>Runtime activity</h3>
+          <div class="metric">${runtimeMetric}</div>
           <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher.'}
+            ${state.localHealth
+              ? 'The local node process answered its health check. Node ID: ' + escapeHTML(state.localHealth)
+              : LOCAL_OPERATOR_MODE
+                ? 'No valid health response came from the local node process.'
+                : 'This page is not connected to a node on this device. Unknown means the site cannot check it; it does not mean the node is stopped.'}
           </p>
-          <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
+          <button id="local-health" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh local status'}</button>
           ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
           <p role="status">${escapeHTML(state.localNodeMessage)}</p>
-          <small>Mining is unavailable and remains paused.</small>
+          <small>Runtime activity only means the process answered locally. It does not prove public reachability.</small>
+        </article>
+
+        <article class="card">
+          <h3>Network validity</h3>
+          <div class="metric">NOT VERIFIED</div>
+          <p>This client has no trusted live registry response proving this node is enrolled, enforcing the required contracts, or eligible for network service.</p>
+          <small>A local health response alone cannot establish a valid public node. Mining remains paused.</small>
         </article>
 
         <article class="card">
@@ -197,20 +233,36 @@ function myNodeView() {
 }
 
 function activeNodesView() {
+  const frankfurt = state.frankfurtHealth;
+  const status = frankfurt?.node_enabled ? 'Frankfurt responding' :
+    frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
-        <div>
-          <p class="eyebrow">Network directory</p>
-          <h2>Active Nodes</h2>
-        </div>
-        ${statusPill('Live discovery unavailable', 'warning')}
+        <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
       </div>
-      <article class="card">
-        <h3>No nodes verified in this view</h3>
-        <p>NULLADIT is not connected to a live, independently verified node directory yet. No example relay names or health claims are shown here.</p>
-        <p>Your current messaging session does not prove the identity, availability, or payout configuration of any node.</p>
+      <article class="card selection-card">
+        <label class="toggle-row">
+          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
+          <span><strong>Choose the most reliable eligible node</strong><small>Selection remains unavailable until node discovery and verification are connected.</small></span>
+        </label>
       </article>
+      <div class="node-list">
+        <article class="node-card">
+          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
+            ${statusPill(frankfurt?.node_enabled ? 'Service responding' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+          </div>
+          <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
+          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
+          <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
+        </article>
+        <article class="node-card">
+          <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
+            <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
+            <small>When a trusted directory is connected, independent operators will appear by permanent registered name only. Their encryption keys are never shown here. No names or availability are claimed without a verified directory response.</small></div>
+        </article>
+      </div>
     </div>
   `;
 }
@@ -246,20 +298,11 @@ function walletView() {
         </small>
       </article>
 
-      <div class="card-grid three">
-        <article class="card balance">
-          <span>$NULL22</span><strong>—</strong><small>See live balances below</small>
-        </article>
-        <article class="card balance">
-          <span>Retirement Bonds</span><strong>—</strong><small>Not connected</small>
-        </article>
-        <article class="card balance">
-          <span>Unclaimed node earnings</span><strong>—</strong>
-          <button disabled>Claim</button>
-        </article>
-      </div>
-
       ${walletReadsView(state, escapeHTML)}
+      <div class="card-grid two">
+        <article class="card balance"><span>Retirement Bonds</span><strong>Unavailable</strong><small>Not connected to a verified bond contract.</small></article>
+        <article class="card balance"><span>Unclaimed node earnings</span><strong>Unavailable</strong><small>No verified rewards ledger is connected.</small></article>
+      </div>
       <article class="card notice">
         <h3>Transfer-tax notice</h3>
         <p>
@@ -818,7 +861,9 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
-    state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
+    const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
+      createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
+    state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
@@ -830,11 +875,53 @@ window.addEventListener('offline', () => {
 });
 
 
+async function refreshActiveNodes() {
+  if (state.activeNodesBusy) return;
+  state.activeNodesBusy = true;
+  state.frankfurtHealth = null;
+  state.nodeDirectoryMessage = 'Checking Frankfurt. No authenticated independent-node directory is configured in this client build.';
+  renderConsole();
+  try {
+    const origin = window.NULLADIT_CONFIG?.nodeUrl;
+    if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
+      throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
+    }
+    const response = await fetch(new URL('/health', origin), {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
+    const data = await response.json();
+    if (data.service !== 'NULLADIT' || typeof data.node_enabled !== 'boolean' ||
+        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      throw new Error('Frankfurt returned an unrecognized health response.');
+    }
+    const publicMode = data.network_mode === 'public';
+    state.frankfurtHealth = {
+      node: data.node,
+      node_enabled: data.node_enabled && publicMode,
+      statusText: !data.node_enabled
+        ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
+        : publicMode
+          ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
+          : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
+    };
+    state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
+  } catch (error) {
+    state.frankfurtHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
+    state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
+  } finally {
+    state.activeNodesBusy = false;
+    renderConsole();
+  }
+}
+
 async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
   state.localHealth = null;
   state.localNodeInfo = null;
+  state.localNodeMessage = 'Checking the local runtime…';
   const attempt = authGeneration;
   renderConsole();
   try {
@@ -847,9 +934,15 @@ async function refreshLocalNodeHealth() {
         /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
       state.localHealth = data.node;
       state.localNodeInfo = data;
+      state.localNodeMessage = 'ACTIVE LOCALLY. This confirms the process answered /health; network validity is not verified.';
+    } else if (attempt === authGeneration) {
+      state.localNodeMessage = 'STATUS UNKNOWN. The local endpoint responded with data that does not identify a valid NULLADIT runtime.';
     }
-  } catch {}
-  finally {
+  } catch {
+    if (attempt === authGeneration) {
+      state.localNodeMessage = 'STATUS UNKNOWN. The local health endpoint could not be checked.';
+    }
+  } finally {
     state.localHealthBusy = false;
     renderConsole();
   }
@@ -898,6 +991,8 @@ async function enrollLocalNode() {
 
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
+  if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
@@ -907,6 +1002,7 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#retry-registration')?.addEventListener('click', async () => {
     const pending = checkRegistrationStatus();
     renderConsole();
@@ -1117,7 +1213,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
+        ${!state.session && state.tab !== 'contacts' ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>
