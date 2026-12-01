@@ -3,13 +3,13 @@ export function bindMusicGrid(page) {
   if (!page || !navigator.mediaDevices?.getDisplayMedia || !window.AudioContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
   const settings = document.createElement('details');
   settings.className = 'grid-effects';
-  settings.innerHTML = '<summary>Grid effects</summary><button type="button">Enable audio response</button><p role="status">Choose a screen or tab and include audio.</p>';
+  settings.innerHTML = '<summary>Grid effects</summary><p>For music in Chrome, choose Chrome Tab, then click the tab playing the music. For a desktop app, choose Entire Screen and click your display. Turn on tab or system audio, then choose Share with Audio. The Share button becomes available after you select a source. If system audio is unavailable, use a music tab. Cancel skips the effect.</p><button type="button">Choose audio source…</button><p role="status"></p>';
   page.querySelector('.auth-card').append(settings);
   const button = settings.querySelector('button');
   const status = settings.querySelector('[role="status"]');
   let closed = false, context, frame, canvas, stream;
   function stop() {
-    button.textContent = 'Enable audio response';
+    button.textContent = 'Choose audio source…';
     cancelAnimationFrame(frame);
     canvas?.remove();
     stream?.getTracks().forEach(track => track.stop());
@@ -81,7 +81,7 @@ export function bindMusicGrid(page) {
       status.textContent = 'Following shared audio.';
     } catch {
       stop();
-      status.textContent = 'Audio sharing did not start.';
+      status.textContent = 'Audio sharing is off. You can continue signing in or choose a source again.';
     } finally { button.disabled = false; }
   };
   return () => { closed = true; stop(); settings.remove(); };
