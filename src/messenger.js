@@ -168,8 +168,8 @@ export function messengerView(state, esc) {
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
       <p>Your account: <strong>${esc(state.identity)}</strong></p>
-      <button id="show-key" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      ${publicKey ? `<p style="overflow-wrap:anywhere">${esc(publicKey)}</p>` : ''}
+      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
+      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
       <p>Exchange account IDs and encryption keys through an independently trusted channel. Both users must approve each other.</p>
       <form id="contact-form" class="contact-form">
         <input name="identity" aria-label="Contact account" placeholder="Permanent account ID" required maxlength="32">
@@ -217,11 +217,42 @@ export function bindMessenger(state, render, validateSessionWallet) {
     } catch(e){if(active())feedback=e.message||'Request failed';}
     finally{if(active()){busy=false;render();}}
   };
-  on('#show-key','click',()=>{
-    if(publicKey){ publicKey=''; render(); return; }
-    task(async(api,active)=>{
-      const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
-    });
+  on('#show-key','click',async event => {
+    event.preventDefault();
+    const button = event.currentTarget;
+    const output = document.querySelector('#public-key-output');
+    const token = state.session;
+    const identity = state.identity;
+    const active = () => button.isConnected && state.session === token &&
+      state.identity === identity && state.sessionExpires * 1000 > Date.now();
+    if (!output || !token || !active()) return;
+    if (publicKey) {
+      publicKey = '';
+      output.textContent = '';
+      button.textContent = 'Show my public encryption key';
+      button.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    button.disabled = true;
+    output.textContent = 'Loading your public encryption key…';
+    try {
+      if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+      if (!active()) return;
+      const record = await loadIdentity(identity);
+      if (!record?.keys?.encryption?.publicKey) {
+        throw Error('This browser does not have your messaging key. Open Whitelist in the browser where you registered to show your public encryption key.');
+      }
+      const keys = await exportPublicKeys(record.keys);
+      if (!active()) return;
+      publicKey = keys.encryption_public;
+      output.textContent = publicKey;
+      button.textContent = 'Hide my public encryption key';
+      button.setAttribute('aria-expanded', 'true');
+    } catch (error) {
+      if (active()) output.textContent = error?.message || 'Could not read the public encryption key.';
+    } finally {
+      if (active()) button.disabled = false;
+    }
   });
   on('#contact-form','submit',event=>{
     event.preventDefault();
