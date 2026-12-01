@@ -1,5 +1,3 @@
-import { bindMusicGrid } from './music-grid.js';
-let stopMusicGrid = () => {};
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -1013,10 +1011,8 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
-  stopMusicGrid();
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
-    stopMusicGrid = bindMusicGrid(document.querySelector(".auth-page"));
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
