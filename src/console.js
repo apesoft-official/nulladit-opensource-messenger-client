@@ -277,9 +277,10 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
-    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
-      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const status = frankfurt?.networkLive === false ? 'Public network offline' :
+    frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+      frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
+        frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
@@ -295,7 +296,7 @@ function activeNodesView() {
       <div class="node-list">
         <article class="node-card">
           <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+            ${statusPill(frankfurt?.networkLive === false ? 'Gateway responds · public network offline' : frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
           <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
@@ -941,6 +942,16 @@ async function refreshActiveNodes() {
     const data = await response.json();
     if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
+    }
+    if (data.decentralized_network_live === false) {
+      state.frankfurtHealth = {
+        endpointReachable: true,
+        networkLive: false,
+        node_enabled: false,
+        statusText: 'The Frankfurt HTTPS endpoint responds, but its live health reports an experimental local preview with the decentralized network offline. It is a gateway, not an active public node.',
+      };
+      state.nodeDirectoryMessage = 'Frankfurt reports that the public network is offline. No authenticated independent-node directory is published, so independent operators cannot be verified or listed.';
+      return;
     }
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
