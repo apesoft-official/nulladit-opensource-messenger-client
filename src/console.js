@@ -4,7 +4,7 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
-import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
+import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
 import {
   authenticateWallet, hasGatewayAccount,
   generateNameOffer,
@@ -277,10 +277,9 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.networkLive === false ? 'Public network offline' :
-    frankfurt?.node_enabled ? 'Frankfurt public node responding' :
-      frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
-        frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
+      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
@@ -296,7 +295,7 @@ function activeNodesView() {
       <div class="node-list">
         <article class="node-card">
           <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.networkLive === false ? 'Gateway responds · public network offline' : frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
           <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
@@ -561,6 +560,7 @@ async function showRegistrationPrice(output) {
 function accountSetupGate() {
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card account-setup-card">
         ${logo()}
         <p class="eyebrow">Permanent network name</p>
@@ -584,7 +584,18 @@ function accountSetupGate() {
           Signing a name reservation does not pay the registration fee.
         </small>
       </section>
+      ${audioGridControls()}
+      <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
+  `;
+}
+
+function audioGridControls() {
+  return `
+    <section class="audio-grid-controls" aria-label="Music response settings">
+      <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
+      <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
+    </section>
   `;
 }
 
@@ -638,16 +649,14 @@ function authenticationGate() {
           account change, chain change, or server expiry.
         </small>
       </section>
-      <section class="audio-grid-controls" aria-label="Music response settings">
-        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
-        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
-      </section>
+      ${audioGridControls()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
 
 async function clearSession(reason, revoke = true) {
+  stopLocalAudioGridResponse();
   const token = state.session;
   const setupToken = state.setupToken;
   authGeneration++;
@@ -782,9 +791,15 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    // Use the standard EIP-1193 account request. Coinbase Wallet does not
-    // implement MetaMask's optional wallet_requestPermissions method; the
-    // standard request itself handles wallet consent and account selection.
+    let accountPickerAvailable = true;
+    try {
+      await provider.request({
+        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
+      });
+    } catch (error) {
+      if (![4200, -32601].includes(Number(error?.code))) throw error;
+      accountPickerAvailable = false;
+    }
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -793,6 +808,11 @@ async function connectBrowserWallet() {
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
       throw new Error('Wallet did not provide a valid address');
     }
+
+    if (!accountPickerAvailable && !window.confirm(
+      'Connect NULLADIT with this address?\n' + wallet +
+      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
+    )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
@@ -931,16 +951,6 @@ async function refreshActiveNodes() {
     const data = await response.json();
     if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
-    }
-    if (data.decentralized_network_live === false) {
-      state.frankfurtHealth = {
-        endpointReachable: true,
-        networkLive: false,
-        node_enabled: false,
-        statusText: 'The Frankfurt HTTPS endpoint responds, but its live health reports an experimental local preview with the decentralized network offline. It is a gateway, not an active public node.',
-      };
-      state.nodeDirectoryMessage = 'Frankfurt reports that the public network is offline. No authenticated independent-node directory is published, so independent operators cannot be verified or listed.';
-      return;
     }
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
@@ -1135,16 +1145,17 @@ function startLocalWalletAuth() {
 export function renderConsole() {
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
+  const authenticationMode = !state.wallet || state.showAccountSetup;
+  document.body.style.overflowX = 'hidden';
+  document.body.style.overflowY = authenticationMode ? 'auto' : '';
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
-    if (!state.showAccountSetup) {
-      stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
-        root: document.querySelector('.auth-page'),
-        canvas: document.querySelector('#audio-grid-visualizer'),
-        button: document.querySelector('#audio-grid-toggle'),
-        status: document.querySelector('#audio-grid-status'),
-      });
-    }
+    stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+      root: document.querySelector('.auth-page'),
+      canvas: document.querySelector('#audio-grid-visualizer'),
+      button: document.querySelector('#audio-grid-toggle'),
+      status: document.querySelector('#audio-grid-status'),
+    });
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1240,7 +1251,8 @@ export function renderConsole() {
     return;
   }
   document.querySelector('#app').innerHTML = `
-    <div class="console-shell">
+    <div class="console-shell has-audio-grid">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <aside class="console-sidebar">
         <div class="brand">
           ${logo()}
@@ -1269,12 +1281,19 @@ export function renderConsole() {
         <div class="top-strip">
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
+          ${audioGridControls()}
         </div>
         ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>
   `;
+  stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+    root: document.querySelector('.console-shell'),
+    canvas: document.querySelector('#audio-grid-visualizer'),
+    button: document.querySelector('#audio-grid-toggle'),
+    status: document.querySelector('#audio-grid-status'),
+  });
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
     localHealthAutoCheckStarted = true;
