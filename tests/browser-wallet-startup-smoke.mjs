@@ -14,6 +14,7 @@ async function runStartupFlow({ remembered }) {
   const gatewayAttempts = [];
 
   page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
 
   await page.exposeFunction('testSign', async (message, address) => {
     assert.equal(address.toLowerCase(), wallet.address.toLowerCase());

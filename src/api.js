@@ -11,6 +11,12 @@ import {
 } from './crypto.js';
 
 export const MAX_MESSAGE_CHARACTERS = 500;
+export const MESSAGING_SECURITY_READY = false;
+const MESSAGING_SECURITY_BLOCKED = 'Messaging is disabled until trusted sender authentication and forward-secrecy ratcheting are implemented and reviewed.';
+function requireMessagingSecurity() {
+  if (!MESSAGING_SECURITY_READY) throw new Error(MESSAGING_SECURITY_BLOCKED);
+}
+
 
 function messageCharacterCount(text) {
   return Array.from(text).length;
@@ -126,6 +132,7 @@ export class NulladitClient {
   }
 
   async send(recipient, trustedEncryptionPublicKey, text, order) {
+    requireMessagingSecurity();
     if (typeof text !== 'string' || !text.trim()) {
       throw new Error('Message required');
     }
@@ -155,6 +162,7 @@ export class NulladitClient {
   }
 
   async inbox() {
+    requireMessagingSecurity();
     const request = async ordered => {
       const signed = await signPayload(this.keys.signing.privateKey, inboxDomain, {
         account: this.identity, nonce: nonce(), expires: expires()
@@ -171,6 +179,7 @@ export class NulladitClient {
   }
 
   async decrypt(envelope) {
+    requireMessagingSecurity();
     if (envelope.recipient !== this.identity) {
       throw new Error('Incorrect message recipient');
     }

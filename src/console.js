@@ -1,6 +1,7 @@
 import { hasNetworkRegistration } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
+import { requirePinnedRegistry } from './registry-pin.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
@@ -809,15 +810,6 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -827,10 +819,6 @@ async function connectBrowserWallet() {
       throw new Error('Wallet did not provide a valid address');
     }
 
-    if (!accountPickerAvailable && !window.confirm(
-      'Connect NULLADIT with this address?\n' + wallet +
-      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
-    )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
@@ -1038,8 +1026,18 @@ async function refreshLocalNodeHealth() {
 async function enrollLocalNode() {
   const info = state.localNodeInfo;
   if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
-      !info?.contract_enforcement ||
-      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
+      !info?.contract_enforcement) return;
+  let pinnedRegistry;
+  try {
+    pinnedRegistry = requirePinnedRegistry(
+      window.NULLADIT_CONFIG?.peerRegistry,
+      info.peer_registry
+    );
+  } catch {
+    state.localNodeMessage = 'Enrollment is disabled: the local node registry does not match an independently configured registry address.';
+    renderConsole();
+    return;
+  }
   try {
     state.localHealthBusy = true;
     state.localNodeMessage = 'Preparing permissionless node enrollment…';
@@ -1057,7 +1055,7 @@ async function enrollLocalNode() {
       method: 'eth_sendTransaction',
       params: [{
         from: state.wallet,
-        to: info.peer_registry,
+        to: pinnedRegistry,
         data: '0x' + selector + key,
         value: '0x0',
       }],

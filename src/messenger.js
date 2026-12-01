@@ -1,5 +1,5 @@
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
-import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
+import { NulladitClient, MAX_MESSAGE_CHARACTERS, MESSAGING_SECURITY_READY } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
@@ -159,6 +159,12 @@ export function resetMessenger() {
 }
 export function messengerView(state, esc) {
   restoreContacts(state);
+  if (state.tab === 'messages' && !MESSAGING_SECURITY_READY) {
+    return `<div class="content-page"><article class="card" role="status">
+      <h2>Messaging is temporarily disabled</h2>
+      <p>The current prototype does not authenticate incoming senders and does not provide forward secrecy. No messages are fetched, sent, or decrypted until a reviewed protocol with trusted sender keys and ratcheting is integrated.</p>
+    </article></div>`;
+  }
   const disabled = busy ? 'disabled' : '';
   const picker = [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
   if (state.tab === 'contacts') return `<aside class="contact-panel">
@@ -196,6 +202,7 @@ export function messengerView(state, esc) {
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet) {
+  if (state.tab === 'messages' && !MESSAGING_SECURITY_READY) return;
   startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
