@@ -1,6 +1,6 @@
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
-import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
+import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import {
@@ -440,6 +440,28 @@ let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. This client currently supports fee-exempt registration only.';
 
+async function showRegistrationPrice(output) {
+  const provider = state.walletProvider;
+  const pricing = '0xdEbbc5932516c6FC083b2F2B8aAd823402f148B5';
+  try {
+    const readChain = () => provider.request({ method: 'eth_chainId' });
+    if (Number(await readChain()) !== 324) throw Error();
+    const block = await provider.request({ method: 'eth_blockNumber' });
+    if (!/^0x[0-9a-f]+$/i.test(block)) throw Error();
+    const read = data => provider.request({
+      method: 'eth_call', params: [{ to: pricing, data }, block]
+    });
+    // REGISTRATION_USD() and registrationFeeWei() from NVSPRegistrationPricing.
+    const [usd, wei] = await Promise.all([read('0x4ce27318'), read('0x5b9d2b61')]);
+    if (![usd, wei].every(value => /^0x[0-9a-f]{64}$/i.test(value)) ||
+        BigInt(usd) !== 10n || BigInt(wei) === 0n || Number(await readChain()) !== 324) throw Error();
+    output.textContent = 'Standard registration fee at block ' + BigInt(block) +
+      ': US$10.00 (' + formatAmount(wei) + ' ETH), plus network gas.';
+  } catch {
+    output.textContent = 'Live ETH quote unavailable. Paid registration is unavailable.';
+  }
+}
+
 function accountSetupGate() {
   return `
     <main class="auth-page">
@@ -452,6 +474,7 @@ function accountSetupGate() {
           Once locked, it is permanent and globally reserved.
         </p>
         <p class="auth-copy">${registrationFeeNotice}</p>
+        <p id="registration-quote" role="status">Reading the registration contract…</p>
         <button id="generate-setup-name" class="secondary">
           Generate new name
         </button>
@@ -829,6 +852,9 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false, document.querySelector('#existing-account-name')?.value || ''));
+  document.querySelector('#registration-details')?.addEventListener('toggle', event => {
+    if (event.currentTarget.open) void showRegistrationPrice(event.currentTarget.querySelector('#registration-quote'));
+  });
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
   document.querySelector('#connect-wallet')
@@ -898,6 +924,7 @@ function startLocalWalletAuth() {
 export function renderConsole() {
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
       if (!button) return;
@@ -1017,7 +1044,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p>${state.walletError ? '<label for="existing-account-name">Wallet address or existing account name</label><input id="existing-account-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64">' : ''}<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><button id="create-messaging-account" class="secondary">Start fee-exempt account setup</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p>${state.walletError ? '<label for="existing-account-name">Wallet address or existing account name</label><input id="existing-account-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64">' : ''}<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">Start fee-exempt account setup</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>
