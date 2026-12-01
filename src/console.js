@@ -940,8 +940,7 @@ async function refreshActiveNodes() {
     if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
     }
-    if (data.decentralized_network_live === false ||
-        data.status === 'experimental-local-preview') {
+    if (data.decentralized_network_live === false) {
       state.frankfurtHealth = {
         endpointReachable: true,
         networkLive: false,
