@@ -406,8 +406,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (requested && !addressInput && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
     throw new Error('Enter your existing NULLADIT account name');
   }
-  const identities = addressInput ? [] : requested ? [requested] : await listIdentities();
-  if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
+  const savedIdentities = await listIdentities();
+  if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
+  const identities = addressInput ? [] : requested ? [requested] : savedIdentities;
 
   const byWallet = !createAccount && identities.length === 0;
   let selected = null;
@@ -432,7 +433,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    const recoverable = requested && !addressInput && identities.includes(requested)
+    // A typed account name is not proof that this browser owns its device keys.
+    // Recovery is allowed only for an identity actually present in local storage.
+    const recoverable = requested && !addressInput && savedIdentities.includes(requested)
       ? requested : !requested && identities.length === 1 ? identities[0] : '';
     if (recoverable) {
       return restoreExistingAccount(provider, wallet, recoverable);
