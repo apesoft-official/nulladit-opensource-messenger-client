@@ -1,1281 +1,12 @@
-import { hasNetworkRegistration } from './registration-payment.js';
-import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
-import { availableWalletKinds, selectProvider } from './wallet-selection.js';
-import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
-import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
-import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
-import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
-import {
-  authenticateWallet, hasGatewayAccount,
-  generateNameOffer,
-  registerTesterAccount,
-  revokeSession, revokeSetupSession
-} from './session-auth.js';
-
-const registrar = window.NULLADIT_CONFIG?.messagingRegistrar;
-let stopLoginGridVisualizer = null;
-
-const firstWords = [
-  'Aurora', 'Birch', 'Boreal', 'Cedar', 'Copper',
-  'Frost', 'Granite', 'Maple', 'Misty', 'Northern',
-  'Pine', 'Prairie', 'River', 'Rocky', 'Silver',
-  'Spruce', 'Timber', 'Tundra', 'Wild', 'Winter'
-];
-
-const secondWords = [
-  'Bear', 'Beaver', 'Caribou', 'Creek', 'Falcon',
-  'Harbour', 'Lake', 'Loon', 'Moose', 'Otter',
-  'Owl', 'Pines', 'Raven', 'Ridge', 'River',
-  'Trail', 'Valley', 'Wolf', 'Woods', 'Yukon'
-];
-
-
-const LOCAL_OPERATOR_MODE = location.protocol === 'http:' && location.hostname === '127.0.0.1' && location.port === '8765';
-let localHealthAutoCheckStarted = false;
-
-function storedWalletKind() {
-  try {
-    const value = localStorage.getItem('nulladit.wallet-kind');
-    return value === 'metamask' || value === 'coinbase' ? value : '';
-  } catch {
-    return '';
-  }
-}
-
-let localWalletAutoPromptStarted = false;
-let waitingForLocalWalletChoice = false;
-
-const state = {
-  tab: 'messages',
-  candidate: 'Cedar Loon 4827',
-  selectedNode: null,
-  autoSelect: true,
-  strictRelays: true,
-  wallet: null,
-  walletProvider: null,
-  walletKind: storedWalletKind(),
-  walletError: '',
-  session: null,
-  walletOnly: false,
-  accountSnapshot: null,
-  accountSnapshotBusy: false,
-  accountSnapshotError: '',
-  sessionWallet: null,
-  identity: null,
-  sessionExpires: null,
-  authBusy: false,
-  needsRegistration: false,
-  setupToken: null,
-  setupExpires: null,
-  nameOffer: null,
-  showAccountSetup: false,
-  localHealth: null,
-  localHealthBusy: false,
-  localNodeInfo: null,
-  localNodeMessage: '',
-  frankfurtHealth: null,
-  nodeDirectoryMessage: 'Independent-node directory has not been checked.',
-  activeNodesBusy: false,
-  nodeWalletChecking: false,
-  nodeWalletAddress: '',
-  nodeWalletCheckMessage: 'No trusted node registry is configured in this client, so enrollment cannot yet be confirmed.',
-};
-
-
-
-const nav = [
-  ['messages', 'Messages'],
-  ['contacts', 'Whitelist'],
-  ['my-node', 'My Node'],
-  ['active-nodes', 'Active Nodes'],
-  ['wallet', 'Wallet'],
-  ['updates', 'Updates'],
-  ['governance', 'PoS Proposals & Voting'],
-  ['settings', 'Settings'],
-];
-
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;',
-    '"': '&quot;', "'": '&#39;'
-  })[char]);
-}
-
-function logo() {
-  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
-}
-
-function statusPill(text, tone = 'safe') {
-  return `<span class="status-pill ${tone}">${escapeHTML(text)}</span>`;
-}
-
-function contactWhitelistView() {
-  if (!state.session) return `<div class="content-page"><h2>My contacts</h2>
-    <article class="card"><h3>Check contact approvals</h3>
-      <p>Check your saved NULLADIT contacts and see which ones approved you back. A short wallet-authorized contact session is required to read the server's contact list. This does not open the message inbox.</p>
-      <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contactsâ€¦' : 'Check my contacts'}</button>
-      <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
-    </article>${whitelistView(state, escapeHTML)}</div>`;
-  }
-  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvalsâ€¦</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
-}
-
-async function refreshApprovals() {
-  const output = document.querySelector('#approval-status');
-  if (!output || !state.session) return;
-  const token = state.session;
-  const identity = state.identity;
-  try {
-    const response = await fetch(new URL('/contacts', nodeBase()), {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session_token: token}), credentials: 'include',
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
-    });
-    if (!response.ok) throw Error();
-    const result = await response.json();
-    if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
-    if (!output.isConnected || token !== state.session) return;
-    const rows = result.contacts.map(contact => {
-      const row = document.createElement('p');
-      const status = contact.mutual === true ? 'Added you back' :
-        contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
-      row.textContent = contact.identity + ' Â· ' + status;
-      return row;
-    });
-    output.replaceChildren(...rows);
-    if (!rows.length) output.textContent = 'No saved messaging contacts.';
-  } catch {
-    if (output.isConnected && token === state.session) output.textContent = 'Approval status unavailable. Refresh to retry.';
-  }
-}
-
-function messagesView() {
-  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML);
-  if (state.session) return messengerView(state, escapeHTML);
-  return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
-}
-
-async function checkWalletNode() {
-  if (state.nodeWalletChecking) return;
-  state.nodeWalletChecking = true;
-  state.nodeWalletAddress = '';
-  state.nodeWalletCheckMessage = 'Reading the selected wallet addressâ€¦ No signature or transaction will be requested.';
-  renderConsole();
-  try {
-    let provider = state.walletProvider;
-    let wallet = state.wallet;
-    if (!provider?.request || !/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
-      const kinds = availableWalletKinds();
-      const kind = state.walletKind || (kinds.length === 1 ? kinds[0] : '');
-      if (!kind) throw Error(kinds.length ? 'Choose a wallet in Wallet settings first.' : 'No supported browser wallet was detected.');
-      provider = selectProvider(kind);
-      if (!provider?.request) throw Error('The selected wallet is unavailable.');
-      let accounts = await provider.request({method: 'eth_accounts'});
-      if (!accounts?.length) accounts = await provider.request({method: 'eth_requestAccounts'});
-      wallet = accounts?.[0];
-    }
-    if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) throw Error('The wallet did not provide an account address.');
-    state.nodeWalletAddress = wallet;
-    const chainId = await provider.request({method: 'eth_chainId'});
-    const chainLabel = Number.parseInt(chainId, 16) === 324 ? 'ZKsync Era' : 'another network';
-    state.nodeWalletCheckMessage = 'Wallet address read on ' + chainLabel + '. Enrollment cannot be verified: this client has no trusted node registry lookup configured.';
-  } catch (error) {
-    state.nodeWalletCheckMessage = error?.code === 4001 ? 'Wallet connection was cancelled. No signature or transaction was requested.' : error?.message || 'Wallet address could not be read.';
-  } finally {
-    state.nodeWalletChecking = false;
-    renderConsole();
-  }
-}
-
-function myNodeView() {
-  const runtimeLabel = state.localHealthBusy
-    ? 'CHECKING LOCAL NODE'
-    : state.localHealth
-      ? 'ACTIVE Â· LOCAL RUNTIME RESPONDING'
-      : LOCAL_OPERATOR_MODE
-        ? 'NOT RESPONDING Â· LOCAL NODE INACTIVE'
-        : 'UNKNOWN Â· NO LOCAL NODE LINKED';
-  const runtimeTone = state.localHealth ? 'safe' : 'warning';
-  const runtimeMetric = state.localHealthBusy
-    ? 'Checking this deviceâ€¦'
-    : state.localHealth
-      ? 'ACTIVE ON THIS DEVICE'
-      : LOCAL_OPERATOR_MODE
-        ? 'NOT RESPONDING'
-        : 'STATUS UNKNOWN';
-
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Operator console</p>
-          <h2>My Node</h2>
-        </div>
-        ${statusPill(runtimeLabel, runtimeTone)}
-      </div>
-
-      <article class='card'>
-        <h3>Check if this wallet has a node</h3>
-        <p>Read the connected wallet address without signing in to messaging. No signature, payment, or transaction is requested.</p>
-        <button id='check-wallet-node' ${state.nodeWalletChecking ? 'disabled' : ''}>${state.nodeWalletChecking ? 'Checking walletâ€¦' : 'Check if this wallet has a node'}</button>
-        <p id='node-wallet-check-status' role='status'>${escapeHTML(state.nodeWalletCheckMessage)}</p>
-        ${state.nodeWalletAddress ? '<small>Wallet checked: ' + escapeHTML(state.nodeWalletAddress.slice(0, 6) + 'â€¦' + state.nodeWalletAddress.slice(-4)) + '</small>' : ''}
-        <small>A node enrollment result will appear only after a trusted network registry is connected. Local process activity does not prove which wallet operates a node.</small>
-      </article>
-
-      <div class="card-grid two">
-        <article class="card">
-          <h3>Runtime activity</h3>
-          <div class="metric">${runtimeMetric}</div>
-          <p>
-            ${state.localHealth
-              ? 'The local node process answered its health check. Node ID: ' + escapeHTML(state.localHealth)
-              : LOCAL_OPERATOR_MODE
-                ? 'No valid health response came from the local node process.'
-                : 'This page is not connected to a node on this device. Unknown means the site cannot check it; it does not mean the node is stopped.'}
-          </p>
-          <button id="local-health" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>${state.localHealthBusy ? 'Checking nodeâ€¦' : 'Refresh local status'}</button>
-          ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
-          <p role="status">${escapeHTML(state.localNodeMessage)}</p>
-          <small>Runtime activity only means the process answered locally. It does not prove public reachability.</small>
-        </article>
-
-        <article class="card">
-          <h3>Network validity</h3>
-          <div class="metric">NOT VERIFIED</div>
-          <p>This client has no trusted live registry response proving this node is enrolled, enforcing the required contracts, or eligible for network service.</p>
-          <small>A local health response alone cannot establish a valid public node. Mining remains paused.</small>
-        </article>
-
-        <article class="card">
-          <h3>Operator support</h3>
-          <p>
-            Verified working node operators may contact <strong>apesoft.eth</strong> through dedicated support for setup assistance,
-            a support ticket, or to report malicious wallet activity
-            observed through your node.
-          </p>
-          <button disabled>Open operator support</button><small>Working-node eligibility verification and encrypted support transport are not connected yet. Private chat permissions are unchanged.</small>
-          <small>
-            Reports never automatically blacklist or punish a wallet.
-          </small>
-        </article>
-      </div>
-
-      <article class="card">
-        <h3>Diagnostics sharing</h3>
-        <p>
-          Diagnostic logs are never sent automatically. Message content
-          and encryption keys are never included.
-        </p>
-        <label class="toggle-row">
-          <input type="checkbox" disabled>
-          <span>Share selected diagnostics with a support ticket</span>
-        </label>
-      </article>
-    </div>
-  `;
-}
-
-function activeNodesView() {
-  const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
-    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
-      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live statusâ€¦' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
-      </div>
-      <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
-          <span><strong>Choose the most reliable eligible node</strong><small>Selection remains unavailable until node discovery and verification are connected.</small></span>
-        </label>
-      </article>
-      <div class="node-list">
-        <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
-          </div>
-          <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
-          <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checkingâ€¦' : 'Refresh live status'}</button>
-        </article>
-        <article class="node-card">
-          <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
-            <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
-            <small>When a trusted directory is connected, independent operators will appear by permanent registered name only. Their encryption keys are never shown here. No names or availability are claimed without a verified directory response.</small></div>
-        </article>
-      </div>
-    </div>
-  `;
-}
-
-function walletView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">ZKsync Era Â· Chain 324</p>
-          <h2>Wallet</h2>
-        </div>
-        ${state.wallet
-  ? statusPill('Connected Â· Chain 324', 'safe')
-  : statusPill('Disconnected', 'neutral')}
-      </div>
-
-      <article class="card">
-        <h3>Browser wallet</h3>
-        <p id="wallet-feedback">
-          ${state.wallet
-            ? `Connected: ${escapeHTML(state.wallet)}`
-            : escapeHTML(
-                state.walletError ||
-                'Connect the wallet that will own this account.'
-              )}
-        </p>
-        <button id="connect-wallet" ${state.wallet ? "disabled" : ""}>
-          ${state.wallet ? 'Wallet connected' : 'Connect wallet'}
-        </button>
-        <small>
-          A fresh gateway message signature opens your messaging session; no payment or transaction is requested.
-        </small>
-      </article>
-
-      ${walletReadsView(state, escapeHTML)}
-      <div class="card-grid two">
-        <article class="card balance"><span>Retirement Bonds</span><strong>Unavailable</strong><small>Not connected to a verified bond contract.</small></article>
-        <article class="card balance"><span>Unclaimed node earnings</span><strong>Unavailable</strong><small>No verified rewards ledger is connected.</small></article>
-      </div>
-      <article class="card notice">
-        <h3>Transfer-tax notice</h3>
-        <p>
-          NULLADIT intends a 1% transfer tax payable to Apesoft Canada
-          to help fund security updates. The console must confirm actual
-          contract enforcement before displaying the tax as active.
-        </p>
-      </article>
-    </div>
-  `;
-}
-
-function updatesView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Operator choice</p>
-          <h2>Proposed Updates</h2>
-        </div>
-        ${statusPill('Proposal service unavailable', 'warning')}
-      </div>
-
-      <article class="card">
-        <h3>Update availability not verified</h3>
-        <p>
-          A future proposal will show its version, proof-of-service scope,
-          three-constituency approval record, source fingerprint, and any
-          government-mandated or access-affecting flag.
-        </p>
-        <div class="button-row">
-          <button disabled>Accept with wallet signature</button>
-          <button class="secondary" disabled>Reject</button>
-        </div>
-      </article>
-
-      <article class="card warning-card">
-        <h3>Node operators retain the choice</h3>
-        <p>
-          Flagged updates remain visible. Users may exclude nodes that
-          installed a government-mandated access change.
-        </p>
-      </article>
-    </div>
-
-  `;
-}
-
-function governanceView() {
-  return `<div class="content-page">
-    <div class="page-title"><div><p class="eyebrow">NULL22 Â· Network governance</p><h2>Proof-of-Service Proposals &amp; Voting</h2></div>${statusPill('Preview Â· voting unavailable','warning')}</div>
-    <article class="card"><h3>Proposal registry</h3><p>No live proposal registry is connected. Proposal availability, eligibility and results cannot yet be verified. No ballots or signatures are collected by this preview.</p><small>Only Apesoft Canada may propose proof-standard upgrades.</small></article>
-    <div class="card-grid three">
-      <article class="card balance"><span>Apesoft Canada</span><strong>â…“</strong><small>Corporate vote only; optional abstention</small></article>
-      <article class="card balance"><span>Independent operators</span><strong>â…“</strong><small>One vote per verified operator Â· 90 days of service</small></article>
-      <article class="card balance"><span>Independent NULL22 holders</span><strong>â…“</strong><small>Proportional holdings Â· 30-day historical snapshot</small></article>
-    </div>
-    <article class="card"><h3>Voting rules</h3><p>Two-thirds approval of active voting weight; 50% participation in each independent constituency. When Apesoft abstains or does not vote, operators and token holders each carry half of active voting weight. Apesoft-controlled nodes and holdings cannot vote in either independent bloc.</p><p>30-day ballot period Â· seven-day execution delay Â· seven-day historical proof migration.</p></article>
-    <article class="card"><h3>Cast your vote</h3><p>Wallet connection does not establish governance eligibility. A verified election, constituency and snapshot proof are required.</p><div class="button-row"><button disabled>Vote yes</button><button class="secondary" disabled>Vote no</button></div><small>No vote will be stored, signed or submitted in preview mode.</small></article>
-    <article class="card warning-card"><h3>Scope and operator choice</h3><p>Proof-standard proposals do not confer adjudication or confiscation powers. Operators choose whether to install updates; obsolete standards may cease to qualify for new rewards. Previously authorized rewards remain protected.</p></article>
-  </div>`;
-}
-
-function settingsView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Account and privacy</p>
-          <h2>Settings</h2>
-        </div>
-      </div>
-
-      <article class="card name-card">
-        <div>
-          <p class="eyebrow">Permanent network name</p>
-          <h3>${escapeHTML(state.identity || 'Not authenticated')}</h3>
-          <p>
-            Generate another name until you find one you like.
-            Once wallet-signed and locked, it can never be changed,
-            transferred, or used by another account or node.
-          </p>
-        </div>
-        <div class="button-row">
-          <button id="generate-name" class="secondary" disabled>
-            Generate new name
-          </button>
-          <button id="lock-name" disabled>Lock with wallet signature</button>
-        </div>
-        <small id="name-feedback">
-          ${state.session ? 'Wallet-bound preview account' : 'Network account not verified'}
-        </small>
-      </article>
-
-      <article class="card">
-        <label class="toggle-row">
-          <input id="strict-relays" type="checkbox" disabled
-            ${state.strictRelays ? 'checked' : ''}>
-          <span>
-            <strong>Exclude access-flagged or unknown nodes</strong>
-            <small>No silent fallback outside these parameters.</small>
-          </span>
-        </label>
-      </article>
-    </div>
-  `;
-}
-
-function view() {
-  if (state.tab === 'contacts') return contactWhitelistView();
-  if (state.tab === 'messages') return messagesView();
-  if (state.tab === 'my-node') return myNodeView();
-  if (state.tab === 'active-nodes') return activeNodesView();
-  if (state.tab === 'wallet') return walletView();
-  if (state.tab === 'updates') return updatesView();
-  if (state.tab === 'governance') return governanceView();
-  return settingsView();
-}
-
-function candidate() {
-  const first =
-    firstWords[Math.floor(Math.random() * firstWords.length)];
-  const second =
-    secondWords[Math.floor(Math.random() * secondWords.length)];
-  const number = 1000 + Math.floor(Math.random() * 9000);
-  return `${first} ${second} ${number}`;
-}
-
-const boundProviders = new WeakSet();
-let authGeneration = 0;
-let sessionExpiryTimer = null;
-let walletContextTimer = null;
-
-const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
-const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
-  <p>Already have a permanent NULLADIT account? You can sign in and chat with your registered wallet even if its ZKsync Era ETH balance is zero.</p>
-  <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
-  <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge â†—</a>
-  <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
-
-
-function confirmRegistrationQuote(quote) {
-  const dialog = document.createElement('dialog');
-  const form = document.createElement('form');
-  form.method = 'dialog';
-  const title = document.createElement('h2');
-  title.textContent = 'Review registration payment';
-  const details = document.createElement('dl');
-  details.className = 'registration-quote-details';
-  const rows = [
-    ['Purpose', 'Register one NULLADIT messaging account'],
-    ['Network', 'ZKsync Era Mainnet Â· Chain ID 324'],
-    ['Registration fee', quote.usd + ' (' + quote.eth + ' ETH)'],
-    ['Wallet transaction recipient', quote.registrar],
-    ['Final payout address', quote.treasury],
-    ['Network gas', 'Charged separately by your wallet'],
-    ['Fee handling', quote.exempt ? 'This wallet is fee-exempt.' : 'The fixed registration contract forwards the fee to the listed payout address.']
-  ];
-  for (const [label, value] of rows) {
-    const term = document.createElement('dt');
-    term.textContent = label;
-    const description = document.createElement('dd');
-    description.textContent = value;
-    details.append(term, description);
-  }
-  const note = document.createElement('p');
-  note.textContent = 'This page cannot change the recipient after you approve. Verify the transaction details shown by your wallet before signing. Cancel if any address, amount, or action differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.';
-  const cancel = document.createElement('button');
-  cancel.value = 'cancel';
-  cancel.textContent = 'Cancel';
-  const approve = document.createElement('button');
-  approve.value = 'approve';
-  approve.textContent = 'Continue to wallet';
-  const actions = document.createElement('div');
-  actions.className = 'registration-quote-actions';
-  actions.append(cancel, approve);
-  form.append(title, details, note, actions);
-  dialog.append(form);
-  document.body.append(dialog);
-  return new Promise(resolve => {
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      resolve(dialog.returnValue === 'approve');
-    }, { once: true });
-    dialog.showModal();
-  });
-}
-
-async function showRegistrationPrice(output) {
-  const provider = state.walletProvider;
-  const pricing = '0xdEbbc5932516c6FC083b2F2B8aAd823402f148B5';
-  try {
-    const readChain = () => provider.request({ method: 'eth_chainId' });
-    if (Number(await readChain()) !== 324) throw Error();
-    const block = await provider.request({ method: 'eth_blockNumber' });
-    if (!/^0x[0-9a-f]+$/i.test(block)) throw Error();
-    const read = data => provider.request({
-      method: 'eth_call', params: [{ to: pricing, data }, block]
-    });
-    // REGISTRATION_USD() and registrationFeeWei() from NVSPRegistrationPricing.
-    const [usd, wei] = await Promise.all([read('0x4ce27318'), read('0x5b9d2b61')]);
-    if (![usd, wei].every(value => /^0x[0-9a-f]{64}$/i.test(value)) ||
-        BigInt(usd) !== 10n || BigInt(wei) === 0n || Number(await readChain()) !== 324) throw Error();
-    output.textContent = 'Standard registration fee at block ' + BigInt(block) +
-      ': US$10.00 (' + formatAmount(wei) + ' ETH), plus network gas.';
-  } catch {
-    output.textContent = 'Live ETH quote unavailable. Paid registration is unavailable.';
-  }
-}
-
-function accountSetupGate() {
-  return `
-    <main class="auth-page">
-      <section class="auth-card account-setup-card">
-        ${logo()}
-        <p class="eyebrow">Permanent network name</p>
-        <h1>${escapeHTML(state.candidate)}</h1>
-        <p class="auth-copy">
-          Generate another name until you find one you like.
-          Once locked, it is permanent and globally reserved.
-        </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
-        <p id="registration-quote" role="status">Reading the registration contractâ€¦</p>
-        <button id="generate-setup-name" class="secondary">
-          Generate new name
-        </button>
-        <button id="lock-setup-name">
-          Review registration fee and lock name
-        </button>
-        <p class="auth-status">
-          ${escapeHTML(state.walletError || 'Wallet verified Â· candidate not locked')}
-        </p>
-        <small>
-          Signing a name reservation does not pay the registration fee.
-        </small>
-      </section>
-    </main>
-  `;
-}
-
-function authenticationGate() {
-  if (state.showAccountSetup) return accountSetupGate();
-  const status = state.authBusy
-    ? 'Check your wallet to continue.'
-    : state.needsRegistration
-      ? 'Wallet verified. This browser needs account setup.'
-      : state.walletError ||
-        'Connect your ZKsync Era wallet to open the console.';
-
-  return `
-    <main class="auth-page">
-      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
-      <section class="auth-card">
-        ${logo()}
-        <p class="eyebrow">Inviolable conversations</p>
-        <h1>NULLADIT</h1>
-        <p class="auth-copy">
-          Connect your wallet to check your registration. If you already have an account, choose Open message session to sign in.
-        </p>
-        <label for="wallet-choice">Choose your wallet</label>
-        <select id="wallet-choice" ${state.authBusy?'disabled':''}>
-          <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
-          <option value="metamask" ${state.walletKind==='metamask'?'selected':''}>MetaMask</option>
-          <option value="coinbase" ${state.walletKind==='coinbase'?'selected':''}>Coinbase Wallet</option>
-        </select>
-        <button id="connect-and-authenticate"
-          ${state.authBusy || state.needsRegistration ? 'disabled' : ''}>
-          ${state.authBusy ? 'Waiting for walletâ€¦' : 'Connect selected wallet'}
-        </button>
-        <p class="auth-status" role="status">${escapeHTML(status)}</p>
-        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
-        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
-        <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
-          <summary>Copy ZKsync Era network settings</summary>
-          ${[
-            ['Network name', 'ZKsync Era Mainnet'], ['Chain ID', '324'],
-            ['Currency symbol', 'ETH'], ['RPC URL', 'https://mainnet.era.zksync.io'],
-            ['Block explorer URL', 'https://explorer.zksync.io']
-          ].map(([label, value]) => `<div><label>${label}<input readonly value="${value}"></label>
-            <button type="button" data-copy-network aria-label="Copy ${label}">Copy</button></div>`).join('')}
-          <span role="status" data-copy-status></span>
-        </details>
-        ${state.needsRegistration ? `
-          <button id="begin-account-setup" class="secondary" disabled>
-            Account setup is the next sweep
-          </button>
-        ` : ''}
-        <small>
-          Session ends on refresh, connection loss, wallet disconnect,
-          account change, chain change, or server expiry.
-        </small>
-      </section>
-    </main>
-  `;
-}
-
-async function clearSession(reason, revoke = true) {
-  const token = state.session;
-  const setupToken = state.setupToken;
-  authGeneration++;
-  resetMessenger();
-  resetLocalTools();
-  state.setupToken = null;
-  state.setupExpires = null;
-  state.nameOffer = null;
-  state.showAccountSetup = false;
-  state.needsRegistration = false;
-
-  state.session = null; state.walletOnly = false;
-  state.sessionWallet = null;
-  state.networkRegistered = null;
-  state.resumePaidSetup = false;
-  state.accountSnapshot = null;
-  state.identity = null;
-  state.sessionExpires = null;
-  state.wallet = null;
-  state.walletProvider = null;
-  state.tab = 'messages';
-  state.walletError = reason || 'Session ended.';
-  state.authBusy = false;
-
-  if (sessionExpiryTimer) {
-    clearTimeout(sessionExpiryTimer);
-    sessionExpiryTimer = null;
-  }
-  if (walletContextTimer) {
-    clearTimeout(walletContextTimer);
-    walletContextTimer = null;
-  }
-
-  renderConsole();
-
-  if (revoke && token && navigator.onLine) {
-    await revokeSession(token);
-  }
-  if (revoke && setupToken && navigator.onLine) await revokeSetupSession(setupToken);
-}
-
-function bindProviderEvents(provider) {
-  if (boundProviders.has(provider) || !provider?.on) return;
-  boundProviders.add(provider);
-
-  provider.on('accountsChanged', () => {
-    if(state.walletProvider!==provider)return;
-    clearSession('Wallet account changed. Sign in again.');
-  });
-  provider.on('chainChanged', (chainHex) => {
-    if (state.walletProvider===provider && Number.parseInt(chainHex, 16) !== 324) {
-      clearSession('Wallet left ZKsync Era. Sign in again.');
-    }
-  });
-  provider.on('disconnect', () => {
-    if(state.walletProvider===provider)clearSession('Wallet disconnected.');
-  });
-}
-
-function scheduleSessionExpiry(expires) {
-  if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer);
-
-  const delay = Math.max(0, (expires * 1000) - Date.now());
-  sessionExpiryTimer = setTimeout(() => {
-    clearSession('Session expired. Sign in again.');
-  }, delay);
-}
-
-async function validateSessionWallet(token = state.session) {
-  if (state.session !== token || !state.wallet) return false;
-  const wallet = token ? state.sessionWallet : state.wallet;
-  const provider = state.walletProvider;
-  const stillCurrent = () => state.session === token && state.wallet === wallet && state.walletProvider === provider;
-  if (!wallet || !provider?.request) {
-    await clearSession('Active wallet could not be verified. Sign in again.');
-    return false;
-  }
-
-  try {
-    const [accounts, chainHex] = await Promise.all([
-      provider.request({ method: 'eth_accounts' }),
-      provider.request({ method: 'eth_chainId' }),
-    ]);
-    if (!stillCurrent()) return false;
-    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
-        Number.parseInt(chainHex, 16) !== 324) {
-      await clearSession('Wallet changed or disconnected. Sign in again.');
-      return false;
-    }
-    return true;
-  } catch {
-    if (stillCurrent()) {
-      await clearSession('Active wallet could not be verified. Session ended.');
-    }
-    return false;
-  }
-}
-
-function scheduleWalletContextCheck(token) {
-  if (walletContextTimer) clearTimeout(walletContextTimer);
-  const check = async () => {
-    if (state.session !== token) return;
-    if (await validateSessionWallet(token) && state.session === token) {
-      walletContextTimer = setTimeout(check, 2000);
-    }
-  };
-  walletContextTimer = setTimeout(check, 1500);
-}
-
-window.addEventListener('focus', () => {
-  if (state.wallet) void validateSessionWallet(state.session);
-});
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.wallet) {
-    void validateSessionWallet(state.session);
-  }
-});
-
-async function connectBrowserWallet() {
-  const attempt = ++authGeneration;
-  state.walletError = '';
-  state.needsRegistration = false;
-  state.authBusy = true;
-  renderConsole();
-
-  try {
-    if (!['metamask', 'coinbase'].includes(state.walletKind)) {
-      throw new Error('Choose MetaMask or Coinbase Wallet first.');
-    }
-    const provider = selectProvider(state.walletKind);
-    if (!provider?.request) {
-      throw new Error('Compatible browser wallet not detected');
-    }
-
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
-    const accounts = await provider.request({
-      method: 'eth_requestAccounts'
-    });
-    const wallet = accounts?.[0];
-
-    if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
-      throw new Error('Wallet did not provide a valid address');
-    }
-
-    if (!accountPickerAvailable && !window.confirm(
-      'Connect NULLADIT with this address?\n' + wallet +
-      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
-    )) throw new Error('Wallet connection cancelled.');
-    if (attempt !== authGeneration) return;
-    await ensureEra(provider, wallet);
-
-    const currentAccounts = await provider.request({method:'eth_accounts'});
-    const currentChain = await provider.request({method:'eth_chainId'});
-    if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() || Number.parseInt(currentChain,16) !== 324) throw new Error('Wallet changed during authentication');
-    if (attempt !== authGeneration) return;
-    state.wallet = wallet;
-    state.walletProvider = provider;
-    try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
-    bindProviderEvents(provider);
-    scheduleWalletContextCheck(null);
-    state.walletError = '';
-    state.resumePaidSetup = false;
-    await checkRegistrationStatus();
-
-
-  } catch (error) {
-    if (attempt !== authGeneration) return;
-    state.wallet = null;
-    state.walletProvider = null;
-    state.needsRegistration = false;
-    state.showAccountSetup = false;
-    state.walletError =
-      error?.code === 4001
-        ? 'Wallet request cancelled.'
-        : error?.message || 'Wallet authentication failed.';
-  } finally {
-    if (attempt === authGeneration) {
-      state.authBusy = false;
-      renderConsole();
-    }
-  }
-}
-
-async function checkRegistrationStatus() {
-  const wallet = state.wallet, generation = authGeneration;
-  state.networkRegistered = null;
-  state.registrationReadError = false;
-  try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
-    if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
-  } catch {
-    if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
-  }
-}
-
-function messagingAction() {
-  if (state.networkRegistered == null) return state.registrationReadError
-    ? '<button id="retry-registration">Retry registration check</button>'
-    : '<p role="status">Checking wallet registrationâ€¦</p>';
-  if (!state.networkRegistered || state.resumePaidSetup) {
-    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
-    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
-  }
-  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing inâ€¦' : 'Open message session'}</button>`;
-}
-
-async function connectNodeSession(createAccount = false) {
-  if (!state.wallet || state.session || state.authBusy) return;
-  const attempt = ++authGeneration;
-  const wallet = state.wallet;
-  const provider = state.walletProvider;
-  state.authBusy = true;
-  state.walletError = '';
-  renderConsole();
-  try {
-    const result = await authenticateWallet(provider, wallet, { createAccount });
-    if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
-
-    if (result.needsRegistration) {
-      if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
-        await revokeSetupSession(result.setupToken);
-        throw Error('Gateway is not ready for this registration contract. No payment requested.');
-      }
-      state.needsRegistration = true;
-      state.setupToken = result.setupToken;
-      state.setupExpires = result.setupExpires;
-      const offer = await generateNameOffer(result.setupToken);
-      if (attempt !== authGeneration) { await revokeSetupSession(result.setupToken); return; }
-      state.candidate = offer.network_name;
-      state.nameOffer = offer.offer_token;
-      state.showAccountSetup = true;
-      scheduleSessionExpiry(result.setupExpires);
-      state.walletError = '';
-      return;
-    }
-
-    state.walletOnly = result.walletOnly === true;
-    state.session = result.token;
-    state.sessionWallet = wallet;
-    state.identity = result.identity;
-    state.sessionExpires = result.expires;
-    scheduleSessionExpiry(result.expires);
-    scheduleWalletContextCheck(result.token);
-    if (state.walletOnly) void loadAccountSnapshot(state).then(renderConsole);
-
-  } catch (error) {
-    if (attempt !== authGeneration) return;
-    const setupToken = state.setupToken;
-    state.setupToken = null;
-    state.nameOffer = null;
-    state.needsRegistration = false;
-    state.showAccountSetup = false;
-    if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
-    const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
-      createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
-    state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
-    if (setupToken) void revokeSetupSession(setupToken);
-  } finally {
-    if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
-  }
-}
-
-window.addEventListener('offline', () => {
-  authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
-});
-
-
-async function refreshActiveNodes() {
-  if (state.activeNodesBusy) return;
-  state.activeNodesBusy = true;
-  state.frankfurtHealth = null;
-  state.nodeDirectoryMessage = 'Checking Frankfurt. No authenticated independent-node directory is configured in this client build.';
-  renderConsole();
-  try {
-    const origin = window.NULLADIT_CONFIG?.nodeUrl;
-    if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
-      throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
-    }
-    const response = await fetch(new URL('/health', origin), {
-      cache: 'no-store', credentials: 'omit', redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
-    const data = await response.json();
-    if (!data || data.service !== 'NULLADIT') {
-      throw new Error('Frankfurt returned an unrecognized health response.');
-    }
-    if (typeof data.node_enabled !== 'boolean' ||
-        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
-      state.frankfurtHealth = {
-        endpointReachable: true,
-        node_enabled: false,
-        statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
-      };
-      state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
-      return;
-    }
-    const publicMode = data.network_mode === 'public';
-    state.frankfurtHealth = {
-      node: data.node,
-      node_enabled: data.node_enabled && publicMode,
-      statusText: !data.node_enabled
-        ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
-        : publicMode
-          ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
-          : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
-    };
-    state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
-  } catch (error) {
-    state.frankfurtHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
-    state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
-  } finally {
-    state.activeNodesBusy = false;
-    renderConsole();
-  }
-}
-
-async function refreshLocalNodeHealth() {
-  if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
-  state.localHealthBusy = true;
-  state.localHealth = null;
-  state.localNodeInfo = null;
-  state.localNodeMessage = 'Checking the local runtimeâ€¦';
-  const attempt = authGeneration;
-  renderConsole();
-  try {
-    const response = await fetch('/health', {
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3000)
-    });
-    const data = await response.json();
-    if (response.ok && data.service === 'NULLADIT' &&
-        ['local','experimental-local-preview'].includes(data.status) &&
-        /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
-      state.localHealth = data.node;
-      state.localNodeInfo = data;
-      state.localNodeMessage = 'ACTIVE LOCALLY. This confirms the process answered /health; network validity is not verified.';
-    } else if (attempt === authGeneration) {
-      state.localNodeMessage = 'STATUS UNKNOWN. The local endpoint responded with data that does not identify a valid NULLADIT runtime.';
-    }
-  } catch {
-    if (attempt === authGeneration) {
-      state.localNodeMessage = 'STATUS UNKNOWN. The local health endpoint could not be checked.';
-    }
-  } finally {
-    state.localHealthBusy = false;
-    renderConsole();
-  }
-}
-
-async function enrollLocalNode() {
-  const info = state.localNodeInfo;
-  if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
-      !info?.contract_enforcement ||
-      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
-  try {
-    state.localHealthBusy = true;
-    state.localNodeMessage = 'Preparing permissionless node enrollmentâ€¦';
-    renderConsole();
-    await ensureEra(state.walletProvider, state.wallet);
-    const raw = Uint8Array.from(
-      atob(info.public_key), character => character.charCodeAt(0)
-    );
-    if (raw.length !== 32) throw Error('Invalid local node public key');
-    const { keccak_256 } = await import('@noble/hashes/sha3');
-    const selector = [...keccak_256(new TextEncoder().encode('enroll(bytes32)')).slice(0,4)]
-      .map(byte => byte.toString(16).padStart(2,'0')).join('');
-    const key = [...raw].map(byte => byte.toString(16).padStart(2,'0')).join('');
-    const hash = await state.walletProvider.request({
-      method: 'eth_sendTransaction',
-      params: [{
-        from: state.wallet,
-        to: info.peer_registry,
-        data: '0x' + selector + key,
-        value: '0x0',
-      }],
-    });
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
-      throw Error('Wallet did not return a transaction hash');
-    }
-    state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
-  } catch (error) {
-    state.localNodeMessage = error?.code === 4001
-      ? 'Node enrollment cancelled.'
-      : error?.message || 'Node enrollment failed.';
-  } finally {
-    state.localHealthBusy = false;
-    renderConsole();
-  }
-}
-
-function bind() {
-  document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
-  document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
-  document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
-  if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
-  document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
-  bindLocalTools(state, renderConsole);
-  if (state.tab === 'contacts' && state.session) {
-    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
-    void refreshApprovals();
-  }
-  if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
-  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
-  document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
-  document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
-  document.querySelector('#retry-registration')?.addEventListener('click', async () => {
-    const pending = checkRegistrationStatus();
-    renderConsole();
-    await pending;
-    renderConsole();
-  });
-  document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
-  document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
-  document.querySelector('#connect-wallet')
-    ?.addEventListener('click', connectBrowserWallet);
-  document.querySelectorAll('[data-tab]').forEach((button) => {
-    button.addEventListener('click', () => {
-      state.tab = button.dataset.tab;
-      renderConsole();
-    });
-  });
-
-
-  document.querySelector('#generate-name')
-    ?.addEventListener('click', () => {
-      state.candidate = candidate();
-      renderConsole();
-    });
-
-  document.querySelector('#lock-name')
-    ?.addEventListener('click', () => {
-      document.querySelector('#name-feedback').textContent =
-        'Connect the wallet that will own this account before locking.';
-    });
-
-  document.querySelector('#auto-select')
-    ?.addEventListener('change', (event) => {
-      state.autoSelect = event.target.checked;
-    });
-
-  document.querySelector('#strict-relays')
-    ?.addEventListener('change', (event) => {
-      state.strictRelays = event.target.checked;
-    });
-
-  document.querySelectorAll('[data-node]').forEach((button) => {
-    button.addEventListener('click', () => {
-      state.selectedNode = button.dataset.node;
-      button.textContent = 'Awaiting secure connection';
-      button.disabled = true;
-    });
-  });
-}
-
-function startLocalWalletAuth() {
-  if (!LOCAL_OPERATOR_MODE || localWalletAutoPromptStarted || state.wallet || state.authBusy) return;
-  localWalletAutoPromptStarted = true;
-  window.setTimeout(() => {
-    if (state.wallet || state.authBusy) return;
-    const available = availableWalletKinds();
-    if (state.walletKind && available.includes(state.walletKind)) {
-      // Honor the wallet the operator chose on an earlier launch.
-    } else if (available.length === 1) {
-      state.walletKind = available[0];
-    } else {
-      waitingForLocalWalletChoice = true;
-      state.walletError = available.length
-        ? 'More than one wallet is available. Choose MetaMask or Coinbase Wallet; the selected wallet will ask you to approve a gas-free login signature.'
-        : 'No supported wallet was detected. Install or enable MetaMask or Coinbase Wallet, then choose it here. No signature or transaction has been requested.';
-      renderConsole();
-      return;
-    }
-    try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
-    void connectBrowserWallet();
-  }, 900);
-}
-
-export function renderConsole() {
-  stopLoginGridVisualizer?.();
-  stopLoginGridVisualizer = null;
-  if (!state.wallet || state.showAccountSetup) {
-    document.querySelector('#app').innerHTML = authenticationGate();
-    if (!state.showAccountSetup) {
-      stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
-        root: document.querySelector('.auth-page'),
-        canvas: document.querySelector('#audio-grid-visualizer'),
-        button: document.querySelector('#audio-grid-toggle'),
-        status: document.querySelector('#audio-grid-status'),
-      });
-    }
-    if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
-    document.querySelector('#network-settings')?.addEventListener('click', async event => {
-      const button = event.target.closest('[data-copy-network]');
-      if (!button) return;
-      const input = button.parentElement.querySelector('input');
-      const status = event.currentTarget.querySelector('[data-copy-status]');
-      try {
-        await navigator.clipboard.writeText(input.value);
-        status.textContent = button.getAttribute('aria-label').replace('Copy ', '') + ' copied.';
-      } catch {
-        input.focus();
-        input.select();
-        input.setSelectionRange(0, input.value.length);
-        status.textContent = 'Value selected. Touch and hold it, then choose Copy.';
-      }
-    });
-    document.querySelector('#wallet-choice')?.addEventListener('change', e => {
-      state.walletKind = e.target.value;
-      try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
-      if (LOCAL_OPERATOR_MODE && waitingForLocalWalletChoice && state.walletKind) {
-        waitingForLocalWalletChoice = false;
-        void connectBrowserWallet();
-      }
-    });
-    document.querySelector('#connect-and-authenticate')
-      ?.addEventListener('click', connectBrowserWallet);
-
-    document.querySelector('#generate-setup-name')
-      ?.addEventListener('click', async () => {
-        try {
-          const attempt = authGeneration;
-          const button = document.querySelector('#generate-setup-name');
-          button.disabled = true;
-          document.querySelector('#lock-setup-name').disabled = true;
-          const offer = await generateNameOffer(state.setupToken);
-          if (attempt !== authGeneration) return;
-          state.candidate = offer.network_name;
-          state.nameOffer = offer.offer_token;
-          renderConsole();
-        } catch (error) {
-          state.walletError =
-            error?.message || 'Name generation failed.';
-          await clearSession(state.walletError);
-        }
-      });
-
-    document.querySelector('#lock-setup-name')
-      ?.addEventListener('click', async () => {
-        const button = document.querySelector('#lock-setup-name');
-        button.disabled = true;
-        button.textContent = 'Check your walletâ€¦';
-
-        document.querySelector('#generate-setup-name').disabled = true;
-        const attempt = authGeneration;
-        try {
-          {
-            await ensureEra(state.walletProvider, state.wallet);
-            if (attempt !== authGeneration) return;
-            const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
-            if (attempt !== authGeneration) return;
-          }
-          const result = await registerTesterAccount({
-            provider: state.walletProvider,
-            wallet: state.wallet,
-            setupToken: state.setupToken,
-            offerToken: state.nameOffer,
-            networkName: state.candidate,
-          });
-
-          if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
-          state.session = result.session.token;
-          state.sessionWallet = state.wallet;
-          state.identity = result.identity;
-          state.sessionExpires = result.session.expires;
-          state.needsRegistration = false;
-          state.showAccountSetup = false;
-          state.setupToken = null;
-          state.nameOffer = null;
-          scheduleSessionExpiry(result.session.expires);
-          scheduleWalletContextCheck(result.session.token);
-          renderConsole();
-        } catch (error) {
-          if (attempt !== authGeneration) return;
-          state.walletError =
-            error?.code === 4001
-              ? 'Wallet request cancelled. Your name is still available for this setup session.'
-              : error?.message || 'Account setup failed.';
-          renderConsole();
-        }
-      });
-    if (LOCAL_OPERATOR_MODE) startLocalWalletAuth();
-    return;
-  }
-  document.querySelector('#app').innerHTML = `
-    <div class="console-shell">
-      <aside class="console-sidebar">
-        <div class="brand">
-          ${logo()}
-          <div>
-            <div class="brand-name">NULLADIT</div>
-            <div class="brand-tag">INVIOLABLE CONVERSATIONS</div>
-          </div>
-        </div>
-
-        <nav>
-          ${nav.map(([id, label]) => `
-            <button data-tab="${id}"
-              class="${state.tab === id ? 'active' : ''}" aria-current="${state.tab === id ? 'page' : 'false'}">
-              <span>${escapeHTML(label)}</span>
-            </button>
-          `).join('')}
-        </nav>
-
-        <div class="sidebar-foot">
-          ${statusPill('Mining paused', 'warning')}
-          <small>Experimental preview Â· decentralized network not live</small><button id="logout">Sign out</button>
-        </div>
-      </aside>
-
-      <main class="console-main">
-        <div class="top-strip">
-          <span>${state.session ? 'Network session active' : 'Local wallet mode Â· network not authenticated'}</span>
-          <strong>Do not use for sensitive communications yet</strong>
-        </div>
-        ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
-        ${view()}
-      </main>
-    </div>
-  `;
-  bind();
-  if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
-    localHealthAutoCheckStarted = true;
-    void refreshLocalNodeHealth();
-  }
-}
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×İ:Õ:-jZ.¶›­–)Ş³V–×÷'B²†4æWGv÷&µ&Vv—7G&F–öâÒg&öÒrâ÷&Vv—7G&F–öâ×–ÖVçBæ§2s°¦–×÷'B²Vç7W&TW&Â6–väöäW&ÂæöFT&6RÒg&öÒrâ÷6W76–öâÖWF‚æ§2s°¦–×÷'B²f–Æ&ÆUvÆÆWD¶–æG2Â6VÆV7E&÷f–FW"Òg&öÒrâ÷vÆÆWB×6VÆV7F–öâæ§2s°¦–×÷'B²f÷&ÖDÖ÷VçBÂv†—FVÆ—7Ef–WrÂvÆÆWE&VG5f–WrÂ&–æDÆö6ÅFööÇ2Â&W6WDÆö6ÅFööÇ2Òg&öÒrâöÆö6Â×FööÇ2æ§2s°¦–×÷'B²ÖW76VævW%f–WrÂ&–æDÖW76VævW"Â&W6WDÖW76VævW"Òg&öÒrâöÖW76VævW"æ§2s°¦–×÷'B²66÷VçE6æ6†÷Ef–WrÂ&–æD66÷VçE6æ6†÷BÂÆöD66÷VçE6æ6†÷BÒg&öÒrâö66÷VçB×6æ6†÷Bæ§2s°¦–×÷'B²GF6„Æö6ÄVF–ôw&–Ef—7VÆ—¦W"Òg&öÒrâöVF–òÖw&–B×f—7VÆ—¦W"æ§2s°¦–×÷'B°¢WF†VçF–6FUvÆÆWBÂ†4vFWv”66÷VçBÀ¢vVæW&FTæÖTöffW"À¢&Vv—7FW%FW7FW$66÷VçBÀ¢&Wfö¶U6W76–öâÂ&Wfö¶U6WGW6W76–öà§Òg&öÒrâ÷6W76–öâÖWF‚æ§2s° ¦6öç7B&Vv—7G&"Òv–æF÷räåTÄÄD•Eô4ôäd”sòæÖW76v–æu&Vv—7G&#°¦ÆWB7F÷Æöv–äw&–Ef—7VÆ—¦W"ÒçVÆÃ° ¦6öç7Bf—'7Ev÷&G2Ò°¢tW&÷&rÂt&—&6‚rÂt&÷&VÂrÂt6VF"rÂt6÷W"rÀ¢tg&÷7BrÂtw&æ—FRrÂtÖÆRrÂtÖ—7G’rÂtæ÷'F†W&ârÀ¢u–æRrÂu&—&–RrÂu&—fW"rÂu&ö6·’rÂu6–ÇfW"rÀ¢u7'V6RrÂuF–Ö&W"rÂuGVæG&rÂuv–ÆBrÂuv–çFW"p¥Ó° ¦6öç7B6V6öæEv÷&G2Ò°¢t&V"rÂt&VfW"rÂt6&–&÷RrÂt7&VV²rÂtfÆ6öârÀ¢t†&&÷W"rÂtÆ¶RrÂtÆööârÂtÖö÷6RrÂt÷GFW"rÀ¢t÷vÂrÂu–æW2rÂu&fVârÂu&–FvRrÂu&—fW"rÀ¢uG&–ÂrÂufÆÆW’rÂuvöÆbrÂuvööG2rÂu—V¶öâp¥Ó°  ¦6öç7BÄô4ÅôõU$Dõ%ôÔôDRÒÆö6F–öâç&÷Fö6öÂÓÓÒv‡GG¢rbbÆö6F–öâæ†÷7FæÖRÓÓÒs#rãããrbbÆö6F–öâç÷'BÓÓÒsƒscRs°¦ÆWBÆö6Ä†VÇF„WFô6†V6µ7F'FVBÒfÇ6S° ¦gVæ7F–öâ7F÷&VEvÆÆWD¶–æB‚’°¢G'’°¢6öç7BfÇVRÒÆö6Å7F÷&vRævWD—FVÒ‚vçVÆÆF—BçvÆÆWBÖ¶–æBr“°¢&WGW&âfÇVRÓÓÒvÖWFÖ6²rÇÂfÇVRÓÓÒv6ö–æ&6RròfÇVR¢rs°¢Ò6F6‚°¢&WGW&ârs°¢Ğ§Ğ ¦ÆWBÆö6ÅvÆÆWDWFõ&ö×E7F'FVBÒfÇ6S°¦ÆWBv—F–ætf÷$Æö6ÅvÆÆWD6†ö–6RÒfÇ6S° ¦6öç7B7FFRÒ°¢F#¢vÖW76vW2rÀ¢6æF–FFS¢t6VF"ÆööâCƒ#rrÀ¢6VÆV7FVDæöFS¢çVÆÂÀ¢WFõ6VÆV7C¢G'VRÀ¢7G&–7E&VÆ—3¢G'VRÀ¢vÆÆWC¢çVÆÂÀ¢vÆÆWE&÷f–FW#¢çVÆÂÀ¢vÆÆWD¶–æC¢7F÷&VEvÆÆWD¶–æB‚’À¢vÆÆWDW'&÷#¢rrÀ¢6W76–öã¢çVÆÂÀ¢vÆÆWDöæÇ“¢fÇ6RÀ¢66÷VçE6æ6†÷C¢çVÆÂÀ¢66÷VçE6æ6†÷D'W7“¢fÇ6RÀ¢66÷VçE6æ6†÷DW'&÷#¢rrÀ¢6W76–öåvÆÆWC¢çVÆÂÀ¢–FVçF—G“¢çVÆÂÀ¢6W76–öäW‡—&W3¢çVÆÂÀ¢WF„'W7“¢fÇ6RÀ¢æVVG5&Vv—7G&F–öã¢fÇ6RÀ¢6WGWFö¶Vã¢çVÆÂÀ¢6WGWW‡—&W3¢çVÆÂÀ¢æÖTöffW#¢çVÆÂÀ¢6†÷t66÷VçE6WGW¢fÇ6RÀ¢Æö6Ä†VÇFƒ¢çVÆÂÀ¢Æö6Ä†VÇF„'W7“¢fÇ6RÀ¢Æö6ÄæöFT–æfó¢çVÆÂÀ¢Æö6ÄæöFTÖW76vS¢rrÀ¢g&æ¶gW'D†VÇFƒ¢çVÆÂÀ¢æöFTF—&V7F÷'”ÖW76vS¢t–æFWVæFVçBÖæöFRF—&V7F÷'’†2æ÷B&VVâ6†V6¶VBârÀ¢7F—fTæöFW4'W7“¢fÇ6RÀ¢æöFUvÆÆWD6†V6¶–æs¢fÇ6RÀ¢æöFUvÆÆWDFG&W73¢rrÀ¢æöFUvÆÆWD6†V6´ÖW76vS¢tæòG'W7FVBæöFR&Vv—7G'’—26öæf–wW&VB–âF†—26Æ–VçBÂ6òVç&öÆÆÖVçB6ææ÷B–WB&R6öæf—&ÖVBârÀ§Ó°   ¦6öç7BæbÒ°¢²vÖW76vW2rÂtÖW76vW2uÒÀ¢²v6öçF7G2rÂuv†—FVÆ—7BuÒÀ¢²v×’ÖæöFRrÂt×’æöFRuÒÀ¢²v7F—fRÖæöFW2rÂt7F—fRæöFW2uÒÀ¢²wvÆÆWBrÂuvÆÆWBuÒÀ¢²wWFFW2rÂuWFFW2uÒÀ¢²vv÷fW&ææ6RrÂuõ2&÷÷6Ç2bf÷F–æruÒÀ¢²w6WGF–æw2rÂu6WGF–æw2uÒÀ¥Ó° ¦gVæ7F–öâW66T…DÔÂ‡fÇVR’°¢&WGW&â7G&–ær‡fÇVR’ç&WÆ6R‚õ²cÃâ"uÒörÂ†6†"’Óâ‡°¢rbs¢rf×²rÂsÂs¢rfÇC²rÂsâs¢rfwC²rÀ¢r"s¢rgV÷C²rÂ"r#¢rb33“²p¢Ò•¶6†%Ò“°§Ğ ¦gVæ7F–öâÆövò‚’°¢&WGW&âsÆ6Æ73Ò&'&æBÖ†öÖR"‡&VcÒ&‡GG3¢òöçVÆÆF—Bæ÷&rò"&–ÖÆ&VÃÒ$vòFòF†RåTÄÄD•B†öÖWvR"F—FÆSÒ$vòFòçVÆÆF—Bæ÷&r†öÖR#ãÆ–Ör6Æ73Ò&ÆövòÖ–ÖvR"7&3Ò"öçVÆÆF—BÖÆööâÖÖ&²ç7fr"ÇCÒ$åTÄÄD•BÆööâ#ãÂöâs°§Ğ ¦gVæ7F–öâ7FGW5–ÆÂ‡FW‡BÂFöæRÒw6fRr’°¢&WGW&âÇ7â6Æ73Ò'7FGW2×–ÆÂG·FöæWÒ#âG¶W66T…DÔÂ‡FW‡B—ÓÂ÷7ãæ°§Ğ ¦gVæ7F–öâ6öçF7Ev†—FVÆ—7Ef–Wr‚’°¢–b‚7FFRç6W76–öâ’&WGW&âÆF—b6Æ73Ò&6öçFVçB×vR#ãÆƒ#ä×’6öçF7G3Âöƒ#à¢Æ'F–6ÆR6Æ73Ò&6&B#ãÆƒ3ä6†V6²6öçF7B&÷fÇ3Âöƒ3à¢Çä6†V6²–÷W"6fVBåTÄÄD•B6öçF7G2æB6VRv†–6‚öæW2&÷fVB–÷R&6²â6†÷'BvÆÆWBÖWF†÷&—¦VB6öçF7B6W76–öâ—2&WV—&VBFò&VBF†R6W'fW"w26öçF7BÆ—7BâF†—2FöW2æ÷B÷VâF†RÖW76vR–æ&÷‚ãÂ÷à¢Æ'WGFöâ–CÒ&6†V6²Ö×’Ö6öçF7G2"G·7FFRæWF„'W7’ÇÂ7FFRçvÆÆWBòvF—6&ÆVBr¢rwÓâG·7FFRæWF„'W7’òt6†V6¶–ær6öçF7G>(
+br¢t6†V6²×’6öçF7G2wÓÂö'WGFöãà¢Ç&öÆSÒ'7FGW2#âG¶W66T…DÔÂ‡7FFRçvÆÆWDW'&÷"ÇÂ‡7FFRçvÆÆWBòu–÷W"vÆÆWB—26öææV7FVBâ6öçF7B7FGW2†2æ÷B&VVâ6†V6¶VBâr¢t6öææV7B–÷W"vÆÆWBFò6†V6²6öçF7G2âr’—ÓÂ÷à¢Âö'F–6ÆSâG·v†—FVÆ—7Ef–Wr‡7FFRÂW66T…DÔÂ—ÓÂöF—cæ°¢Ğ¢&WGW&âÖW76VævW%f–Wr‡7FFRÂW66T…DÔÂ’²sÇ6V7F–öâ6Æ73Ò&6&B#ãÆƒ3åv†òFFVBÖR&6³Âöƒ3ãÆF—b–CÒ&&÷fÂ×7FGW2"&öÆSÒ'7FGW2#ä6†V6¶–ær&÷fÇ>(
+cÂöF—cãÆ'WGFöâ–CÒ'&Vg&W6‚Ö&÷fÇ2#å&Vg&W6‚&÷fÇ3Âö'WGFöããÂ÷6V7F–öããÆFWF–Ç3ãÇ7VÖÖ'“äÆö6ÂvÆÆWB&VfW&Væ6W3Â÷7VÖÖ'“âr²v†—FVÆ—7Ef–Wr‡7FFRÂW66T…DÔÂ’²sÂöFWF–Ç3âs°§Ğ ¦7–æ2gVæ7F–öâ&Vg&W6„&÷fÇ2‚’°¢6öç7B÷WGWBÒFö7VÖVçBçVW'•6VÆV7F÷"‚r6&÷fÂ×7FGW2r“°¢–b‚÷WGWBÇÂ7FFRç6W76–öâ’&WGW&ã°¢6öç7BFö¶VâÒ7FFRç6W76–öã°¢6öç7B–FVçF—G’Ò7FFRæ–FVçF—G“°¢G'’°¢6öç7B&W7öç6RÒv—BfWF6‚†æWrU$Â‚rö6öçF7G2rÂæöFT&6R‚’’Â°¢ÖWF†öC¢uõ5BrÂ†VFW'3¢²t6öçFVçBÕG—Rs¢vÆ–6F–öâö§6öâwÒÀ¢&öG“¢¥4ôâç7G&–æv–g’‡·6W76–öå÷Fö¶Vã¢Fö¶VçÒ’Â7&VFVçF–Ç3¢v–æ6ÇVFRrÀ¢66†S¢væò×7F÷&RrÂ&VF—&V7C¢vW'&÷"rÂ6–væÃ¢&÷'E6–væÂçF–ÖV÷WBƒS¢Ò“°¢–b‚&W7öç6Ræö²’F‡&÷rW'&÷"‚“°¢6öç7B&W7VÇBÒv—B&W7öç6Ræ§6öâ‚“°¢–b‡&W7VÇBæ–FVçF—G’ÓÒ–FVçF—G’ÇÂ'&’æ—4'&’‡&W7VÇBæ6öçF7G2’’F‡&÷rW'&÷"‚“°¢–b‚÷WGWBæ—46öææV7FVBÇÂFö¶VâÓÒ7FFRç6W76–öâ’&WGW&ã°¢6öç7B&÷w2Ò&W7VÇBæ6öçF7G2æÖ†6öçF7BÓâ°¢6öç7B&÷rÒFö7VÖVçBæ7&VFTVÆVÖVçB‚wr“°¢6öç7B7FGW2Ò6öçF7Bæ×WGVÂÓÓÒG'VRòtFFVB–÷R&6²r ¢6öçF7Bæ×WGVÂÓÓÒfÇ6Ròtv—F–ærF†V—"&÷fÂr¢t&÷fÂ7FGW2Væf–Æ&ÆRs°¢&÷rçFW‡D6öçFVçBÒ6öçF7Bæ–FVçF—G’²r+rr²7FGW3°¢&WGW&â&÷s°¢Ò“°¢÷WGWBç&WÆ6T6†–ÆG&Vâ‚ââç&÷w2“°¢–b‚&÷w2æÆVæwF‚’÷WGWBçFW‡D6öçFVçBÒtæò6fVBÖW76v–ær6öçF7G2âs°¢Ò6F6‚°¢–b†÷WGWBæ—46öææV7FVBbbFö¶VâÓÓÒ7FFRç6W76–öâ’÷WGWBçFW‡D6öçFVçBÒt&÷fÂ7FGW2Væf–Æ&ÆRâ&Vg&W6‚Fò&WG'’âs°¢Ğ§Ğ ¦gVæ7F–öâÖW76vW5f–Wr‚’°¢–b‡7FFRç6W76–öâbb7FFRçvÆÆWDöæÇ’’&WGW&â66÷VçE6æ6†÷Ef–Wr‡7FFRÂW66T…DÔÂ“°¢–b‡7FFRç6W76–öâ’&WGW&âÖW76VævW%f–Wr‡7FFRÂW66T…DÔÂ“°¢&WGW&âsÆF—b6Æ73Ò&6öçFVçB×vR#ãÆƒ#äÖW76vW3Âöƒ#ãÆ'F–6ÆR6Æ73Ò&6&B#ãÆƒ3äÖW76v–ærVæf–Æ&ÆSÂöƒ3ãÇä6öææV7BFòF†RæöFRæBWF†VçF–6FR–÷W"66÷VçBFò66W72Væ7'—FVB6öçfW'6F–öç2âæòÖW76vW2&RÆöFVB–âÆö6ÂÖöFRãÂ÷ãÂö'F–6ÆSãÂöF—câs°§Ğ ¦7–æ2gVæ7F–öâ6†V6µvÆÆWDæöFR‚’°¢–b‡7FFRææöFUvÆÆWD6†V6¶–ær’&WGW&ã°¢7FFRææöFUvÆÆWD6†V6¶–ærÒG'VS°¢7FFRææöFUvÆÆWDFG&W72Òrs°¢7FFRææöFUvÆÆWD6†V6´ÖW76vRÒu&VF–ærF†R6VÆV7FVBvÆÆWBFG&W7>(
+bæò6–væGW&R÷"G&ç67F–öâv–ÆÂ&R&WVW7FVBâs°¢&VæFW$6öç6öÆR‚“°¢G'’°¢ÆWB&÷f–FW"Ò7FFRçvÆÆWE&÷f–FW#°¢ÆWBvÆÆWBÒ7FFRçvÆÆWC°¢–b‚&÷f–FW#òç&WVW7BÇÂõã…¶ÖdÔcÓ•×³CÒBòçFW7B‡vÆÆWBÇÂrr’’°¢6öç7B¶–æG2Òf–Æ&ÆUvÆÆWD¶–æG2‚“°¢6öç7B¶–æBÒ7FFRçvÆÆWD¶–æBÇÂ†¶–æG2æÆVæwF‚ÓÓÒò¶–æG5³Ò¢rr“°¢–b‚¶–æB’F‡&÷rW'&÷"†¶–æG2æÆVæwF‚òt6†ö÷6RvÆÆWB–âvÆÆWB6WGF–æw2f—'7Bâr¢tæò7W÷'FVB'&÷w6W"vÆÆWBv2FWFV7FVBâr“°¢&÷f–FW"Ò6VÆV7E&÷f–FW"†¶–æB“°¢–b‚&÷f–FW#òç&WVW7B’F‡&÷rW'&÷"‚uF†R6VÆV7FVBvÆÆWB—2Væf–Æ&ÆRâr“°¢ÆWB66÷VçG2Òv—B&÷f–FW"ç&WVW7B‡¶ÖWF†öC¢vWF…ö66÷VçG2wÒ“°¢–b‚66÷VçG3òæÆVæwF‚’66÷VçG2Òv—B&÷f–FW"ç&WVW7B‡¶ÖWF†öC¢vWF…÷&WVW7D66÷VçG2wÒ“°¢vÆÆWBÒ66÷VçG3òå³Ó°¢Ğ¢–b‚õã…¶ÖdÔcÓ•×³CÒBòçFW7B‡vÆÆWBÇÂrr’’F‡&÷rW'&÷"‚uF†RvÆÆWBF–Bæ÷B&÷f–FRâ66÷VçBFG&W72âr“°¢7FFRææöFUvÆÆWDFG&W72ÒvÆÆWC°¢6öç7B6†–ä–BÒv—B&÷f–FW"ç&WVW7B‡¶ÖWF†öC¢vWF…ö6†–ä–BwÒ“°¢6öç7B6†–äÆ&VÂÒçVÖ&W"ç'6T–çB†6†–ä–BÂb’ÓÓÒ3#Bòu¤·7–æ2W&r¢væ÷F†W"æWGv÷&²s°¢7FFRææöFUvÆÆWD6†V6´ÖW76vRÒuvÆÆWBFG&W72&VBöâr²6†–äÆ&VÂ²râVç&öÆÆÖVçB6ææ÷B&RfW&–f–VC¢F†—26Æ–VçB†2æòG'W7FVBæöFR&Vv—7G'’Æöö·W6öæf–wW&VBâs°¢Ò6F6‚†W'&÷"’°¢7FFRææöFUvÆÆWD6†V6´ÖW76vRÒW'&÷#òæ6öFRÓÓÒCòuvÆÆWB6öææV7F–öâv26æ6VÆÆVBâæò6–væGW&R÷"G&ç67F–öâv2&WVW7FVBâr¢W'&÷#òæÖW76vRÇÂuvÆÆWBFG&W726÷VÆBæ÷B&R&VBâs°¢Òf–æÆÇ’°¢7FFRææöFUvÆÆWD6†V6¶–ærÒfÇ6S°¢&VæFW$6öç6öÆR‚“°¢Ğ§Ğ ¦gVæ7F–öâ×”æöFUf–Wr‚’°¢6öç7B'VçF–ÖTÆ&VÂÒ7FFRæÆö6Ä†VÇF„'W7¢òt4„T4´”ärÄô4ÂäôDRp¢¢7FFRæÆö6Ä†VÇF€¢òt5D•dR+rÄô4Â%TåD”ÔR$U5ôäD”ärp¢¢Äô4ÅôõU$Dõ%ôÔôDP¢òtäõB$U5ôäD”är+rÄô4ÂäôDR”ä5D•dRp¢¢uTä´äõtâ+räòÄô4ÂäôDRÄ”ä´TBs°¢6öç7B'VçF–ÖUFöæRÒ7FFRæÆö6Ä†VÇF‚òw6fRr¢wv&æ–ærs°¢6öç7B'VçF–ÖTÖWG&–2Ò7FFRæÆö6Ä†VÇF„'W7¢òt6†V6¶–ærF†—2FWf–6^(
+bp¢¢7FFRæÆö6Ä†VÇF€¢òt5D•dRôâD„•2DUd”4Rp¢¢Äô4ÅôõU$Dõ%ôÔôDP¢òtäõB$U5ôäD”ärp¢¢u5DEU2Tä´äõtâs° ¢&WGW&â ¢ÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#à¢ÆF—cà¢Ç6Æ73Ò&W–V'&÷r#ä÷W&F÷"6öç6öÆSÂ÷à¢Æƒ#ä×’æöFSÂöƒ#à¢ÂöF—cà¢G·7FGW5–ÆÂ‡'VçF–ÖTÆ&VÂÂ'VçF–ÖUFöæR—Ğ¢ÂöF—cà ¢Æ'F–6ÆR6Æ73Òv6&Bsà¢Æƒ3ä6†V6²–bF†—2vÆÆWB†2æöFSÂöƒ3à¢Çå&VBF†R6öææV7FVBvÆÆWBFG&W72v—F†÷WB6–væ–ær–âFòÖW76v–ærâæò6–væGW&RÂ–ÖVçBÂ÷"G&ç67F–öâ—2&WVW7FVBãÂ÷à¢Æ'WGFöâ–CÒv6†V6²×vÆÆWBÖæöFRrG·7FFRææöFUvÆÆWD6†V6¶–æròvF—6&ÆVBr¢rwÓâG·7FFRææöFUvÆÆWD6†V6¶–æròt6†V6¶–ærvÆÆWN(
+br¢t6†V6²–bF†—2vÆÆWB†2æöFRwÓÂö'WGFöãà¢Ç–CÒvæöFR×vÆÆWBÖ6†V6²×7FGW2r&öÆSÒw7FGW2sâG¶W66T…DÔÂ‡7FFRææöFUvÆÆWD6†V6´ÖW76vR—ÓÂ÷à¢G·7FFRææöFUvÆÆWDFG&W72òsÇ6ÖÆÃåvÆÆWB6†V6¶VC¢r²W66T…DÔÂ‡7FFRææöFUvÆÆWDFG&W72ç6Æ–6RƒÂb’²~(
+br²7FFRææöFUvÆÆWDFG&W72ç6Æ–6R‚ÓB’’²sÂ÷6ÖÆÃâr¢rwĞ¢Ç6ÖÆÃäæöFRVç&öÆÆÖVçB&W7VÇBv–ÆÂV"öæÇ’gFW"G'W7FVBæWGv÷&²&Vv—7G'’—26öææV7FVBâÆö6Â&ö6W727F—f—G’FöW2æ÷B&÷fRv†–6‚vÆÆWB÷W&FW2æöFRãÂ÷6ÖÆÃà¢Âö'F–6ÆSà ¢ÆF—b6Æ73Ò&6&BÖw&–BGvò#à¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3å'VçF–ÖR7F—f—G“Âöƒ3à¢ÆF—b6Æ73Ò&ÖWG&–2#âG·'VçF–ÖTÖWG&–7ÓÂöF—cà¢Çà¢G·7FFRæÆö6Ä†VÇF€¢òuF†RÆö6ÂæöFR&ö6W72ç7vW&VB—G2†VÇF‚6†V6²âæöFR”C¢r²W66T…DÔÂ‡7FFRæÆö6Ä†VÇF‚¢¢Äô4ÅôõU$Dõ%ôÔôDP¢òtæòfÆ–B†VÇF‚&W7öç6R6ÖRg&öÒF†RÆö6ÂæöFR&ö6W72âp¢¢uF†—2vR—2æ÷B6öææV7FVBFòæöFRöâF†—2FWf–6RâVæ¶æ÷vâÖVç2F†R6—FR6ææ÷B6†V6²—C²—BFöW2æ÷BÖVâF†RæöFR—27F÷VBâwĞ¢Â÷à¢Æ'WGFöâ–CÒ&Æö6ÂÖ†VÇF‚"G·7FFRæÆö6Ä†VÇF„'W7’ÇÂÄô4ÅôõU$Dõ%ôÔôDRòvF—6&ÆVBr¢rwÓâG·7FFRæÆö6Ä†VÇF„'W7’òt6†V6¶–æræöF^(
+br¢u&Vg&W6‚Æö6Â7FGW2wÓÂö'WGFöãà¢G·7FFRæÆö6ÄæöFT–æfóòæ6öçG&7EöVæf÷&6VÖVçBòÆ'WGFöâ–CÒ&Vç&öÆÂÖÆö6ÂÖæöFR"G²7FFRçvÆÆWBÇÂ7FFRæÆö6Ä†VÇF„'W7’òvF—6&ÆVBr¢rwÓäVç&öÆÂF†—2æöFRöâ¤·7–æ2W&Âö'WGFöãæ¢rwĞ¢Ç&öÆSÒ'7FGW2#âG¶W66T…DÔÂ‡7FFRæÆö6ÄæöFTÖW76vR—ÓÂ÷à¢Ç6ÖÆÃå'VçF–ÖR7F—f—G’öæÇ’ÖVç2F†R&ö6W72ç7vW&VBÆö6ÆÇ’â—BFöW2æ÷B&÷fRV&Æ–2&V6†&–Æ—G’ãÂ÷6ÖÆÃà¢Âö'F–6ÆSà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3äæWGv÷&²fÆ–F—G“Âöƒ3à¢ÆF—b6Æ73Ò&ÖWG&–2#ääõBdU$”d”TCÂöF—cà¢ÇåF†—26Æ–VçB†2æòG'W7FVBÆ—fR&Vv—7G'’&W7öç6R&÷f–ærF†—2æöFR—2Vç&öÆÆVBÂVæf÷&6–ærF†R&WV—&VB6öçG&7G2Â÷"VÆ–v–&ÆRf÷"æWGv÷&²6W'f–6RãÂ÷à¢Ç6ÖÆÃäÆö6Â†VÇF‚&W7öç6RÆöæR6ææ÷BW7F&Æ—6‚fÆ–BV&Æ–2æöFRâÖ–æ–ær&VÖ–ç2W6VBãÂ÷6ÖÆÃà¢Âö'F–6ÆSà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3ä÷W&F÷"7W÷'CÂöƒ3à¢Çà¢fW&–f–VBv÷&¶–æræöFR÷W&F÷'2Ö’6öçF7BÇ7G&öæsæW6ögBæWFƒÂ÷7G&öæsâF‡&÷Vv‚FVF–6FVB7W÷'Bf÷"6WGW76—7Fæ6RÀ¢7W÷'BF–6¶WBÂ÷"Fò&W÷'BÖÆ–6–÷W2vÆÆWB7F—f—G¢ö'6W'fVBF‡&÷Vv‚–÷W"æöFRà¢Â÷à¢Æ'WGFöâF—6&ÆVCä÷Vâ÷W&F÷"7W÷'CÂö'WGFöããÇ6ÖÆÃåv÷&¶–ærÖæöFRVÆ–v–&–Æ—G’fW&–f–6F–öâæBVæ7'—FVB7W÷'BG&ç7÷'B&Ræ÷B6öææV7FVB–WBâ&—fFR6†BW&Ö—76–öç2&RVæ6†ævVBãÂ÷6ÖÆÃà¢Ç6ÖÆÃà¢&W÷'G2æWfW"WFöÖF–6ÆÇ’&Æ6¶Æ—7B÷"Væ—6‚vÆÆWBà¢Â÷6ÖÆÃà¢Âö'F–6ÆSà¢ÂöF—cà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3äF–væ÷7F–726†&–æsÂöƒ3à¢Çà¢F–væ÷7F–2Æöw2&RæWfW"6VçBWFöÖF–6ÆÇ’âÖW76vR6öçFVç@¢æBVæ7'—F–öâ¶W—2&RæWfW"–æ6ÇVFVBà¢Â÷à¢ÆÆ&VÂ6Æ73Ò'FövvÆR×&÷r#à¢Æ–çWBG—SÒ&6†V6¶&÷‚"F—6&ÆVCà¢Ç7ãå6†&R6VÆV7FVBF–væ÷7F–72v—F‚7W÷'BF–6¶WCÂ÷7ãà¢ÂöÆ&VÃà¢Âö'F–6ÆSà¢ÂöF—cà¢°§Ğ ¦gVæ7F–öâ7F—fTæöFW5f–Wr‚’°¢6öç7Bg&æ¶gW'BÒ7FFRæg&æ¶gW'D†VÇFƒ°¢6öç7B7FGW2Òg&æ¶gW'CòææöFUöVæ&ÆVBòtg&æ¶gW'BV&Æ–2æöFR&W7öæF–ærr ¢g&æ¶gW'CòæVæGö–çE&V6†&ÆRòtg&æ¶gW'BvFWv’&W7öæF–æs²æöFRVçfW&–f–VBr ¢g&æ¶gW'Bòtg&æ¶gW'Bæ÷BfW&–f–VB27F—fRr¢tg&æ¶gW'Bæ÷B6†V6¶VBs°¢&WGW&â ¢ÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#à¢ÆF—cãÇ6Æ73Ò&W–V'&÷r#äæWGv÷&²F—&V7F÷'“Â÷ãÆƒ#ä7F—fRæöFW3Âöƒ#ãÂöF—cà¢G·7FGW5–ÆÂ‡7FFRæ7F—fTæöFW4'W7’òt6†V6¶–ærÆ—fR7FGW>(
+br¢7FGW2Âg&æ¶gW'CòææöFUöVæ&ÆVBòw6fRr¢wv&æ–ærr—Ğ¢ÂöF—cà¢Æ'F–6ÆR6Æ73Ò&6&B6VÆV7F–öâÖ6&B#à¢ÆÆ&VÂ6Æ73Ò'FövvÆR×&÷r#à¢Æ–çWB–CÒ&WFò×6VÆV7B"G—SÒ&6†V6¶&÷‚"F—6&ÆVBG·7FFRæWFõ6VÆV7Bòv6†V6¶VBr¢rwÓà¢Ç7ããÇ7G&öæsä6†ö÷6RF†RÖ÷7B&VÆ–&ÆRVÆ–v–&ÆRæöFSÂ÷7G&öæsãÇ6ÖÆÃå6VÆV7F–öâ&VÖ–ç2Væf–Æ&ÆRVçF–ÂæöFRF—66÷fW'’æBfW&–f–6F–öâ&R6öææV7FVBãÂ÷6ÖÆÃãÂ÷7ãà¢ÂöÆ&VÃà¢Âö'F–6ÆSà¢ÆF—b6Æ73Ò&æöFRÖÆ—7B#à¢Æ'F–6ÆR6Æ73Ò&æöFRÖ6&B#à¢ÆF—cãÆF—b6Æ73Ò&æöFR×F—FÆR#ãÆƒ3äW6ögB6æFg&æ¶gW'CÂöƒ3à¢G·7FGW5–ÆÂ†g&æ¶gW'CòææöFUöVæ&ÆVBòuV&Æ–2æöFR&W7öæF–ærr¢g&æ¶gW'CòæVæGö–çE&V6†&ÆRòtvFWv’&W7öæF–æs²æöFRVçfW&–f–VBr¢g&æ¶gW'Bòtæ÷B6öæf—&ÖVB7F—fRr¢tæ÷B6†V6¶VBrÂg&æ¶gW'CòææöFUöVæ&ÆVBòw6fRr¢wv&æ–ærr—Ğ¢ÂöF—cà¢ÇâG¶W66T…DÔÂ†g&æ¶gW'Còç7FGW5FW‡BÇÂtÆ—fR…EE2†VÇF‚†2æ÷B&VVâ6†V6¶VBâr—ÓÂ÷à¢Ç6ÖÆÃâG¶g&æ¶gW'CòææöFRòu&W÷'FVBæöFR”C¢r²W66T…DÔÂ†g&æ¶gW'BææöFR’¢tVæGö–çC¢‡GG3¢òöæöFRæçVÆÆF—Bæ÷&rwÓÂ÷6ÖÆÃãÂöF—cà¢Æ'WGFöâ–CÒ'&Vg&W6‚Ö7F—fRÖæöFW2"G·7FFRæ7F—fTæöFW4'W7’òvF—6&ÆVBr¢rwÓâG·7FFRæ7F—fTæöFW4'W7’òt6†V6¶–æ~(
+br¢u&Vg&W6‚Æ—fR7FGW2wÓÂö'WGFöãà¢Âö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&æöFRÖ6&B#à¢ÆF—cãÆF—b6Æ73Ò&æöFR×F—FÆR#ãÆƒ3ä–æFWVæFVçB÷W&F÷'3Âöƒ3âG·7FGW5–ÆÂ‚tF—&V7F÷'’Væf–Æ&ÆRrÂwv&æ–ærr—ÓÂöF—cà¢ÇâG¶W66T…DÔÂ‡7FFRææöFTF—&V7F÷'”ÖW76vR—ÓÂ÷à¢Ç6ÖÆÃåv†VâG'W7FVBF—&V7F÷'’—26öææV7FVBÂ–æFWVæFVçB÷W&F÷'2v–ÆÂV"'’W&ÖæVçB&Vv—7FW&VBæÖRöæÇ’âF†V—"Væ7'—F–öâ¶W—2&RæWfW"6†÷vâ†W&RâæòæÖW2÷"f–Æ&–Æ—G’&R6Æ–ÖVBv—F†÷WBfW&–f–VBF—&V7F÷'’&W7öç6RãÂ÷6ÖÆÃãÂöF—cà¢Âö'F–6ÆSà¢ÂöF—cà¢ÂöF—cà¢°§Ğ ¦gVæ7F–öâvÆÆWEf–Wr‚’°¢&WGW&â ¢ÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#à¢ÆF—cà¢Ç6Æ73Ò&W–V'&÷r#å¤·7–æ2W&+r6†–â3#CÂ÷à¢Æƒ#åvÆÆWCÂöƒ#à¢ÂöF—cà¢G·7FFRçvÆÆW@¢ò7FGW5–ÆÂ‚t6öææV7FVB+r6†–â3#BrÂw6fRr¢¢7FGW5–ÆÂ‚tF—66öææV7FVBrÂvæWWG&Âr—Ğ¢ÂöF—cà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3ä'&÷w6W"vÆÆWCÂöƒ3à¢Ç–CÒ'vÆÆWBÖfVVF&6²#à¢G·7FFRçvÆÆW@¢ò6öææV7FVC¢G¶W66T…DÔÂ‡7FFRçvÆÆWB—Ö ¢¢W66T…DÔÂ€¢7FFRçvÆÆWDW'&÷"ÇÀ¢t6öææV7BF†RvÆÆWBF†Bv–ÆÂ÷vâF†—266÷VçBâp¢—Ğ¢Â÷à¢Æ'WGFöâ–CÒ&6öææV7B×vÆÆWB"G·7FFRçvÆÆWBò&F—6&ÆVB"¢"'Óà¢G·7FFRçvÆÆWBòuvÆÆWB6öææV7FVBr¢t6öææV7BvÆÆWBwĞ¢Âö'WGFöãà¢Ç6ÖÆÃà¢g&W6‚vFWv’ÖW76vR6–væGW&R÷Vç2–÷W"ÖW76v–ær6W76–öã²æò–ÖVçB÷"G&ç67F–öâ—2&WVW7FVBà¢Â÷6ÖÆÃà¢Âö'F–6ÆSà ¢G·vÆÆWE&VG5f–Wr‡7FFRÂW66T…DÔÂ—Ğ¢ÆF—b6Æ73Ò&6&BÖw&–BGvò#à¢Æ'F–6ÆR6Æ73Ò&6&B&Ææ6R#ãÇ7ãå&WF—&VÖVçB&öæG3Â÷7ããÇ7G&öæsåVæf–Æ&ÆSÂ÷7G&öæsãÇ6ÖÆÃäæ÷B6öææV7FVBFòfW&–f–VB&öæB6öçG&7BãÂ÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&6&B&Ææ6R#ãÇ7ãåVæ6Æ–ÖVBæöFRV&æ–æw3Â÷7ããÇ7G&öæsåVæf–Æ&ÆSÂ÷7G&öæsãÇ6ÖÆÃäæòfW&–f–VB&Wv&G2ÆVFvW"—26öææV7FVBãÂ÷6ÖÆÃãÂö'F–6ÆSà¢ÂöF—cà¢Æ'F–6ÆR6Æ73Ò&6&Bæ÷F–6R#à¢Æƒ3åG&ç6fW"×F‚æ÷F–6SÂöƒ3à¢Çà¢åTÄÄD•B–çFVæG2RG&ç6fW"F‚–&ÆRFòW6ögB6æF¢Fò†VÇgVæB6V7W&—G’WFFW2âF†R6öç6öÆR×W7B6öæf—&Ò7GVÀ¢6öçG&7BVæf÷&6VÖVçB&Vf÷&RF—7Æ––ærF†RF‚27F—fRà¢Â÷à¢Âö'F–6ÆSà¢ÂöF—cà¢°§Ğ ¦gVæ7F–öâWFFW5f–Wr‚’°¢&WGW&â ¢ÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#à¢ÆF—cà¢Ç6Æ73Ò&W–V'&÷r#ä÷W&F÷"6†ö–6SÂ÷à¢Æƒ#å&÷÷6VBWFFW3Âöƒ#à¢ÂöF—cà¢G·7FGW5–ÆÂ‚u&÷÷6Â6W'f–6RVæf–Æ&ÆRrÂwv&æ–ærr—Ğ¢ÂöF—cà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢Æƒ3åWFFRf–Æ&–Æ—G’æ÷BfW&–f–VCÂöƒ3à¢Çà¢gWGW&R&÷÷6Âv–ÆÂ6†÷r—G2fW'6–öâÂ&ööbÖöb×6W'f–6R66÷RÀ¢F‡&VRÖ6öç7F—GVVæ7’&÷fÂ&V6÷&BÂ6÷W&6Rf–ævW'&–çBÂæBç¢v÷fW&æÖVçBÖÖæFFVB÷"66W72ÖffV7F–ærfÆrà¢Â÷à¢ÆF—b6Æ73Ò&'WGFöâ×&÷r#à¢Æ'WGFöâF—6&ÆVCä66WBv—F‚vÆÆWB6–væGW&SÂö'WGFöãà¢Æ'WGFöâ6Æ73Ò'6V6öæF'’"F—6&ÆVCå&V¦V7CÂö'WGFöãà¢ÂöF—cà¢Âö'F–6ÆSà ¢Æ'F–6ÆR6Æ73Ò&6&Bv&æ–ærÖ6&B#à¢Æƒ3äæöFR÷W&F÷'2&WF–âF†R6†ö–6SÂöƒ3à¢Çà¢fÆvvVBWFFW2&VÖ–âf—6–&ÆRâW6W'2Ö’W†6ÇVFRæöFW2F†@¢–ç7FÆÆVBv÷fW&æÖVçBÖÖæFFVB66W726†ævRà¢Â÷à¢Âö'F–6ÆSà¢ÂöF—cà ¢°§Ğ ¦gVæ7F–öâv÷fW&ææ6Uf–Wr‚’°¢&WGW&âÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#ãÆF—cãÇ6Æ73Ò&W–V'&÷r#äåTÄÃ#"+ræWGv÷&²v÷fW&ææ6SÂ÷ãÆƒ#å&ööbÖöbÕ6W'f–6R&÷÷6Ç2f×²f÷F–æsÂöƒ#ãÂöF—câG·7FGW5–ÆÂ‚u&Wf–Wr+rf÷F–ærVæf–Æ&ÆRrÂwv&æ–ærr—ÓÂöF—cà¢Æ'F–6ÆR6Æ73Ò&6&B#ãÆƒ3å&÷÷6Â&Vv—7G'“Âöƒ3ãÇäæòÆ—fR&÷÷6Â&Vv—7G'’—26öææV7FVBâ&÷÷6Âf–Æ&–Æ—G’ÂVÆ–v–&–Æ—G’æB&W7VÇG26ææ÷B–WB&RfW&–f–VBâæò&ÆÆ÷G2÷"6–væGW&W2&R6öÆÆV7FVB'’F†—2&Wf–WrãÂ÷ãÇ6ÖÆÃäöæÇ’W6ögB6æFÖ’&÷÷6R&ööb×7FæF&BWw&FW2ãÂ÷6ÖÆÃãÂö'F–6ÆSà¢ÆF—b6Æ73Ò&6&BÖw&–BF‡&VR#à¢Æ'F–6ÆR6Æ73Ò&6&B&Ææ6R#ãÇ7ãäW6ögB6æFÂ÷7ããÇ7G&öæsî(Y3Â÷7G&öæsãÇ6ÖÆÃä6÷'÷&FRf÷FRöæÇ“²÷F–öæÂ'7FVçF–öãÂ÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&6&B&Ææ6R#ãÇ7ãä–æFWVæFVçB÷W&F÷'3Â÷7ããÇ7G&öæsî(Y3Â÷7G&öæsãÇ6ÖÆÃäöæRf÷FRW"fW&–f–VB÷W&F÷"+r“F—2öb6W'f–6SÂ÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&6&B&Ææ6R#ãÇ7ãä–æFWVæFVçBåTÄÃ#"†öÆFW'3Â÷7ããÇ7G&öæsî(Y3Â÷7G&öæsãÇ6ÖÆÃå&÷÷'F–öæÂ†öÆF–æw2+r3ÖF’†—7F÷&–6Â6æ6†÷CÂ÷6ÖÆÃãÂö'F–6ÆSà¢ÂöF—cà¢Æ'F–6ÆR6Æ73Ò&6&B#ãÆƒ3åf÷F–ær'VÆW3Âöƒ3ãÇåGvò×F†—&G2&÷fÂöb7F—fRf÷F–ærvV–v‡C²SR'F–6—F–öâ–âV6‚–æFWVæFVçB6öç7F—GVVæ7’âv†VâW6ögB'7F–ç2÷"FöW2æ÷Bf÷FRÂ÷W&F÷'2æBFö¶Vâ†öÆFW'2V6‚6''’†Æböb7F—fRf÷F–ærvV–v‡BâW6ögBÖ6öçG&öÆÆVBæöFW2æB†öÆF–æw26ææ÷Bf÷FR–âV—F†W"–æFWVæFVçB&Æö2ãÂ÷ãÇã3ÖF’&ÆÆ÷BW&–öB+r6WfVâÖF’W†V7WF–öâFVÆ’+r6WfVâÖF’†—7F÷&–6Â&ööbÖ–w&F–öâãÂ÷ãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&6&B#ãÆƒ3ä67B–÷W"f÷FSÂöƒ3ãÇåvÆÆWB6öææV7F–öâFöW2æ÷BW7F&Æ—6‚v÷fW&ææ6RVÆ–v–&–Æ—G’âfW&–f–VBVÆV7F–öâÂ6öç7F—GVVæ7’æB6æ6†÷B&ööb&R&WV—&VBãÂ÷ãÆF—b6Æ73Ò&'WGFöâ×&÷r#ãÆ'WGFöâF—6&ÆVCåf÷FR–W3Âö'WGFöããÆ'WGFöâ6Æ73Ò'6V6öæF'’"F—6&ÆVCåf÷FRæóÂö'WGFöããÂöF—cãÇ6ÖÆÃäæòf÷FRv–ÆÂ&R7F÷&VBÂ6–væVB÷"7V&Ö—GFVB–â&Wf–WrÖöFRãÂ÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ73Ò&6&Bv&æ–ærÖ6&B#ãÆƒ3å66÷RæB÷W&F÷"6†ö–6SÂöƒ3ãÇå&ööb×7FæF&B&÷÷6Ç2Fòæ÷B6öæfW"F§VF–6F–öâ÷"6öæf—66F–öâ÷vW'2â÷W&F÷'26†ö÷6Rv†WF†W"Fò–ç7FÆÂWFFW3²ö'6öÆWFR7FæF&G2Ö’6V6RFòVÆ–g’f÷"æWr&Wv&G2â&Wf–÷W6Ç’WF†÷&—¦VB&Wv&G2&VÖ–â&÷FV7FVBãÂ÷ãÂö'F–6ÆSà¢ÂöF—cæ°§Ğ ¦gVæ7F–öâ6WGF–æw5f–Wr‚’°¢&WGW&â ¢ÆF—b6Æ73Ò&6öçFVçB×vR#à¢ÆF—b6Æ73Ò'vR×F—FÆR#à¢ÆF—cà¢Ç6Æ73Ò&W–V'&÷r#ä66÷VçBæB&—f7“Â÷à¢Æƒ#å6WGF–æw3Âöƒ#à¢ÂöF—cà¢ÂöF—cà ¢Æ'F–6ÆR6Æ73Ò&6&BæÖRÖ6&B#à¢ÆF—cà¢Ç6Æ73Ò&W–V'&÷r#åW&ÖæVçBæWGv÷&²æÖSÂ÷à¢Æƒ3âG¶W66T…DÔÂ‡7FFRæ–FVçF—G’ÇÂtæ÷BWF†VçF–6FVBr—ÓÂöƒ3à¢Çà¢vVæW&FRæ÷F†W"æÖRVçF–Â–÷Rf–æBöæR–÷RÆ–¶Rà¢öæ6RvÆÆWB×6–væVBæBÆö6¶VBÂ—B6âæWfW"&R6†ævVBÀ¢G&ç6fW'&VBÂ÷"W6VB'’æ÷F†W"66÷VçB÷"æöFRà¢Â÷à¢ÂöF—cà¢ÆF—b6Æ73Ò&'WGFöâ×&÷r#à¢Æ'WGFöâ–CÒ&vVæW&FRÖæÖR"6Æ73Ò'6V6öæF'’"F—6&ÆVCà¢vVæW&FRæWræÖP¢Âö'WGFöãà¢Æ'WGFöâ–CÒ&Æö6²ÖæÖR"F—6&ÆVCäÆö6²v—F‚vÆÆWB6–væGW&SÂö'WGFöãà¢ÂöF—cà¢Ç6ÖÆÂ–CÒ&æÖRÖfVVF&6²#à¢G·7FFRç6W76–öâòuvÆÆWBÖ&÷VæB&Wf–Wr66÷VçBr¢tæWGv÷&²66÷VçBæ÷BfW&–f–VBwĞ¢Â÷6ÖÆÃà¢Âö'F–6ÆSà ¢Æ'F–6ÆR6Æ73Ò&6&B#à¢ÆÆ&VÂ6Æ73Ò'FövvÆR×&÷r#à¢Æ–çWB–CÒ'7G&–7B×&VÆ—2"G—SÒ&6†V6¶&÷‚"F—6&ÆV@¢G·7FFRç7G&–7E&VÆ—2òv6†V6¶VBr¢rwÓà¢Ç7ãà¢Ç7G&öæsäW†6ÇVFR66W72ÖfÆvvVB÷"Væ¶æ÷vâæöFW3Â÷7G&öæsà¢Ç6ÖÆÃäæò6–ÆVçBfÆÆ&6²÷WG6–FRF†W6R&ÖWFW'2ãÂ÷6ÖÆÃà¢Â÷7ãà¢ÂöÆ&VÃà¢Âö'F–6ÆSà¢ÂöF—cà¢°§Ğ ¦gVæ7F–öâf–Wr‚’°¢–b‡7FFRçF"ÓÓÒv6öçF7G2r’&WGW&â6öçF7Ev†—FVÆ—7Ef–Wr‚“°¢–b‡7FFRçF"ÓÓÒvÖW76vW2r’&WGW&âÖW76vW5f–Wr‚“°¢–b‡7FFRçF"ÓÓÒv×’ÖæöFRr’&WGW&â×”æöFUf–Wr‚“°¢–b‡7FFRçF"ÓÓÒv7F—fRÖæöFW2r’&WGW&â7F—fTæöFW5f–Wr‚“°¢–b‡7FFRçF"ÓÓÒwvÆÆWBr’&WGW&âvÆÆWEf–Wr‚“°¢–b‡7FFRçF"ÓÓÒwWFFW2r’&WGW&âWFFW5f–Wr‚“°¢–b‡7FFRçF"ÓÓÒvv÷fW&ææ6Rr’&WGW&âv÷fW&ææ6Uf–Wr‚“°¢&WGW&â6WGF–æw5f–Wr‚“°§Ğ ¦gVæ7F–öâ6æF–FFR‚’°¢6öç7Bf—'7BĞ¢f—'7Ev÷&G5´ÖF‚æfÆö÷"„ÖF‚ç&æFöÒ‚’¢f—'7Ev÷&G2æÆVæwF‚•Ó°¢6öç7B6V6öæBĞ¢6V6öæEv÷&G5´ÖF‚æfÆö÷"„ÖF‚ç&æFöÒ‚’¢6V6öæEv÷&G2æÆVæwF‚•Ó°¢6öç7BçVÖ&W"Ò²ÖF‚æfÆö÷"„ÖF‚ç&æFöÒ‚’¢““°¢&WGW&âG¶f—'7GÒG·6V6öæGÒG¶çVÖ&W'Ö°§Ğ ¦6öç7B&÷VæE&÷f–FW'2ÒæWrvVµ6WB‚“°¦ÆWBWF„vVæW&F–öâÒ°¦ÆWB6W76–öäW‡—'•F–ÖW"ÒçVÆÃ°¦ÆWBvÆÆWD6öçFW‡EF–ÖW"ÒçVÆÃ° ¦6öç7B&Vv—7G&F–öäfVTæ÷F–6RÒtæWrÖW76v–ær66÷VçG26÷7BU2CãÂ–&ÆR–âUD‚öâ¤·7–æ2W&âWF†÷&—¦VBfVRÖW†V×BvÆÆWG2’U2Cãâr²‡&Vv—7G&"òtæWGv÷&²v2—26W&FRâr¢uF†—26Æ–VçB7W'&VçFÇ’7W÷'G2fVRÖW†V×B&Vv—7G&F–öâöæÇ’âr“°¦6öç7B'&–FvTwV–FRÒÆFWF–Ç26Æ73Ò&'&–FvRÖwV–FR#ãÇ7VÖÖ'“äæVVBUD‚öâ¤·7–æ2W&óÂ÷7VÖÖ'“à¢ÇäÇ&VG’†fRW&ÖæVçBåTÄÄD•B66÷VçCò–÷R6â6–vâ–âæB6†Bv—F‚–÷W"&Vv—7FW&VBvÆÆWBWfVâ–b—G2¤·7–æ2W&UD‚&Ææ6R—2¦W&òãÂ÷à¢Çäf÷"öæR×F–ÖR6WGWÂvR&V6öÖÖVæB'&–Fv–ær&÷WBU2CRv÷'F‚öbUD‚Fò–÷W"÷vâvÆÆWBöâ¤·7–æ2W&âF†R&Vv—7G&F–öâfVR—2U2Câ¶VWW‡G&UD‚öâWF†W&WVÒÖ–ææWBf÷"F†R'&–FvRG&ç67F–öâfVRãÂ÷à¢Æ‡&VcÒ&‡GG3¢ò÷÷'FÂç¦·7–æ2æ–òò"F&vWCÒ%ö&Ææ²"&VÃÒ&æö÷VæW"æ÷&VfW'&W"#ä÷VâF†Röff–6–Â¤·7–æ2'&–FvR(isÂöà¢Çä6†ö÷6RUD‚g&öÒWF†W&WVÒFò¤·7–æ2W&ÂVçFW"F†RÖ÷VçBÂæB&Wf–WrF†R&V6—–VçBæBfVW2–â–÷W"vÆÆWBãÂ÷ãÂöFWF–Ç3æ°  ¦gVæ7F–öâ6öæf—&Õ&Vv—7G&F–öåV÷FR‡V÷FR’°¢6öç7BF–ÆörÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vF–Æörr“°¢6öç7Bf÷&ÒÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vf÷&Òr“°¢f÷&ÒæÖWF†öBÒvF–Æörs°¢6öç7BF—FÆRÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vƒ"r“°¢F—FÆRçFW‡D6öçFVçBÒu&Wf–Wr&Vv—7G&F–öâ–ÖVçBs°¢6öç7BFWF–Ç2ÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vFÂr“°¢FWF–Ç2æ6Æ74æÖRÒw&Vv—7G&F–öâ×V÷FRÖFWF–Ç2s°¢6öç7B&÷w2Ò°¢²uW'÷6RrÂu&Vv—7FW"öæRåTÄÄD•BÖW76v–ær66÷VçBuÒÀ¢²tæWGv÷&²rÂu¤·7–æ2W&Ö–ææWB+r6†–â”B3#BuÒÀ¢²u&Vv—7G&F–öâfVRrÂV÷FRçW6B²r‚r²V÷FRæWF‚²rUD‚’uÒÀ¢²uvÆÆWBG&ç67F–öâ&V6—–VçBrÂV÷FRç&Vv—7G&%ÒÀ¢²tf–æÂ–÷WBFG&W72rÂV÷FRçG&V7W'•ÒÀ¢²tæWGv÷&²v2rÂt6†&vVB6W&FVÇ’'’–÷W"vÆÆWBuÒÀ¢²tfVR†æFÆ–ærrÂV÷FRæW†V×BòuF†—2vÆÆWB—2fVRÖW†V×Bâr¢uF†Rf—†VB&Vv—7G&F–öâ6öçG&7Bf÷'v&G2F†RfVRFòF†RÆ—7FVB–÷WBFG&W72âuĞ¢Ó°¢f÷"†6öç7B¶Æ&VÂÂfÇVUÒöb&÷w2’°¢6öç7BFW&ÒÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vGBr“°¢FW&ÒçFW‡D6öçFVçBÒÆ&VÃ°¢6öç7BFW67&—F–öâÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vFBr“°¢FW67&—F–öâçFW‡D6öçFVçBÒfÇVS°¢FWF–Ç2æVæB‡FW&ÒÂFW67&—F–öâ“°¢Ğ¢6öç7Bæ÷FRÒFö7VÖVçBæ7&VFTVÆVÖVçB‚wr“°¢æ÷FRçFW‡D6öçFVçBÒuF†—2vR6ææ÷B6†ævRF†R&V6—–VçBgFW"–÷R&÷fRâfW&–g’F†RG&ç67F–öâFWF–Ç26†÷vâ'’–÷W"vÆÆWB&Vf÷&R6–væ–ærâ6æ6VÂ–bç’FG&W72ÂÖ÷VçBÂ÷"7F–öâF–ffW'2âgFW"&Vv—7G&F–öâÂW6RF†—26ÖRvÆÆWBFò6–vâ–âF‡&÷Vv‚÷F†W"åTÄÄD•B6Æ–VçG3²&WÆ6VÖVçBvÆÆWB&WV—&W2æWr&Vv—7G&F–öâfVRâs°¢6öç7B6æ6VÂÒFö7VÖVçBæ7&VFTVÆVÖVçB‚v'WGFöâr“°¢6æ6VÂçfÇVRÒv6æ6VÂs°¢6æ6VÂçFW‡D6öçFVçBÒt6æ6VÂs°¢6öç7B&÷fRÒFö7VÖVçBæ7&VFTVÆVÖVçB‚v'WGFöâr“°¢&÷fRçfÇVRÒv&÷fRs°¢&÷fRçFW‡D6öçFVçBÒt6öçF–çVRFòvÆÆWBs°¢6öç7B7F–öç2ÒFö7VÖVçBæ7&VFTVÆVÖVçB‚vF—br“°¢7F–öç2æ6Æ74æÖRÒw&Vv—7G&F–öâ×V÷FRÖ7F–öç2s°¢7F–öç2æVæB†6æ6VÂÂ&÷fR“°¢f÷&ÒæVæB‡F—FÆRÂFWF–Ç2Âæ÷FRÂ7F–öç2“°¢F–ÆöræVæB†f÷&Ò“°¢Fö7VÖVçBæ&öG’æVæB†F–Æör“°¢&WGW&âæWr&öÖ—6R‡&W6öÇfRÓâ°¢F–ÆöræFDWfVçDÆ—7FVæW"‚v6Æ÷6RrÂ‚’Óâ°¢F–Æörç&VÖ÷fR‚“°¢&W6öÇfR†F–Æörç&WGW&åfÇVRÓÓÒv&÷fRr“°¢ÒÂ²öæ6S¢G'VRÒ“°¢F–Æörç6†÷tÖöFÂ‚“°¢Ò“°§Ğ ¦7–æ2gVæ7F–öâ6†÷u&Vv—7G&F–öå&–6R†÷WGWB’°¢6öç7B&÷f–FW"Ò7FFRçvÆÆWE&÷f–FW#°¢6öç7B&–6–ærÒs†DV&&3S“3#Sf3dd3ƒ6#$c$#†Cƒ#3C&cC„#Rs°¢G'’°¢6öç7B&VD6†–âÒ‚’Óâ&÷f–FW"ç&WVW7B‡²ÖWF†öC¢vWF…ö6†–ä–BrÒ“°¢–b„çVÖ&W"†v—B&VD6†–â‚’’ÓÒ3#B’F‡&÷rW'&÷"‚“°¢6öç7B&Æö6²Òv—B&÷f–FW"ç&WVW7B‡²ÖWF†öC¢vWF…ö&Æö6´çVÖ&W"rÒ“°¢–b‚õã…³Ó–ÖeÒ²Bö’çFW7B†&Æö6²’’F‡&÷rW'&÷"‚“°¢6öç7B&VBÒFFÓâ&÷f–FW"ç&WVW7B‡°¢ÖWF†öC¢vWF…ö6ÆÂrÂ&×3¢·²Fó¢&–6–ærÂFFÒÂ&Æö6µĞ¢Ò“°¢òò$Tt•5E$D”ôåõU4B‚’æB&Vv—7G&F–öäfVUvV’‚’g&öÒåe5&Vv—7G&F–öå&–6–ærà¢6öç7B·W6BÂvV•ÒÒv—B&öÖ—6RæÆÂ…·&VB‚sƒF6S#s3‚r’Â&VB‚sƒV#–C&#cr•Ò“°¢–b‚·W6BÂvV•ÒæWfW'’‡fÇVRÓâõã…³Ó–Öe×³cGÒBö’çFW7B‡fÇVR’’ÇÀ¢&–t–çB‡W6B’ÓÒâÇÂ&–t–çB‡vV’’ÓÓÒâÇÂçVÖ&W"†v—B&VD6†–â‚’’ÓÒ3#B’F‡&÷rW'&÷"‚“°¢÷WGWBçFW‡D6öçFVçBÒu7FæF&B&Vv—7G&F–öâfVRB&Æö6²r²&–t–çB†&Æö6²’°¢s¢U2Cã‚r²f÷&ÖDÖ÷VçB‡vV’’²rUD‚’ÂÇW2æWGv÷&²v2âs°¢Ò6F6‚°¢÷WGWBçFW‡D6öçFVçBÒtÆ—fRUD‚V÷FRVæf–Æ&ÆRâ–B&Vv—7G&F–öâ—2Væf–Æ&ÆRâs°¢Ğ§Ğ ¦gVæ7F–öâ66÷VçE6WGWvFR‚’°¢&WGW&â ¢ÆÖ–â6Æ73Ò&WF‚×vR#à¢Ç6V7F–öâ6Æ73Ò&WF‚Ö6&B66÷VçB×6WGWÖ6&B#à¢G¶Æövò‚—Ğ¢Ç6Æ73Ò&W–V'&÷r#åW&ÖæVçBæWGv÷&²æÖSÂ÷à¢ÆƒâG¶W66T…DÔÂ‡7FFRæ6æF–FFR—ÓÂöƒà¢Ç6Æ73Ò&WF‚Ö6÷’#à¢vVæW&FRæ÷F†W"æÖRVçF–Â–÷Rf–æBöæR–÷RÆ–¶Rà¢öæ6RÆö6¶VBÂ—B—2W&ÖæVçBæBvÆö&ÆÇ’&W6W'mtë[h‘éì¶»§q«^u‘…Ñ„µ½ÁäµÍÑ…ÑÕÌøğ½ÍÁ…¸ø(€€€€€€€€ğ½‘•Ñ…¥±Ìø(€€€€€€€€‘íÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ü€(€€€€€€€€€€ñ‰ÕÑÑ½¸¥ô‰‰•¥¸µ…½Õ¹ĞµÍ•ÑÕÀˆ±…ÍÌô‰Í•½¹‘…Éäˆ‘¥Í…‰±•ø(€€€€€€€€€€€½Õ¹ĞÍ•ÑÕÀ¥ÌÑ¡”¹•áĞÍİ••À(€€€€€€€€€€ğ½‰ÕÑÑ½¸ø(€€€€€€€€€è€œô(€€€€€€€€ñÍµ…±°ø(€€€€€€€€€M•ÍÍ¥½¸•¹‘Ì½¸É•™É•Í °½¹¹•Ñ¥½¸±½ÍÌ°İ…±±•Ğ‘¥Í½¹¹•Ğ°(€€€€€€€€€…½Õ¹Ğ¡…¹”°¡…¥¸¡…¹”°½ÈÍ•ÉÙ•È•áÁ¥Éä¸(€€€€€€€€ğ½Íµ…±°ø(€€€€€€ğ½Í•Ñ¥½¸ø(€€€€ğ½µ…¥¸ø(€€ì)ô()…Íå¹Œ™Õ¹Ñ¥½¸±•…ÉM•ÍÍ¥½¸¡É•…Í½¸°É•Ù½­”€ôÑÉÕ”¤ì(€½¹ÍĞÑ½­•¸€ôÍÑ…Ñ”¹Í•ÍÍ¥½¸ì(€½¹ÍĞÍ•ÑÕÁQ½­•¸€ôÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸ì(€…ÕÑ¡•¹•É…Ñ¥½¸¬¬ì(€É•Í•Ñ5•ÍÍ•¹•È ¤ì(€É•Í•Ñ1½…±Q½½±Ì ¤ì(€ÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸€ô¹Õ±°ì(€ÍÑ…Ñ”¹Í•ÑÕÁáÁ¥É•Ì€ô¹Õ±°ì(€ÍÑ…Ñ”¹¹…µ•=™™•È€ô¹Õ±°ì(€ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ô™…±Í”ì(€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ì((€ÍÑ…Ñ”¹Í•ÍÍ¥½¸€ô¹Õ±°ìÍÑ…Ñ”¹İ…±±•Ñ=¹±ä€ô™…±Í”ì(€ÍÑ…Ñ”¹Í•ÍÍ¥½¹]…±±•Ğ€ô¹Õ±°ì(€ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€ô¹Õ±°ì(€ÍÑ…Ñ”¹É•ÍÕµ•A…¥‘M•ÑÕÀ€ô™…±Í”ì(€ÍÑ…Ñ”¹…½Õ¹ÑM¹…ÁÍ¡½Ğ€ô¹Õ±°ì(€ÍÑ…Ñ”¹¥‘•¹Ñ¥Ñä€ô¹Õ±°ì(€ÍÑ…Ñ”¹Í•ÍÍ¥½¹áÁ¥É•Ì€ô¹Õ±°ì(€ÍÑ…Ñ”¹İ…±±•Ğ€ô¹Õ±°ì(€ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È€ô¹Õ±°ì(€ÍÑ…Ñ”¹Ñ…ˆ€ô€µ•ÍÍ…•Ìœì(€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ôÉ•…Í½¸ñğ€M•ÍÍ¥½¸•¹‘•¸œì(€ÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ô™…±Í”ì((€¥˜€¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤ì(€€€±•…ÉQ¥µ•½ÕĞ¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤ì(€€€Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È€ô¹Õ±°ì(€ô(€¥˜€¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤ì(€€€±•…ÉQ¥µ•½ÕĞ¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤ì(€€€İ…±±•Ñ½¹Ñ•áÑQ¥µ•È€ô¹Õ±°ì(€ô((€É•¹‘•É½¹Í½±” ¤ì((€¥˜€¡É•Ù½­”€˜˜Ñ½­•¸€˜˜¹…Ù¥…Ñ½È¹½¹1¥¹”¤ì(€€€…İ…¥ĞÉ•Ù½­•M•ÍÍ¥½¸¡Ñ½­•¸¤ì(€ô(€¥˜€¡É•Ù½­”€˜˜Í•ÑÕÁQ½­•¸€˜˜¹…Ù¥…Ñ½È¹½¹1¥¹”¤…İ…¥ĞÉ•Ù½­•M•ÑÕÁM•ÍÍ¥½¸¡Í•ÑÕÁQ½­•¸¤ì)ô()™Õ¹Ñ¥½¸‰¥¹‘AÉ½Ù¥‘•ÉÙ•¹ÑÌ¡ÁÉ½Ù¥‘•È¤ì(€¥˜€¡‰½Õ¹‘AÉ½Ù¥‘•ÉÌ¹¡…Ì¡ÁÉ½Ù¥‘•È¤ñğ€…ÁÉ½Ù¥‘•Èü¹½¸¤É•ÑÕÉ¸ì(€‰½Õ¹‘AÉ½Ù¥‘•ÉÌ¹…‘¡ÁÉ½Ù¥‘•È¤ì((€ÁÉ½Ù¥‘•È¹½¸ …½Õ¹ÑÍ¡…¹•œ°€ ¤€ôøì(€€€¥˜¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È„ôõÁÉ½Ù¥‘•È¥É•ÑÕÉ¸ì(€€€±•…ÉM•ÍÍ¥½¸ ]…±±•Ğ…½Õ¹Ğ¡…¹•¸M¥¸¥¸……¥¸¸œ¤ì(€ô¤ì(€ÁÉ½Ù¥‘•È¹½¸ ¡…¥¹¡…¹•œ°€¡¡…¥¹!•à¤€ôøì(€€€¥˜€¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•ÈôôõÁÉ½Ù¥‘•È€˜˜9Õµ‰•È¹Á…ÉÍ•%¹Ğ¡¡…¥¹!•à°€ÄØ¤€„ôô€ÌÈĞ¤ì(€€€€€±•…ÉM•ÍÍ¥½¸ ]…±±•Ğ±•™Ği-Íå¹ŒÉ„¸M¥¸¥¸……¥¸¸œ¤ì(€€€ô(€ô¤ì(€ÁÉ½Ù¥‘•È¹½¸ ‘¥Í½¹¹•Ğœ°€ ¤€ôøì(€€€¥˜¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•ÈôôõÁÉ½Ù¥‘•È¥±•…ÉM•ÍÍ¥½¸ ]…±±•Ğ‘¥Í½¹¹•Ñ•¸œ¤ì(€ô¤ì)ô()™Õ¹Ñ¥½¸Í¡•‘Õ±•M•ÍÍ¥½¹áÁ¥Éä¡•áÁ¥É•Ì¤ì(€¥˜€¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤±•…ÉQ¥µ•½ÕĞ¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤ì((€½¹ÍĞ‘•±…ä€ô5…Ñ ¹µ…à À°€¡•áÁ¥É•Ì€¨€ÄÀÀÀ¤€´…Ñ”¹¹½Ü ¤¤ì(€Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È€ôÍ•ÑQ¥µ•½ÕĞ  ¤€ôøì(€€€±•…ÉM•ÍÍ¥½¸ M•ÍÍ¥½¸•áÁ¥É•¸M¥¸¥¸……¥¸¸œ¤ì(€ô°‘•±…ä¤ì)ô()…Íå¹Œ™Õ¹Ñ¥½¸Ù…±¥‘…Ñ•M•ÍÍ¥½¹]…±±•Ğ¡Ñ½­•¸€ôÍÑ…Ñ”¹Í•ÍÍ¥½¸¤ì(€¥˜€¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸€„ôôÑ½­•¸ñğ€…ÍÑ…Ñ”¹İ…±±•Ğ¤É•ÑÕÉ¸™…±Í”ì(€½¹ÍĞİ…±±•Ğ€ôÑ½­•¸€üÍÑ…Ñ”¹Í•ÍÍ¥½¹]…±±•Ğ€èÍÑ…Ñ”¹İ…±±•Ğì(€½¹ÍĞÁÉ½Ù¥‘•È€ôÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•Èì(€½¹ÍĞÍÑ¥±±ÕÉÉ•¹Ğ€ô€ ¤€ôøÍÑ…Ñ”¹Í•ÍÍ¥½¸€ôôôÑ½­•¸€˜˜ÍÑ…Ñ”¹İ…±±•Ğ€ôôôİ…±±•Ğ€˜˜ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È€ôôôÁÉ½Ù¥‘•Èì(€¥˜€ …İ…±±•Ğñğ€…ÁÉ½Ù¥‘•Èü¹É•ÅÕ•ÍĞ¤ì(€€€…İ…¥Ğ±•…ÉM•ÍÍ¥½¸ Ñ¥Ù”İ…±±•Ğ½Õ±¹½Ğ‰”Ù•É¥™¥•¸M¥¸¥¸……¥¸¸œ¤ì(€€€É•ÑÕÉ¸™…±Í”ì(€ô((€ÑÉäì(€€€½¹ÍĞm…½Õ¹ÑÌ°¡…¥¹!•át€ô…İ…¥ĞAÉ½µ¥Í”¹…±°¡l(€€€€€ÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡ìµ•Ñ¡½è€•Ñ¡}…½Õ¹ÑÌœô¤°(€€€€€ÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡ìµ•Ñ¡½è€•Ñ¡}¡…¥¹%œô¤°(€€€t¤ì(€€€¥˜€ …ÍÑ¥±±ÕÉÉ•¹Ğ ¤¤É•ÑÕÉ¸™…±Í”ì(€€€¥˜€¡…½Õ¹ÑÌü¹lÁtü¹Ñ½1½İ•É…Í” ¤€„ôôİ…±±•Ğ¹Ñ½1½İ•É…Í” ¤ñğ(€€€€€€€9Õµ‰•È¹Á…ÉÍ•%¹Ğ¡¡…¥¹!•à°€ÄØ¤€„ôô€ÌÈĞ¤ì(€€€€€…İ…¥Ğ±•…ÉM•ÍÍ¥½¸ ]…±±•Ğ¡…¹•½È‘¥Í½¹¹•Ñ•¸M¥¸¥¸……¥¸¸œ¤ì(€€€€€É•ÑÕÉ¸™…±Í”ì(€€€ô(€€€É•ÑÕÉ¸ÑÉÕ”ì(€ô…Ñ ì(€€€¥˜€¡ÍÑ¥±±ÕÉÉ•¹Ğ ¤¤ì(€€€€€…İ…¥Ğ±•…ÉM•ÍÍ¥½¸ Ñ¥Ù”İ…±±•Ğ½Õ±¹½Ğ‰”Ù•É¥™¥•¸M•ÍÍ¥½¸•¹‘•¸œ¤ì(€€€ô(€€€É•ÑÕÉ¸™…±Í”ì(€ô)ô()™Õ¹Ñ¥½¸Í¡•‘Õ±•]…±±•Ñ½¹Ñ•áÑ¡•¬¡Ñ½­•¸¤ì(€¥˜€¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤±•…ÉQ¥µ•½ÕĞ¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤ì(€½¹ÍĞ¡•¬€ô…Íå¹Œ€ ¤€ôøì(€€€¥˜€¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸€„ôôÑ½­•¸¤É•ÑÕÉ¸ì(€€€¥˜€¡…İ…¥ĞÙ…±¥‘…Ñ•M•ÍÍ¥½¹]…±±•Ğ¡Ñ½­•¸¤€˜˜ÍÑ…Ñ”¹Í•ÍÍ¥½¸€ôôôÑ½­•¸¤ì(€€€€€İ…±±•Ñ½¹Ñ•áÑQ¥µ•È€ôÍ•ÑQ¥µ•½ÕĞ¡¡•¬°€ÈÀÀÀ¤ì(€€€ô(€ôì(€İ…±±•Ñ½¹Ñ•áÑQ¥µ•È€ôÍ•ÑQ¥µ•½ÕĞ¡¡•¬°€ÄÔÀÀ¤ì)ô()İ¥¹‘½Ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ™½ÕÌœ°€ ¤€ôøì(€¥˜€¡ÍÑ…Ñ”¹İ…±±•Ğ¤Ù½¥Ù…±¥‘…Ñ•M•ÍÍ¥½¹]…±±•Ğ¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸¤ì)ô¤ì)‘½Õµ•¹Ğ¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È Ù¥Í¥‰¥±¥Ñå¡…¹”œ°€ ¤€ôøì(€¥˜€ …‘½Õµ•¹Ğ¹¡¥‘‘•¸€˜˜ÍÑ…Ñ”¹İ…±±•Ğ¤ì(€€€Ù½¥Ù…±¥‘…Ñ•M•ÍÍ¥½¹]…±±•Ğ¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸¤ì(€ô)ô¤ì()…Íå¹Œ™Õ¹Ñ¥½¸½¹¹•Ñ	É½İÍ•É]…±±•Ğ ¤ì(€½¹ÍĞ…ÑÑ•µÁĞ€ô€¬­…ÕÑ¡•¹•É…Ñ¥½¸ì(€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô€œœì(€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ì(€ÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ôÑÉÕ”ì(€É•¹‘•É½¹Í½±” ¤ì((€ÑÉäì(€€€¥˜€ …lµ•Ñ…µ…Í¬œ°€½¥¹‰…Í”t¹¥¹±Õ‘•Ì¡ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤¤ì(€€€€€Ñ¡É½Ü¹•ÜÉÉ½È ¡½½Í”5•Ñ…5…Í¬½È½¥¹‰…Í”]…±±•Ğ™¥ÉÍĞ¸œ¤ì(€€€ô(€€€½¹ÍĞÁÉ½Ù¥‘•È€ôÍ•±•ÑAÉ½Ù¥‘•È¡ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤ì(€€€¥˜€ …ÁÉ½Ù¥‘•Èü¹É•ÅÕ•ÍĞ¤ì(€€€€€Ñ¡É½Ü¹•ÜÉÉ½È ½µÁ…Ñ¥‰±”‰É½İÍ•Èİ…±±•Ğ¹½Ğ‘•Ñ•Ñ•œ¤ì(€€€ô((€€€±•Ğ…½Õ¹ÑA¥­•ÉÙ…¥±…‰±”€ôÑÉÕ”ì(€€€ÑÉäì(€€€€€…İ…¥ĞÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡ì(€€€€€€€µ•Ñ¡½è€İ…±±•Ñ}É•ÅÕ•ÍÑA•Éµ¥ÍÍ¥½¹Ìœ°Á…É…µÌèmì•Ñ¡}…½Õ¹ÑÌèíôõt(€€€€€ô¤ì(€€€ô…Ñ €¡•ÉÉ½È¤ì(€€€€€¥˜€ …lĞÈÀÀ°€´ÌÈØÀÅt¹¥¹±Õ‘•Ì¡9Õµ‰•È¡•ÉÉ½Èü¹½‘”¤¤¤Ñ¡É½Ü•ÉÉ½Èì(€€€€€…½Õ¹ÑA¥­•ÉÙ…¥±…‰±”€ô™…±Í”ì(€€€ô(€€€½¹ÍĞ…½Õ¹ÑÌ€ô…İ…¥ĞÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡ì(€€€€€µ•Ñ¡½è€•Ñ¡}É•ÅÕ•ÍÑ½Õ¹ÑÌœ(€€€ô¤ì(€€€½¹ÍĞİ…±±•Ğ€ô…½Õ¹ÑÌü¹lÁtì((€€€¥˜€ „½xÁám„µ™µÀ´åuìĞÁô¼¹Ñ•ÍĞ¡İ…±±•Ğñğ€œœ¤¤ì(€€€€€Ñ¡É½Ü¹•ÜÉÉ½È ]…±±•Ğ‘¥¹½ĞÁÉ½Ù¥‘”„Ù…±¥…‘‘É•ÍÌœ¤ì(€€€ô((€€€¥˜€ ……½Õ¹ÑA¥­•ÉÙ…¥±…‰±”€˜˜€…İ¥¹‘½Ü¹½¹™¥É´ (€€€€€€½¹¹•Ğ9U11%Pİ¥Ñ Ñ¡¥Ì…‘‘É•ÍÌıq¸œ€¬İ…±±•Ğ€¬(€€€€€€q¹%˜å½Ô¥¹Ñ•¹‘•…¹½Ñ¡•È…‘‘É•ÍÌ°…¹•°…¹¡…¹”Ñ¡”…½Õ¹Ğ½¹¹•Ñ•Ñ¼¹Õ±±…‘¥Ğ¹½Éœ¥¸å½ÕÈİ…±±•Ğ¸œ(€€€€¤¤Ñ¡É½Ü¹•ÜÉÉ½È ]…±±•Ğ½¹¹•Ñ¥½¸…¹•±±•¸œ¤ì(€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€…İ…¥Ğ•¹ÍÕÉ•É„¡ÁÉ½Ù¥‘•È°İ…±±•Ğ¤ì((€€€½¹ÍĞÕÉÉ•¹Ñ½Õ¹ÑÌ€ô…İ…¥ĞÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡íµ•Ñ¡½è•Ñ¡}…½Õ¹ÑÌô¤ì(€€€½¹ÍĞÕÉÉ•¹Ñ¡…¥¸€ô…İ…¥ĞÁÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡íµ•Ñ¡½è•Ñ¡}¡…¥¹%ô¤ì(€€€¥˜€¡ÕÉÉ•¹Ñ½Õ¹ÑÌü¹lÁtü¹Ñ½1½İ•É…Í” ¤€„ôôİ…±±•Ğ¹Ñ½1½İ•É…Í” ¤ñğ9Õµ‰•È¹Á…ÉÍ•%¹Ğ¡ÕÉÉ•¹Ñ¡…¥¸°ÄØ¤€„ôô€ÌÈĞ¤Ñ¡É½Ü¹•ÜÉÉ½È ]…±±•Ğ¡…¹•‘ÕÉ¥¹œ…ÕÑ¡•¹Ñ¥…Ñ¥½¸œ¤ì(€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€ÍÑ…Ñ”¹İ…±±•Ğ€ôİ…±±•Ğì(€€€ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È€ôÁÉ½Ù¥‘•Èì(€€€ÑÉäì±½…±MÑ½É…”¹Í•Ñ%Ñ•´ ¹Õ±±…‘¥Ğ¹İ…±±•Ğµ­¥¹œ°ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤ìô…Ñ íô(€€€‰¥¹‘AÉ½Ù¥‘•ÉÙ•¹ÑÌ¡ÁÉ½Ù¥‘•È¤ì(€€€Í¡•‘Õ±•]…±±•Ñ½¹Ñ•áÑ¡•¬¡¹Õ±°¤ì(€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô€œœì(€€€ÍÑ…Ñ”¹É•ÍÕµ•A…¥‘M•ÑÕÀ€ô™…±Í”ì(€€€…İ…¥Ğ¡•­I•¥ÍÑÉ…Ñ¥½¹MÑ…ÑÕÌ ¤ì(((€ô…Ñ €¡•ÉÉ½È¤ì(€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€ÍÑ…Ñ”¹İ…±±•Ğ€ô¹Õ±°ì(€€€ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È€ô¹Õ±°ì(€€€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ì(€€€ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ô™…±Í”ì(€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô(€€€€€•ÉÉ½Èü¹½‘”€ôôô€ĞÀÀÄ(€€€€€€€€ü€]…±±•ĞÉ•ÅÕ•ÍĞ…¹•±±•¸œ(€€€€€€€€è•ÉÉ½Èü¹µ•ÍÍ…”ñğ€]…±±•Ğ…ÕÑ¡•¹Ñ¥…Ñ¥½¸™…¥±•¸œì(€ô™¥¹…±±äì(€€€¥˜€¡…ÑÑ•µÁĞ€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì(€€€€€ÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ô™…±Í”ì(€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€ô(€ô)ô()…Íå¹Œ™Õ¹Ñ¥½¸¡•­I•¥ÍÑÉ…Ñ¥½¹MÑ…ÑÕÌ ¤ì(€½¹ÍĞİ…±±•Ğ€ôÍÑ…Ñ”¹İ…±±•Ğ°•¹•É…Ñ¥½¸€ô…ÕÑ¡•¹•É…Ñ¥½¸ì(€ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€ô¹Õ±°ì(€ÍÑ…Ñ”¹É•¥ÍÑÉ…Ñ¥½¹I•…‘ÉÉ½È€ô™…±Í”ì(€ÑÉäì(€€€½¹ÍĞÉ•¥ÍÑ•É•€ô…İ…¥Ğ¡…Í9•Ñİ½É­I•¥ÍÑÉ…Ñ¥½¸¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È°İ…±±•Ğ¤ñğ…İ…¥Ğ¡…Í…Ñ•İ…å½Õ¹Ğ¡İ…±±•Ğ¤ì(€€€¥˜€¡İ…±±•Ğ€ôôôÍÑ…Ñ”¹İ…±±•Ğ€˜˜•¹•É…Ñ¥½¸€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€ôÉ•¥ÍÑ•É•ì(€ô…Ñ ì(€€€¥˜€¡İ…±±•Ğ€ôôôÍÑ…Ñ”¹İ…±±•Ğ€˜˜•¹•É…Ñ¥½¸€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ÍÑ…Ñ”¹É•¥ÍÑÉ…Ñ¥½¹I•…‘ÉÉ½È€ôÑÉÕ”ì(€ô)ô()™Õ¹Ñ¥½¸µ•ÍÍ…¥¹Ñ¥½¸ ¤ì(€¥˜€¡ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€ôô¹Õ±°¤É•ÑÕÉ¸ÍÑ…Ñ”¹É•¥ÍÑÉ…Ñ¥½¹I•…‘ÉÉ½È(€€€€ü€œñ‰ÕÑÑ½¸¥ô‰É•ÑÉäµÉ•¥ÍÑÉ…Ñ¥½¸ˆùI•ÑÉäÉ•¥ÍÑÉ…Ñ¥½¸¡•¬ğ½‰ÕÑÑ½¸øœ(€€€€è€œñÀÉ½±”ô‰ÍÑ…ÑÕÌˆù¡•­¥¹œİ…±±•ĞÉ•¥ÍÑÉ…Ñ¥½»Š˜ğ½Àøœì(€¥˜€ …ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•ñğÍÑ…Ñ”¹É•ÍÕµ•A…¥‘M•ÑÕÀ¤ì(€€€½¹ÍĞ±…‰•°€ôÍÑ…Ñ”¹É•ÍÕµ•A…¥‘M•ÑÕÀ€ü€¥¹¥Í …½Õ¹ĞÍ•ÑÕÀœ€è€É•…Ñ”9U11%P¹•Ñİ½É¬…½Õ¹Ğœì(€€€É•ÑÕÉ¸€ñ‰ÕÑÑ½¸¥ô‰É•…Ñ”µµ•ÍÍ…¥¹œµ…½Õ¹Ğˆ€‘íÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ü€‘¥Í…‰±•œ€è€œôø‘í±…‰•±ôğ½‰ÕÑÑ½¸ù€ì(€ô(€É•ÑÕÉ¸€ñ‰ÕÑÑ½¸¥ô‰½¹¹•Ğµ¹½‘”ˆ€‘íÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ü€‘¥Í…‰±•œ€è€œôø‘íÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ü€M¥¹¥¹œ¥»Š˜œ€è€=Á•¸µ•ÍÍ…”Í•ÍÍ¥½¸ôğ½‰ÕÑÑ½¸ù€ì)ô()…Íå¹Œ™Õ¹Ñ¥½¸½¹¹•Ñ9½‘•M•ÍÍ¥½¸¡É•…Ñ•½Õ¹Ğ€ô™…±Í”¤ì(€¥˜€ …ÍÑ…Ñ”¹İ…±±•ĞñğÍÑ…Ñ”¹Í•ÍÍ¥½¸ñğÍÑ…Ñ”¹…ÕÑ¡	ÕÍä¤É•ÑÕÉ¸ì(€½¹ÍĞ…ÑÑ•µÁĞ€ô€¬­…ÕÑ¡•¹•É…Ñ¥½¸ì(€½¹ÍĞİ…±±•Ğ€ôÍÑ…Ñ”¹İ…±±•Ğì(€½¹ÍĞÁÉ½Ù¥‘•È€ôÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•Èì(€ÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ôÑÉÕ”ì(€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô€œœì(€É•¹‘•É½¹Í½±” ¤ì(€ÑÉäì(€€€½¹ÍĞÉ•ÍÕ±Ğ€ô…İ…¥Ğ…ÕÑ¡•¹Ñ¥…Ñ•]…±±•Ğ¡ÁÉ½Ù¥‘•È°İ…±±•Ğ°ìÉ•…Ñ•½Õ¹Ğô¤ì(€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì¥˜€¡É•ÍÕ±Ğ¹Ñ½­•¸¤…İ…¥ĞÉ•Ù½­•M•ÍÍ¥½¸¡É•ÍÕ±Ğ¹Ñ½­•¸¤ì¥˜€¡É•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸¤…İ…¥ĞÉ•Ù½­•M•ÑÕÁM•ÍÍ¥½¸¡É•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸¤ìÉ•ÑÕÉ¸ìô((€€€¥˜€¡É•ÍÕ±Ğ¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸¤ì(€€€€€¥˜€ …É•¥ÍÑÉ…ÈñğÉ•ÍÕ±Ğ¹µ•ÍÍ…¥¹I•¥ÍÑÉ…Èü¹Ñ½1½İ•É…Í” ¤€„ôôÉ•¥ÍÑÉ…È¹Ñ½1½İ•É…Í” ¤¤ì(€€€€€€€…İ…¥ĞÉ•Ù½­•M•ÑÕÁM•ÍÍ¥½¸¡É•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸¤ì(€€€€€€€Ñ¡É½ÜÉÉ½È …Ñ•İ…ä¥Ì¹½ĞÉ•…‘ä™½ÈÑ¡¥ÌÉ•¥ÍÑÉ…Ñ¥½¸½¹ÑÉ…Ğ¸9¼Á…åµ•¹ĞÉ•ÅÕ•ÍÑ•¸œ¤ì(€€€€€ô(€€€€€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ôÑÉÕ”ì(€€€€€ÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸€ôÉ•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸ì(€€€€€ÍÑ…Ñ”¹Í•ÑÕÁáÁ¥É•Ì€ôÉ•ÍÕ±Ğ¹Í•ÑÕÁáÁ¥É•Ìì(€€€€€½¹ÍĞ½™™•È€ô…İ…¥Ğ•¹•É…Ñ•9…µ•=™™•È¡É•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸¤ì(€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì…İ…¥ĞÉ•Ù½­•M•ÑÕÁM•ÍÍ¥½¸¡É•ÍÕ±Ğ¹Í•ÑÕÁQ½­•¸¤ìÉ•ÑÕÉ¸ìô(€€€€€ÍÑ…Ñ”¹…¹‘¥‘…Ñ”€ô½™™•È¹¹•Ñİ½É­}¹…µ”ì(€€€€€ÍÑ…Ñ”¹¹…µ•=™™•È€ô½™™•È¹½™™•É}Ñ½­•¸ì(€€€€€ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ôÑÉÕ”ì(€€€€€Í¡•‘Õ±•M•ÍÍ¥½¹áÁ¥Éä¡É•ÍÕ±Ğ¹Í•ÑÕÁáÁ¥É•Ì¤ì(€€€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô€œœì(€€€€€É•ÑÕÉ¸ì(€€€ô((€€€ÍÑ…Ñ”¹İ…±±•Ñ=¹±ä€ôÉ•ÍÕ±Ğ¹İ…±±•Ñ=¹±ä€ôôôÑÉÕ”ì(€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¸€ôÉ•ÍÕ±Ğ¹Ñ½­•¸ì(€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¹]…±±•Ğ€ôİ…±±•Ğì(€€€ÍÑ…Ñ”¹¥‘•¹Ñ¥Ñä€ôÉ•ÍÕ±Ğ¹¥‘•¹Ñ¥Ñäì(€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¹áÁ¥É•Ì€ôÉ•ÍÕ±Ğ¹•áÁ¥É•Ìì(€€€Í¡•‘Õ±•M•ÍÍ¥½¹áÁ¥Éä¡É•ÍÕ±Ğ¹•áÁ¥É•Ì¤ì(€€€Í¡•‘Õ±•]…±±•Ñ½¹Ñ•áÑ¡•¬¡É•ÍÕ±Ğ¹Ñ½­•¸¤ì(€€€¥˜€¡ÍÑ…Ñ”¹İ…±±•Ñ=¹±ä¤Ù½¥±½…‘½Õ¹ÑM¹…ÁÍ¡½Ğ¡ÍÑ…Ñ”¤¹Ñ¡•¸¡É•¹‘•É½¹Í½±”¤ì((€ô…Ñ €¡•ÉÉ½È¤ì(€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€½¹ÍĞÍ•ÑÕÁQ½­•¸€ôÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸ì(€€€ÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸€ô¹Õ±°ì(€€€ÍÑ…Ñ”¹¹…µ•=™™•È€ô¹Õ±°ì(€€€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ì(€€€ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ô™…±Í”ì(€€€¥˜€ …É•…Ñ•½Õ¹Ğ€˜˜ÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€˜˜•ÉÉ½Èü¹½‘”€ôôô€=U9Q}9=Q}MQ}U@œ¤ÍÑ…Ñ”¹É•ÍÕµ•A…¥‘M•ÑÕÀ€ôÑÉÕ”ì(€€€½¹ÍĞÁÕÉÁ½Í”€ôÍÑ…Ñ”¹Ñ…ˆ€ôôô€½¹Ñ…ÑÌœ€˜˜€…É•…Ñ•½Õ¹Ğ€ü€½¹Ñ…Ğ¡•¬¥¹½µÁ±•Ñ”è€œ€è(€€€€€É•…Ñ•½Õ¹Ğ€ü€½Õ¹ĞÉ•…Ñ¥½¸¥¹½µÁ±•Ñ”è€œ€è€5•ÍÍ…¥¹œÍ¥¸µ¥¸¥¹½µÁ±•Ñ”è€œì(€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ôÁÕÉÁ½Í”€¬€¡•ÉÉ½Èü¹µ•ÍÍ…”ñğ€½¹¹•Ñ¥½¸™…¥±•œ¤€¬€œ¸1½…°İ…±±•Ğ…•ÍÌÉ•µ…¥¹Ì…Ù…¥±…‰±”¸œì(€€€¥˜€¡Í•ÑÕÁQ½­•¸¤Ù½¥É•Ù½­•M•ÑÕÁM•ÍÍ¥½¸¡Í•ÑÕÁQ½­•¸¤ì(€ô™¥¹…±±äì(€€€¥˜€¡…ÑÑ•µÁĞ€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ìÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ô™…±Í”ìÉ•¹‘•É½¹Í½±” ¤ìô(€ô)ô()İ¥¹‘½Ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ½™™±¥¹”œ°€ ¤€ôøì(€…ÕÑ¡•¹•É…Ñ¥½¸¬¬ìÉ•Í•Ñ5•ÍÍ•¹•È ¤ìÍÑ…Ñ”¹Í•ÍÍ¥½¸€ô¹Õ±°ìÍÑ…Ñ”¹İ…±±•Ñ=¹±ä€ô™…±Í”ìÍÑ…Ñ”¹Í•ÍÍ¥½¹]…±±•Ğ€ô¹Õ±°ìÍÑ…Ñ”¹¥‘•¹Ñ¥Ñä€ô¹Õ±°ìÍÑ…Ñ”¹Í•ÍÍ¥½¹áÁ¥É•Ì€ô¹Õ±°ìÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸€ô¹Õ±°ìÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ô™…±Í”ìÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ìÍÑ…Ñ”¹…ÕÑ¡	ÕÍä€ô™…±Í”ìÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô€%¹Ñ•É¹•Ğ½™™±¥¹”¸1½…°Ñ½½±ÌÉ•µ…¥¸…Ù…¥±…‰±”¸œì¥˜€¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤±•…ÉQ¥µ•½ÕĞ¡Í•ÍÍ¥½¹áÁ¥ÉåQ¥µ•È¤ì¥˜€¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤ì±•…ÉQ¥µ•½ÕĞ¡İ…±±•Ñ½¹Ñ•áÑQ¥µ•È¤ìİ…±±•Ñ½¹Ñ•áÑQ¥µ•È€ô¹Õ±°ìôÉ•¹‘•É½¹Í½±” ¤ì)ô¤ì(()…Íå¹Œ™Õ¹Ñ¥½¸É•™É•Í¡Ñ¥Ù•9½‘•Ì ¤ì(€¥˜€¡ÍÑ…Ñ”¹…Ñ¥Ù•9½‘•Í	ÕÍä¤É•ÑÕÉ¸ì(€ÍÑ…Ñ”¹…Ñ¥Ù•9½‘•Í	ÕÍä€ôÑÉÕ”ì(€ÍÑ…Ñ”¹™É…¹­™ÕÉÑ!•…±Ñ €ô¹Õ±°ì(€ÍÑ…Ñ”¹¹½‘•¥É•Ñ½Éå5•ÍÍ…”€ô€¡•­¥¹œÉ…¹­™ÕÉĞ¸9¼…ÕÑ¡•¹Ñ¥…Ñ•¥¹‘•Á•¹‘•¹Ğµ¹½‘”‘¥É•Ñ½Éä¥Ì½¹™¥ÕÉ•¥¸Ñ¡¥Ì±¥•¹Ğ‰Õ¥±¸œì(€É•¹‘•É½¹Í½±” ¤ì(€ÑÉäì(€€€½¹ÍĞ½É¥¥¸€ôİ¥¹‘½Ü¹9U11%Q}=9%ü¹¹½‘•UÉ°ì(€€€¥˜€¡ÑåÁ•½˜½É¥¥¸€„ôô€ÍÑÉ¥¹œœñğ¹•ÜUI0¡½É¥¥¸¤¹½É¥¥¸€„ôô€¡ÑÑÁÌè¼½¹½‘”¹¹Õ±±…‘¥Ğ¹½Éœœ¤ì(€€€€€Ñ¡É½Ü¹•ÜÉÉ½È Q¡”½¹™¥ÕÉ•É…¹­™ÕÉĞ!QQAL•¹‘Á½¥¹Ğ¥ÌÕ¹…Ù…¥±…‰±”½ÈÕ¹ÑÉÕÍÑ•¸œ¤ì(€€€ô(€€€½¹ÍĞÉ•ÍÁ½¹Í”€ô…İ…¥Ğ™•Ñ ¡¹•ÜUI0 œ½¡•…±Ñ œ°½É¥¥¸¤°ì(€€€€€…¡”è€¹¼µÍÑ½É”œ°É•‘•¹Ñ¥…±Ìè€½µ¥Ğœ°É•‘¥É•Ğè€•ÉÉ½Èœ°(€€€€€Í¥¹…°è‰½ÉÑM¥¹…°¹Ñ¥µ•½ÕĞ àÀÀÀ¤°(€€€ô¤ì(€€€¥˜€ …É•ÍÁ½¹Í”¹½¬¤Ñ¡É½Ü¹•ÜÉÉ½È É…¹­™ÕÉĞ¡•…±Ñ É•ÑÕÉ¹•!QQ@€œ€¬É•ÍÁ½¹Í”¹ÍÑ…ÑÕÌ€¬€œ¸œ¤ì(€€€½¹ÍĞ‘…Ñ„€ô…İ…¥ĞÉ•ÍÁ½¹Í”¹©Í½¸ ¤ì(€€€¥˜€ …‘…Ñ„ñğ‘…Ñ„¹Í•ÉÙ¥”€„ôô€9U11%Pœ¤ì(€€€€€Ñ¡É½Ü¹•ÜÉÉ½È É…¹­™ÕÉĞÉ•ÑÕÉ¹•…¸Õ¹É•½¹¥é•¡•…±Ñ É•ÍÁ½¹Í”¸œ¤ì(€€€ô(€€€¥˜€¡ÑåÁ•½˜‘…Ñ„¹¹½‘•}•¹…‰±•€„ôô€‰½½±•…¸œñğ(€€€€€€€ÑåÁ•½˜‘…Ñ„¹¹½‘”€„ôô€ÍÑÉ¥¹œœñğ€„½ylÀ´å„µ™uìØÑô¼¹Ñ•ÍĞ¡‘…Ñ„¹¹½‘”¤¤ì(€€€€€ÍÑ…Ñ”¹™É…¹­™ÕÉÑ!•…±Ñ €ôì(€€€€€€€•¹‘Á½¥¹ÑI•…¡…‰±”èÑÉÕ”°(€€€€€€€¹½‘•}•¹…‰±•è™…±Í”°(€€€€€€€ÍÑ…ÑÕÍQ•áĞè€Q¡”Á•Í½™Ğ…¹…‘„É…¹­™ÕÉĞ!QQAL•¹‘Á½¥¹ĞÉ•ÍÁ½¹‘Ì°‰ÕĞ¥Ğ‘½•Ì¹½ĞÉ•Á½ÉĞ„Ù•É¥™¥•¹½‘”¥‘•¹Ñ¥Ñä½ÈÉÕ¹¹¥¹œÁÕ‰±¥Œµ¹½‘”ÍÑ…ÑÕÌ¸%Ğ¥Ì¹½Ğ½Õ¹Ñ•…Ì…¸…Ñ¥Ù”¹½‘”¸œ°(€€€€€ôì(€€€€€ÍÑ…Ñ”¹¹½‘•¥É•Ñ½Éå5•ÍÍ…”€ô€Q¡”É…¹­™ÕÉĞ•¹‘Á½¥¹ĞÉ•ÍÁ½¹‘•°‰ÕĞ¥ÑÌÕÉÉ•¹Ğ¡•…±Ñ É•ÍÁ½¹Í”‘½•Ì¹½ĞÙ•É¥™ä…¸…Ñ¥Ù”¹½‘”¸9¼…ÕÑ¡•¹Ñ¥…Ñ•¥¹‘•Á•¹‘•¹Ğµ¹½‘”‘¥É•Ñ½Éä¥Ì½¹™¥ÕÉ•°Í¼¥¹‘•Á•¹‘•¹Ğ½Á•É…Ñ½ÉÌ…¹¹½Ğ‰”±¥ÍÑ•å•Ğ¸œì(€€€€€É•ÑÕÉ¸ì(€€€ô(€€€½¹ÍĞÁÕ‰±¥5½‘”€ô‘…Ñ„¹¹•Ñİ½É­}µ½‘”€ôôô€ÁÕ‰±¥Œœì(€€€ÍÑ…Ñ”¹™É…¹­™ÕÉÑ!•…±Ñ €ôì(€€€€€¹½‘”è‘…Ñ„¹¹½‘”°(€€€€€¹½‘•}•¹…‰±•è‘…Ñ„¹¹½‘•}•¹…‰±•€˜˜ÁÕ‰±¥5½‘”°(€€€€€ÍÑ…ÑÕÍQ•áĞè€…‘…Ñ„¹¹½‘•}•¹…‰±•(€€€€€€€€ü€!QQAL•¹‘Á½¥¹ĞÉ•ÍÁ½¹‘•°‰ÕĞ¥ÑÌ¹½‘”ÉÕ¹Ñ¥µ”É•Á½ÉÑÌÍÑ½ÁÁ•¸œ(€€€€€€€€èÁÕ‰±¥5½‘”(€€€€€€€€€€ü€!QQAL•¹‘Á½¥¹ĞÉ•ÍÁ½¹‘•…¹É•Á½ÉÑÌÁÕ‰±¥Œ¹•Ñİ½É¬µ½‘”¸Q¡¥Ì¥Ì„±¥Ù”¡•…±Ñ ¡•¬°¹½Ğ¥¹‘•Á•¹‘•¹Ğ…Õ‘¥Ğ•Ù¥‘•¹”¸œ(€€€€€€€€€€è€¹‘Á½¥¹ĞÉ•ÍÁ½¹‘•°‰ÕĞÑ¡”ÉÕ¹Ñ¥µ”‘½•Ì¹½ĞÉ•Á½ÉĞÁÕ‰±¥Œ¹•Ñİ½É¬µ½‘”ì¥Ğ¥Ì¹½Ğ½Õ¹Ñ•…Ì…¸…Ñ¥Ù”ÁÕ‰±¥Œ¹½‘”¸œ°(€€€ôì(€€€ÍÑ…Ñ”¹¹½‘•¥É•Ñ½Éå5•ÍÍ…”€ô€É…¹­™ÕÉĞİ…Ì¡•­•±¥Ù”¸Q¡¥Ì…ÁÀ¡…Ì¹¼…ÕÑ¡•¹Ñ¥…Ñ•¥¹‘•Á•¹‘•¹Ğµ¹½‘”‘¥É•Ñ½Éä½¹™¥ÕÉ•°Í¼…‘‘¥Ñ¥½¹…°½Á•É…Ñ½ÉÌ…¹¹½Ğå•Ğ‰”Ù•É¥™¥•½È±¥ÍÑ•¸œì(€ô…Ñ €¡•ÉÉ½È¤ì(€€€ÍÑ…Ñ”¹™É…¹­™ÕÉÑ!•…±Ñ €ôí¹½‘•}•¹…‰±•é™…±Í”±ÍÑ…ÑÕÍQ•áĞé•ÉÉ½Èü¹µ•ÍÍ…•ñğ1¥Ù”¡•…±Ñ ¡•¬™…¥±•¸ôì(€€€ÍÑ…Ñ”¹¹½‘•¥É•Ñ½Éå5•ÍÍ…”€ô€Q¡”±¥Ù”¹½‘”¡•¬™…¥±•¸9¼¥¹‘•Á•¹‘•¹Ğ¹½‘•Ì…É”±¥ÍÑ•‰•…ÕÍ”Ñ¡¥Ì…ÁÀ¡…Ì¹¼Ù•É¥™¥•‘¥É•Ñ½ÉäÉ•ÍÁ½¹Í”¸œì(€ô™¥¹…±±äì(€€€ÍÑ…Ñ”¹…Ñ¥Ù•9½‘•Í	ÕÍä€ô™…±Í”ì(€€€É•¹‘•É½¹Í½±” ¤ì(€ô)ô()…Íå¹Œ™Õ¹Ñ¥½¸É•™É•Í¡1½…±9½‘•!•…±Ñ  ¤ì(€¥˜€¡ÍÑ…Ñ”¹±½…±!•…±Ñ¡	ÕÍäñğ€…1=1}=AIQ=I}5=¤É•ÑÕÉ¸ì(€ÍÑ…Ñ”¹±½…±!•…±Ñ¡	ÕÍä€ôÑÉÕ”ì(€ÍÑ…Ñ”¹±½…±!•…±Ñ €ô¹Õ±°ì(€ÍÑ…Ñ”¹±½…±9½‘•%¹™¼€ô¹Õ±°ì(€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€¡•­¥¹œÑ¡”±½…°ÉÕ¹Ñ¥µ—Š˜œì(€½¹ÍĞ…ÑÑ•µÁĞ€ô…ÕÑ¡•¹•É…Ñ¥½¸ì(€É•¹‘•É½¹Í½±” ¤ì(€ÑÉäì(€€€½¹ÍĞÉ•ÍÁ½¹Í”€ô…İ…¥Ğ™•Ñ  œ½¡•…±Ñ œ°ì(€€€€€…¡”è€¹¼µÍÑ½É”œ°É•‘¥É•Ğè€•ÉÉ½Èœ°Í¥¹…°è‰½ÉÑM¥¹…°¹Ñ¥µ•½ÕĞ ÌÀÀÀ¤(€€€ô¤ì(€€€½¹ÍĞ‘…Ñ„€ô…İ…¥ĞÉ•ÍÁ½¹Í”¹©Í½¸ ¤ì(€€€¥˜€¡É•ÍÁ½¹Í”¹½¬€˜˜‘…Ñ„¹Í•ÉÙ¥”€ôôô€9U11%Pœ€˜˜(€€€€€€€l±½…°œ°•áÁ•É¥µ•¹Ñ…°µ±½…°µÁÉ•Ù¥•Üt¹¥¹±Õ‘•Ì¡‘…Ñ„¹ÍÑ…ÑÕÌ¤€˜˜(€€€€€€€€½y¹µlÀ´å„µ™uìØÑô¼¹Ñ•ÍĞ¡‘…Ñ„¹¹½‘”¤€˜˜…ÑÑ•µÁĞ€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì(€€€€€ÍÑ…Ñ”¹±½…±!•…±Ñ €ô‘…Ñ„¹¹½‘”ì(€€€€€ÍÑ…Ñ”¹±½…±9½‘•%¹™¼€ô‘…Ñ„ì(€€€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€Q%Y1=11d¸Q¡¥Ì½¹™¥ÉµÌÑ¡”ÁÉ½•ÍÌ…¹Íİ•É•€½¡•…±Ñ ì¹•Ñİ½É¬Ù…±¥‘¥Ñä¥Ì¹½ĞÙ•É¥™¥•¸œì(€€€ô•±Í”¥˜€¡…ÑÑ•µÁĞ€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì(€€€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€MQQULU9-9=]8¸Q¡”±½…°•¹‘Á½¥¹ĞÉ•ÍÁ½¹‘•İ¥Ñ ‘…Ñ„Ñ¡…Ğ‘½•Ì¹½Ğ¥‘•¹Ñ¥™ä„Ù…±¥9U11%PÉÕ¹Ñ¥µ”¸œì(€€€ô(€ô…Ñ ì(€€€¥˜€¡…ÑÑ•µÁĞ€ôôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì(€€€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€MQQULU9-9=]8¸Q¡”±½…°¡•…±Ñ •¹‘Á½¥¹Ğ½Õ±¹½Ğ‰”¡•­•¸œì(€€€ô(€ô™¥¹…±±äì(€€€ÍÑ…Ñ”¹±½…±!•…±Ñ¡	ÕÍä€ô™…±Í”ì(€€€É•¹‘•É½¹Í½±” ¤ì(€ô)ô()…Íå¹Œ™Õ¹Ñ¥½¸•¹É½±±1½…±9½‘” ¤ì(€½¹ÍĞ¥¹™¼€ôÍÑ…Ñ”¹±½…±9½‘•%¹™¼ì(€¥˜€ …1=1}=AIQ=I}5=ñğ€…ÍÑ…Ñ”¹İ…±±•Ğñğ€…ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•Èñğ(€€€€€€…¥¹™¼ü¹½¹ÑÉ…Ñ}•¹™½É•µ•¹Ğñğ(€€€€€€„½xÁálÀ´å„µ™µuìĞÁô¼¹Ñ•ÍĞ¡¥¹™¼¹Á••É}É•¥ÍÑÉäñğ€œœ¤¤É•ÑÕÉ¸ì(€ÑÉäì(€€€ÍÑ…Ñ”¹±½…±!•…±Ñ¡	ÕÍä€ôÑÉÕ”ì(€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€AÉ•Á…É¥¹œÁ•Éµ¥ÍÍ¥½¹±•ÍÌ¹½‘”•¹É½±±µ•¹ÓŠ˜œì(€€€É•¹‘•É½¹Í½±” ¤ì(€€€…İ…¥Ğ•¹ÍÕÉ•É„¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È°ÍÑ…Ñ”¹İ…±±•Ğ¤ì(€€€½¹ÍĞÉ…Ü€ôU¥¹ĞáÉÉ…ä¹™É½´ (€€€€€…Ñ½ˆ¡¥¹™¼¹ÁÕ‰±¥}­•ä¤°¡…É…Ñ•È€ôø¡…É…Ñ•È¹¡…É½‘•Ğ À¤(€€€€¤ì(€€€¥˜€¡É…Ü¹±•¹Ñ €„ôô€ÌÈ¤Ñ¡É½ÜÉÉ½È %¹Ù…±¥±½…°¹½‘”ÁÕ‰±¥Œ­•äœ¤ì(€€€½¹ÍĞì­•…­|ÈÔØô€ô…İ…¥Ğ¥µÁ½ÉĞ ¹½‰±”½¡…Í¡•Ì½Í¡„Ìœ¤ì(€€€½¹ÍĞÍ•±•Ñ½È€ôl¸¸¹­•…­|ÈÔØ¡¹•ÜQ•áÑ¹½‘•È ¤¹•¹½‘” •¹É½±°¡‰åÑ•ÌÌÈ¤œ¤¤¹Í±¥” À°Ğ¥t(€€€€€€¹µ…À¡‰åÑ”€ôø‰åÑ”¹Ñ½MÑÉ¥¹œ ÄØ¤¹Á…‘MÑ…ÉĞ È°œÀœ¤¤¹©½¥¸ œœ¤ì(€€€½¹ÍĞ­•ä€ôl¸¸¹É…İt¹µ…À¡‰åÑ”€ôø‰åÑ”¹Ñ½MÑÉ¥¹œ ÄØ¤¹Á…‘MÑ…ÉĞ È°œÀœ¤¤¹©½¥¸ œœ¤ì(€€€½¹ÍĞ¡…Í €ô…İ…¥ĞÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È¹É•ÅÕ•ÍĞ¡ì(€€€€€µ•Ñ¡½è€•Ñ¡}Í•¹‘QÉ…¹Í…Ñ¥½¸œ°(€€€€€Á…É…µÌèmì(€€€€€€€™É½´èÍÑ…Ñ”¹İ…±±•Ğ°(€€€€€€€Ñ¼è¥¹™¼¹Á••É}É•¥ÍÑÉä°(€€€€€€€‘…Ñ„è€œÁàœ€¬Í•±•Ñ½È€¬­•ä°(€€€€€€€Ù…±Õ”è€œÁàÀœ°(€€€€€õt°(€€€ô¤ì(€€€¥˜€ „½xÁálÀ´å„µ™µuìØÑô¼¹Ñ•ÍĞ¡¡…Í ñğ€œœ¤¤ì(€€€€€Ñ¡É½ÜÉÉ½È ]…±±•Ğ‘¥¹½ĞÉ•ÑÕÉ¸„ÑÉ…¹Í…Ñ¥½¸¡…Í œ¤ì(€€€ô(€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô€¹É½±±µ•¹ĞÍÕ‰µ¥ÑÑ•¸Q¡”¹½‘”İ¥±°…¹¹½Õ¹”¥ÑÍ•±˜…ÕÑ½µ…Ñ¥…±±ä…™Ñ•È™¥¹…±¥é…Ñ¥½¸¸QÉ…¹Í…Ñ¥½¸è€œ€¬¡…Í ì(€ô…Ñ €¡•ÉÉ½È¤ì(€€€ÍÑ…Ñ”¹±½…±9½‘•5•ÍÍ…”€ô•ÉÉ½Èü¹½‘”€ôôô€ĞÀÀÄ(€€€€€€ü€9½‘”•¹É½±±µ•¹Ğ…¹•±±•¸œ(€€€€€€è•ÉÉ½Èü¹µ•ÍÍ…”ñğ€9½‘”•¹É½±±µ•¹Ğ™…¥±•¸œì(€ô™¥¹…±±äì(€€€ÍÑ…Ñ”¹±½…±!•…±Ñ¡	ÕÍä€ô™…±Í”ì(€€€É•¹‘•É½¹Í½±” ¤ì(€ô)ô()™Õ¹Ñ¥½¸‰¥¹ ¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ¡•¬µİ…±±•Ğµ¹½‘”œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°¡•­]…±±•Ñ9½‘”¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½…°µ¡•…±Ñ œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°É•™É•Í¡1½…±9½‘•!•…±Ñ ¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÉ•™É•Í µ…Ñ¥Ù”µ¹½‘•Ìœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°É•™É•Í¡Ñ¥Ù•9½‘•Ì¤ì(€¥˜€¡ÍÑ…Ñ”¹Ñ…ˆ€ôôô€…Ñ¥Ù”µ¹½‘•Ìœ€˜˜€…ÍÑ…Ñ”¹™É…¹­™ÕÉÑ!•…±Ñ €˜˜€…ÍÑ…Ñ”¹…Ñ¥Ù•9½‘•Í	ÕÍä¤Ù½¥É•™É•Í¡Ñ¥Ù•9½‘•Ì ¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ•¹É½±°µ±½…°µ¹½‘”œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°•¹É½±±1½…±9½‘”¤ì(€‰¥¹‘1½…±Q½½±Ì¡ÍÑ…Ñ”°É•¹‘•É½¹Í½±”¤ì(€¥˜€¡ÍÑ…Ñ”¹Ñ…ˆ€ôôô€½¹Ñ…ÑÌœ€˜˜ÍÑ…Ñ”¹Í•ÍÍ¥½¸¤ì(€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÉ•™É•Í µ…ÁÁÉ½Ù…±Ìœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°É•™É•Í¡ÁÁÉ½Ù…±Ì¤ì(€€€Ù½¥É•™É•Í¡ÁÁÉ½Ù…±Ì ¤ì(€ô(€¥˜€¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸€˜˜€ …ÍÑ…Ñ”¹İ…±±•Ñ=¹±äñğÍÑ…Ñ”¹Ñ…ˆ€ôôô€½¹Ñ…ÑÌœ¤¤‰¥¹‘5•ÍÍ•¹•È¡ÍÑ…Ñ”°É•¹‘•É½¹Í½±”°Ù…±¥‘…Ñ•M•ÍÍ¥½¹]…±±•Ğ¤ì(€¥˜€¡ÍÑ…Ñ”¹Í•ÍÍ¥½¸€˜˜ÍÑ…Ñ”¹İ…±±•Ñ=¹±ä¤‰¥¹‘½Õ¹ÑM¹…ÁÍ¡½Ğ¡ÍÑ…Ñ”°É•¹‘•É½¹Í½±”¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ½¹¹•Ğµ¹½‘”œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôø½¹¹•Ñ9½‘•M•ÍÍ¥½¸¡™…±Í”¤¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ¡•¬µµäµ½¹Ñ…ÑÌœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôø½¹¹•Ñ9½‘•M•ÍÍ¥½¸¡™…±Í”¤¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÉ•ÑÉäµÉ•¥ÍÑÉ…Ñ¥½¸œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°…Íå¹Œ€ ¤€ôøì(€€€½¹ÍĞÁ•¹‘¥¹œ€ô¡•­I•¥ÍÑÉ…Ñ¥½¹MÑ…ÑÕÌ ¤ì(€€€É•¹‘•É½¹Í½±” ¤ì(€€€…İ…¥ĞÁ•¹‘¥¹œì(€€€É•¹‘•É½¹Í½±” ¤ì(€ô¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÉ•…Ñ”µµ•ÍÍ…¥¹œµ…½Õ¹Ğœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôø½¹¹•Ñ9½‘•M•ÍÍ¥½¸¡ÑÉÕ”¤¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½½ÕĞœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôø±•…ÉM•ÍÍ¥½¸ M¥¹•½ÕĞ¸œ¤¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ½¹¹•Ğµİ…±±•Ğœ¤(€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°½¹¹•Ñ	É½İÍ•É]…±±•Ğ¤ì(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½É±° m‘…Ñ„µÑ…‰tœ¤¹™½É…  ¡‰ÕÑÑ½¸¤€ôøì(€€€‰ÕÑÑ½¸¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôøì(€€€€€ÍÑ…Ñ”¹Ñ…ˆ€ô‰ÕÑÑ½¸¹‘…Ñ…Í•Ğ¹Ñ…ˆì(€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€ô¤ì(€ô¤ì(((€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ•¹•É…Ñ”µ¹…µ”œ¤(€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôøì(€€€€€ÍÑ…Ñ”¹…¹‘¥‘…Ñ”€ô…¹‘¥‘…Ñ” ¤ì(€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€ô¤ì((€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½¬µ¹…µ”œ¤(€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôøì(€€€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ¹…µ”µ™••‘‰…¬œ¤¹Ñ•áÑ½¹Ñ•¹Ğ€ô(€€€€€€€€½¹¹•ĞÑ¡”İ…±±•ĞÑ¡…Ğİ¥±°½İ¸Ñ¡¥Ì…½Õ¹Ğ‰•™½É”±½­¥¹œ¸œì(€€€ô¤ì((€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…ÕÑ¼µÍ•±•Ğœ¤(€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°€¡•Ù•¹Ğ¤€ôøì(€€€€€ÍÑ…Ñ”¹…ÕÑ½M•±•Ğ€ô•Ù•¹Ğ¹Ñ…É•Ğ¹¡•­•ì(€€€ô¤ì((€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÍÑÉ¥ĞµÉ•±…åÌœ¤(€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°€¡•Ù•¹Ğ¤€ôøì(€€€€€ÍÑ…Ñ”¹ÍÑÉ¥ÑI•±…åÌ€ô•Ù•¹Ğ¹Ñ…É•Ğ¹¡•­•ì(€€€ô¤ì((€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½É±° m‘…Ñ„µ¹½‘•tœ¤¹™½É…  ¡‰ÕÑÑ½¸¤€ôøì(€€€‰ÕÑÑ½¸¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°€ ¤€ôøì(€€€€€ÍÑ…Ñ”¹Í•±•Ñ•‘9½‘”€ô‰ÕÑÑ½¸¹‘…Ñ…Í•Ğ¹¹½‘”ì(€€€€€‰ÕÑÑ½¸¹Ñ•áÑ½¹Ñ•¹Ğ€ô€İ…¥Ñ¥¹œÍ•ÕÉ”½¹¹•Ñ¥½¸œì(€€€€€‰ÕÑÑ½¸¹‘¥Í…‰±•€ôÑÉÕ”ì(€€€ô¤ì(€ô¤ì)ô()™Õ¹Ñ¥½¸ÍÑ…ÉÑ1½…±]…±±•ÑÕÑ  ¤ì(€¥˜€ …1=1}=AIQ=I}5=ñğ±½…±]…±±•ÑÕÑ½AÉ½µÁÑMÑ…ÉÑ•ñğÍÑ…Ñ”¹İ…±±•ĞñğÍÑ…Ñ”¹…ÕÑ¡	ÕÍä¤É•ÑÕÉ¸ì(€±½…±]…±±•ÑÕÑ½AÉ½µÁÑMÑ…ÉÑ•€ôÑÉÕ”ì(€İ¥¹‘½Ü¹Í•ÑQ¥µ•½ÕĞ  ¤€ôøì(€€€¥˜€¡ÍÑ…Ñ”¹İ…±±•ĞñğÍÑ…Ñ”¹…ÕÑ¡	ÕÍä¤É•ÑÕÉ¸ì(€€€½¹ÍĞ…Ù…¥±…‰±”€ô…Ù…¥±…‰±•]…±±•Ñ-¥¹‘Ì ¤ì(€€€¥˜€¡ÍÑ…Ñ”¹İ…±±•Ñ-¥¹€˜˜…Ù…¥±…‰±”¹¥¹±Õ‘•Ì¡ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤¤ì(€€€€€€¼¼!½¹½ÈÑ¡”İ…±±•ĞÑ¡”½Á•É…Ñ½È¡½Í”½¸…¸•…É±¥•È±…Õ¹ ¸(€€€ô•±Í”¥˜€¡…Ù…¥±…‰±”¹±•¹Ñ €ôôô€Ä¤ì(€€€€€ÍÑ…Ñ”¹İ…±±•Ñ-¥¹€ô…Ù…¥±…‰±•lÁtì(€€€ô•±Í”ì(€€€€€İ…¥Ñ¥¹½É1½…±]…±±•Ñ¡½¥”€ôÑÉÕ”ì(€€€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô…Ù…¥±…‰±”¹±•¹Ñ (€€€€€€€€ü€5½É”Ñ¡…¸½¹”İ…±±•Ğ¥Ì…Ù…¥±…‰±”¸¡½½Í”5•Ñ…5…Í¬½È½¥¹‰…Í”]…±±•ĞìÑ¡”Í•±•Ñ•İ…±±•Ğİ¥±°…Í¬å½ÔÑ¼…ÁÁÉ½Ù”„…Ìµ™É•”±½¥¸Í¥¹…ÑÕÉ”¸œ(€€€€€€€€è€9¼ÍÕÁÁ½ÉÑ•İ…±±•Ğİ…Ì‘•Ñ•Ñ•¸%¹ÍÑ…±°½È•¹…‰±”5•Ñ…5…Í¬½È½¥¹‰…Í”]…±±•Ğ°Ñ¡•¸¡½½Í”¥Ğ¡•É”¸9¼Í¥¹…ÑÕÉ”½ÈÑÉ…¹Í…Ñ¥½¸¡…Ì‰••¸É•ÅÕ•ÍÑ•¸œì(€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€€€É•ÑÕÉ¸ì(€€€ô(€€€ÑÉäì±½…±MÑ½É…”¹Í•Ñ%Ñ•´ ¹Õ±±…‘¥Ğ¹İ…±±•Ğµ­¥¹œ°ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤ìô…Ñ íô(€€€Ù½¥½¹¹•Ñ	É½İÍ•É]…±±•Ğ ¤ì(€ô°€äÀÀ¤ì)ô()•áÁ½ÉĞ™Õ¹Ñ¥½¸É•¹‘•É½¹Í½±” ¤ì(€ÍÑ½Á1½¥¹É¥‘Y¥ÍÕ…±¥é•Èü¸ ¤ì(€ÍÑ½Á1½¥¹É¥‘Y¥ÍÕ…±¥é•È€ô¹Õ±°ì(€¥˜€ …ÍÑ…Ñ”¹İ…±±•ĞñğÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ¤ì(€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…ÁÀœ¤¹¥¹¹•É!Q50€ô…ÕÑ¡•¹Ñ¥…Ñ¥½¹…Ñ” ¤ì(€€€¥˜€ …ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ¤ì(€€€€€ÍÑ½Á1½¥¹É¥‘Y¥ÍÕ…±¥é•È€ô…ÑÑ…¡1½…±Õ‘¥½É¥‘Y¥ÍÕ…±¥é•È¡ì(€€€€€€€É½½Ğè‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ¹…ÕÑ µÁ…”œ¤°(€€€€€€€…¹Ù…Ìè‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…Õ‘¥¼µÉ¥µÙ¥ÍÕ…±¥é•Èœ¤°(€€€€€€€‰ÕÑÑ½¸è‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…Õ‘¥¼µÉ¥µÑ½±”œ¤°(€€€€€€€ÍÑ…ÑÕÌè‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…Õ‘¥¼µÉ¥µÍÑ…ÑÕÌœ¤°(€€€€€ô¤ì(€€€ô(€€€¥˜€¡ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ¤Ù½¥Í¡½İI•¥ÍÑÉ…Ñ¥½¹AÉ¥”¡‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œÉ•¥ÍÑÉ…Ñ¥½¸µÅÕ½Ñ”œ¤¤ì(€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ¹•Ñİ½É¬µÍ•ÑÑ¥¹Ìœ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°…Íå¹Œ•Ù•¹Ğ€ôøì(€€€€€½¹ÍĞ‰ÕÑÑ½¸€ô•Ù•¹Ğ¹Ñ…É•Ğ¹±½Í•ÍĞ m‘…Ñ„µ½Áäµ¹•Ñİ½É­tœ¤ì(€€€€€¥˜€ …‰ÕÑÑ½¸¤É•ÑÕÉ¸ì(€€€€€½¹ÍĞ¥¹ÁÕĞ€ô‰ÕÑÑ½¸¹Á…É•¹Ñ±•µ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È ¥¹ÁÕĞœ¤ì(€€€€€½¹ÍĞÍÑ…ÑÕÌ€ô•Ù•¹Ğ¹ÕÉÉ•¹ÑQ…É•Ğ¹ÅÕ•ÉåM•±•Ñ½È m‘…Ñ„µ½ÁäµÍÑ…ÑÕÍtœ¤ì(€€€€€ÑÉäì(€€€€€€€…İ…¥Ğ¹…Ù¥…Ñ½È¹±¥Á‰½…É¹İÉ¥Ñ•Q•áĞ¡¥¹ÁÕĞ¹Ù…±Õ”¤ì(€€€€€€€ÍÑ…ÑÕÌ¹Ñ•áÑ½¹Ñ•¹Ğ€ô‰ÕÑÑ½¸¹•ÑÑÑÉ¥‰ÕÑ” …É¥„µ±…‰•°œ¤¹É•Á±…” ½Áä€œ°€œœ¤€¬€œ½Á¥•¸œì(€€€€€ô…Ñ ì(€€€€€€€¥¹ÁÕĞ¹™½ÕÌ ¤ì(€€€€€€€¥¹ÁÕĞ¹Í•±•Ğ ¤ì(€€€€€€€¥¹ÁÕĞ¹Í•ÑM•±•Ñ¥½¹I…¹” À°¥¹ÁÕĞ¹Ù…±Õ”¹±•¹Ñ ¤ì(€€€€€€€ÍÑ…ÑÕÌ¹Ñ•áÑ½¹Ñ•¹Ğ€ô€Y…±Õ”Í•±•Ñ•¸Q½Õ …¹¡½±¥Ğ°Ñ¡•¸¡½½Í”½Áä¸œì(€€€€€ô(€€€ô¤ì(€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œİ…±±•Ğµ¡½¥”œ¤ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°”€ôøì(€€€€€ÍÑ…Ñ”¹İ…±±•Ñ-¥¹€ô”¹Ñ…É•Ğ¹Ù…±Õ”ì(€€€€€ÑÉäì±½…±MÑ½É…”¹Í•Ñ%Ñ•´ ¹Õ±±…‘¥Ğ¹İ…±±•Ğµ­¥¹œ°ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤ìô…Ñ íô(€€€€€¥˜€¡1=1}=AIQ=I}5=€˜˜İ…¥Ñ¥¹½É1½…±]…±±•Ñ¡½¥”€˜˜ÍÑ…Ñ”¹İ…±±•Ñ-¥¹¤ì(€€€€€€€İ…¥Ñ¥¹½É1½…±]…±±•Ñ¡½¥”€ô™…±Í”ì(€€€€€€€Ù½¥½¹¹•Ñ	É½İÍ•É]…±±•Ğ ¤ì(€€€€€ô(€€€ô¤ì(€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ½¹¹•Ğµ…¹µ…ÕÑ¡•¹Ñ¥…Ñ”œ¤(€€€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°½¹¹•Ñ	É½İÍ•É]…±±•Ğ¤ì((€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ•¹•É…Ñ”µÍ•ÑÕÀµ¹…µ”œ¤(€€€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°…Íå¹Œ€ ¤€ôøì(€€€€€€€ÑÉäì(€€€€€€€€€½¹ÍĞ…ÑÑ•µÁĞ€ô…ÕÑ¡•¹•É…Ñ¥½¸ì(€€€€€€€€€½¹ÍĞ‰ÕÑÑ½¸€ô‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ•¹•É…Ñ”µÍ•ÑÕÀµ¹…µ”œ¤ì(€€€€€€€€€‰ÕÑÑ½¸¹‘¥Í…‰±•€ôÑÉÕ”ì(€€€€€€€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½¬µÍ•ÑÕÀµ¹…µ”œ¤¹‘¥Í…‰±•€ôÑÉÕ”ì(€€€€€€€€€½¹ÍĞ½™™•È€ô…İ…¥Ğ•¹•É…Ñ•9…µ•=™™•È¡ÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸¤ì(€€€€€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€€€€€€€ÍÑ…Ñ”¹…¹‘¥‘…Ñ”€ô½™™•È¹¹•Ñİ½É­}¹…µ”ì(€€€€€€€€€ÍÑ…Ñ”¹¹…µ•=™™•È€ô½™™•È¹½™™•É}Ñ½­•¸ì(€€€€€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€€€€€ô…Ñ €¡•ÉÉ½È¤ì(€€€€€€€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô(€€€€€€€€€€€•ÉÉ½Èü¹µ•ÍÍ…”ñğ€9…µ”•¹•É…Ñ¥½¸™…¥±•¸œì(€€€€€€€€€…İ…¥Ğ±•…ÉM•ÍÍ¥½¸¡ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È¤ì(€€€€€€€ô(€€€€€ô¤ì((€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½¬µÍ•ÑÕÀµ¹…µ”œ¤(€€€€€€ü¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ±¥¬œ°…Íå¹Œ€ ¤€ôøì(€€€€€€€½¹ÍĞ‰ÕÑÑ½¸€ô‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ±½¬µÍ•ÑÕÀµ¹…µ”œ¤ì(€€€€€€€‰ÕÑÑ½¸¹‘¥Í…‰±•€ôÑÉÕ”ì(€€€€€€€‰ÕÑÑ½¸¹Ñ•áÑ½¹Ñ•¹Ğ€ô€¡•¬å½ÕÈİ…±±•ÓŠ˜œì((€€€€€€€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ•¹•É…Ñ”µÍ•ÑÕÀµ¹…µ”œ¤¹‘¥Í…‰±•€ôÑÉÕ”ì(€€€€€€€½¹ÍĞ…ÑÑ•µÁĞ€ô…ÕÑ¡•¹•É…Ñ¥½¸ì(€€€€€€€ÑÉäì(€€€€€€€€€ì(€€€€€€€€€€€…İ…¥Ğ•¹ÍÕÉ•É„¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È°ÍÑ…Ñ”¹İ…±±•Ğ¤ì(€€€€€€€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€€€€€€€€€½¹ÍĞìÉ•¥ÍÑ•É=¹É„ô€ô…İ…¥Ğ¥µÁ½ÉĞ œ¸½É•¥ÍÑÉ…Ñ¥½¸µÁ…åµ•¹Ğ¹©Ìœ¤ì(€€€€€€€€€€€…İ…¥ĞÉ•¥ÍÑ•É=¹É„¡ÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È°ÍÑ…Ñ”¹İ…±±•Ğ°½¹™¥ÉµI•¥ÍÑÉ…Ñ¥½¹EÕ½Ñ”¤ì(€€€€€€€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€€€€€€€ô(€€€€€€€€€½¹ÍĞÉ•ÍÕ±Ğ€ô…İ…¥ĞÉ•¥ÍÑ•ÉQ•ÍÑ•É½Õ¹Ğ¡ì(€€€€€€€€€€€ÁÉ½Ù¥‘•ÈèÍÑ…Ñ”¹İ…±±•ÑAÉ½Ù¥‘•È°(€€€€€€€€€€€İ…±±•ĞèÍÑ…Ñ”¹İ…±±•Ğ°(€€€€€€€€€€€Í•ÑÕÁQ½­•¸èÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸°(€€€€€€€€€€€½™™•ÉQ½­•¸èÍÑ…Ñ”¹¹…µ•=™™•È°(€€€€€€€€€€€¹•Ñİ½É­9…µ”èÍÑ…Ñ”¹…¹‘¥‘…Ñ”°(€€€€€€€€€ô¤ì((€€€€€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤ì…İ…¥ĞÉ•Ù½­•M•ÍÍ¥½¸¡É•ÍÕ±Ğ¹Í•ÍÍ¥½¸¹Ñ½­•¸¤ìÉ•ÑÕÉ¸ìô(€€€€€€€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¸€ôÉ•ÍÕ±Ğ¹Í•ÍÍ¥½¸¹Ñ½­•¸ì(€€€€€€€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¹]…±±•Ğ€ôÍÑ…Ñ”¹İ…±±•Ğì(€€€€€€€€€ÍÑ…Ñ”¹¥‘•¹Ñ¥Ñä€ôÉ•ÍÕ±Ğ¹¥‘•¹Ñ¥Ñäì(€€€€€€€€€ÍÑ…Ñ”¹Í•ÍÍ¥½¹áÁ¥É•Ì€ôÉ•ÍÕ±Ğ¹Í•ÍÍ¥½¸¹•áÁ¥É•Ìì(€€€€€€€€€ÍÑ…Ñ”¹¹••‘ÍI•¥ÍÑÉ…Ñ¥½¸€ô™…±Í”ì(€€€€€€€€€ÍÑ…Ñ”¹Í¡½İ½Õ¹ÑM•ÑÕÀ€ô™…±Í”ì(€€€€€€€€€ÍÑ…Ñ”¹Í•ÑÕÁQ½­•¸€ô¹Õ±°ì(€€€€€€€€€ÍÑ…Ñ”¹¹…µ•=™™•È€ô¹Õ±°ì(€€€€€€€€€Í¡•‘Õ±•M•ÍÍ¥½¹áÁ¥Éä¡É•ÍÕ±Ğ¹Í•ÍÍ¥½¸¹•áÁ¥É•Ì¤ì(€€€€€€€€€Í¡•‘Õ±•]…±±•Ñ½¹Ñ•áÑ¡•¬¡É•ÍÕ±Ğ¹Í•ÍÍ¥½¸¹Ñ½­•¸¤ì(€€€€€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€€€€€ô…Ñ €¡•ÉÉ½È¤ì(€€€€€€€€€¥˜€¡…ÑÑ•µÁĞ€„ôô…ÕÑ¡•¹•É…Ñ¥½¸¤É•ÑÕÉ¸ì(€€€€€€€€€ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È€ô(€€€€€€€€€€€•ÉÉ½Èü¹½‘”€ôôô€ĞÀÀÄ(€€€€€€€€€€€€€€ü€]…±±•ĞÉ•ÅÕ•ÍĞ…¹•±±•¸e½ÕÈ¹…µ”¥ÌÍÑ¥±°…Ù…¥±…‰±”™½ÈÑ¡¥ÌÍ•ÑÕÀÍ•ÍÍ¥½¸¸œ(€€€€€€€€€€€€€€è•ÉÉ½Èü¹µ•ÍÍ…”ñğ€½Õ¹ĞÍ•ÑÕÀ™…¥±•¸œì(€€€€€€€€€É•¹‘•É½¹Í½±” ¤ì(€€€€€€€ô(€€€€€ô¤ì(€€€¥˜€¡1=1}=AIQ=I}5=¤ÍÑ…ÉÑ1½…±]…±±•ÑÕÑ  ¤ì(€€€É•ÑÕÉ¸ì(€ô(€‘½Õµ•¹Ğ¹ÅÕ•ÉåM•±•Ñ½È œ…ÁÀœ¤¹¥¹¹•É!Q50€ô€(€€€€ñ‘¥Ø±…ÍÌô‰½¹Í½±”µÍ¡•±°ˆø(€€€€€€ñ…Í¥‘”±…ÍÌô‰½¹Í½±”µÍ¥‘•‰…Èˆø(€€€€€€€€ñ‘¥Ø±…ÍÌô‰‰É…¹ˆø(€€€€€€€€€€‘í±½¼ ¥ô(€€€€€€€€€€ñ‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰‰É…¹µ¹…µ”ˆù9U11%Pğ½‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰‰É…¹µÑ…œˆù%9Y%=1	1=9YIMQ%=9Lğ½‘¥Øø(€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€ğ½‘¥Øø((€€€€€€€€ñ¹…Øø(€€€€€€€€€€‘í¹…Ø¹µ…À ¡m¥°±…‰•±t¤€ôø€(€€€€€€€€€€€€ñ‰ÕÑÑ½¸‘…Ñ„µÑ…ˆôˆ‘í¥‘ôˆ(€€€€€€€€€€€€€±…ÍÌôˆ‘íÍÑ…Ñ”¹Ñ…ˆ€ôôô¥€ü€…Ñ¥Ù”œ€è€œôˆ…É¥„µÕÉÉ•¹Ğôˆ‘íÍÑ…Ñ”¹Ñ…ˆ€ôôô¥€ü€Á…”œ€è€™…±Í”ôˆø(€€€€€€€€€€€€€€ñÍÁ…¸ø‘í•Í…Á•!Q50¡±…‰•°¥ôğ½ÍÁ…¸ø(€€€€€€€€€€€€ğ½‰ÕÑÑ½¸ø(€€€€€€€€€€¤¹©½¥¸ œœ¥ô(€€€€€€€€ğ½¹…Øø((€€€€€€€€ñ‘¥Ø±…ÍÌô‰Í¥‘•‰…Èµ™½½Ğˆø(€€€€€€€€€€‘íÍÑ…ÑÕÍA¥±° 5¥¹¥¹œÁ…ÕÍ•œ°€İ…É¹¥¹œœ¥ô(€€€€€€€€€€ñÍµ…±°ùáÁ•É¥µ•¹Ñ…°ÁÉ•Ù¥•Üƒ
+Ü‘••¹ÑÉ…±¥é•¹•Ñİ½É¬¹½Ğ±¥Ù”ğ½Íµ…±°øñ‰ÕÑÑ½¸¥ô‰±½½ÕĞˆùM¥¸½ÕĞğ½‰ÕÑÑ½¸ø(€€€€€€€€ğ½‘¥Øø(€€€€€€ğ½…Í¥‘”ø((€€€€€€ñµ…¥¸±…ÍÌô‰½¹Í½±”µµ…¥¸ˆø(€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ñ½ÀµÍÑÉ¥Àˆø(€€€€€€€€€€ñÍÁ…¸ø‘íÍÑ…Ñ”¹Í•ÍÍ¥½¸€ü€9•Ñİ½É¬Í•ÍÍ¥½¸…Ñ¥Ù”œ€è€1½…°İ…±±•Ğµ½‘”ƒ
+Ü¹•Ñİ½É¬¹½Ğ…ÕÑ¡•¹Ñ¥…Ñ•ôğ½ÍÁ…¸ø(€€€€€€€€€€ñÍÑÉ½¹œù¼¹½ĞÕÍ”™½ÈÍ•¹Í¥Ñ¥Ù”½µµÕ¹¥…Ñ¥½¹Ìå•Ğğ½ÍÑÉ½¹œø(€€€€€€€€ğ½‘¥Øø(€€€€€€€€‘ì…ÍÑ…Ñ”¹Í•ÍÍ¥½¸€˜˜ÍÑ…Ñ”¹Ñ…ˆ€ôôô€µ•ÍÍ…•Ìœ€ü€ñÍ•Ñ¥½¸±…ÍÌô‰½¹Ñ•¹ĞµÁ…”ˆøñ…ÉÑ¥±”±…ÍÌô‰…Éˆøñ Ìù5•ÍÍ…¥¹œÍ¥¸µ¥¸ğ½ ÌøñÀÉ½±”ô‰ÍÑ…ÑÕÌˆø‘í•Í…Á•!Q50¡ÍÑ…Ñ”¹İ…±±•ÑÉÉ½È¥ôğ½Àø‘íµ•ÍÍ…¥¹Ñ¥½¸ ¥ô‘íÍÑ…Ñ”¹¹•Ñİ½É­I•¥ÍÑ•É•€ôôô™…±Í”€ü€ñÀø‘íÉ•¥ÍÑÉ…Ñ¥½¹••9½Ñ¥•ôğ½Àø‘í‰É¥‘•Õ¥‘•õ€€è€œôğ½…ÉÑ¥±”øğ½Í•Ñ¥½¸ù€€è€œô(€€€€€€€€‘íÙ¥•Ü ¥ô(€€€€€€ğ½µ…¥¸ø(€€€€ğ½‘¥Øø(€€ì(€‰¥¹ ¤ì(€¥˜€¡1=1}=AIQ=I}5=€˜˜€…±½…±!•…±Ñ¡ÕÑ½¡•­MÑ…ÉÑ•¤ì(€€€±½…±!•…±Ñ¡ÕÑ½¡•­MÑ…ÉÑ•€ôÑÉÕ”ì(€€€Ù½¥É•™É•Í¡1½…±9½‘•!•…±Ñ  ¤ì(€ô)ô(
