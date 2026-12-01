@@ -109,7 +109,8 @@ try{
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
-    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
+    if(tab==='active-nodes') await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
+    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();}
   }
   assert.equal(await page.locator('#connect-node').count(),0);
   assert.equal(requests.includes('/wallet/login'),false);
@@ -187,4 +188,4 @@ try{
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Browser wallet signatures, local whitelist, tabs, balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
-}catch(error){console.error('UI state:',await page.locator('body').innerText());console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
+}catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
