@@ -102,7 +102,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"><span class="logo-beak" aria-hidden="true"></span></a>';
+  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
 }
 
 function statusPill(text, tone = 'safe') {
