@@ -293,14 +293,14 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+  const status = frankfurt?.node_enabled ? 'Frankfurt reports public mode; identity unverified' :
     frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
       frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, 'warning')}
       </div>
       <article class="card selection-card">
         <label class="toggle-row">
@@ -310,11 +310,13 @@ function activeNodesView() {
       </article>
       <div class="node-list">
         <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+          <div><div class="node-title"><h3>Apesoft Canada Frankfurt · founding gateway</h3>
+            ${statusPill(frankfurt?.node_enabled ? 'Reports public mode; identity unverified' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
+          <small>Endpoint: https://node.nulladit.org</small>
+          ${frankfurt?.node ? '<small>Reported node ID (unverified): ' + escapeHTML(frankfurt.node) + '</small>' : ''}
+          <small>HTTPS reachability and reported runtime fields do not verify identity, enrollment or relay eligibility.</small></div>
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
         </article>
         <article class="node-card">
@@ -885,11 +887,13 @@ function messagingAction() {
   if (state.networkRegistered == null) return state.registrationReadError
     ? '<button id="retry-registration">Retry registration check</button>'
     : '<p role="status">Checking wallet registration…</p>';
-  if (!state.networkRegistered || state.resumePaidSetup) {
-    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
-    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
-  }
-  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  const disabled = state.authBusy ? 'disabled' : '';
+  const signIn = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  if (!state.networkRegistered) return `<button id="create-messaging-account" ${disabled}>Create NULLADIT network account</button>`;
+  // A rejected lookup is not proof that a paid wallet has no messaging identity.
+  // Keep retry available; finishing an incomplete registration remains explicit.
+  if (state.resumePaidSetup) return `${signIn}<button id="create-messaging-account" ${disabled}>Finish account setup</button>`;
+  return signIn;
 }
 
 async function connectNodeSession(createAccount = false) {
@@ -965,7 +969,7 @@ async function refreshActiveNodes() {
       throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
     }
     const response = await fetch(new URL('/health', origin), {
-      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
@@ -975,6 +979,7 @@ async function refreshActiveNodes() {
     }
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      if (data.status !== 'experimental-local-preview') throw new Error('Frankfurt returned an unrecognized health response.');
       state.frankfurtHealth = {
         endpointReachable: true,
         node_enabled: false,
@@ -986,11 +991,12 @@ async function refreshActiveNodes() {
     const publicMode = data.network_mode === 'public';
     state.frankfurtHealth = {
       node: data.node,
+      endpointReachable: true,
       node_enabled: data.node_enabled && publicMode,
       statusText: !data.node_enabled
         ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
         : publicMode
-          ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
+          ? 'HTTPS endpoint responded and reports public network mode. Identity, enrollment and eligibility remain unverified.'
           : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
     };
     state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
@@ -1105,6 +1111,7 @@ function bind() {
   document.querySelectorAll('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       state.tab = button.dataset.tab;
+      if (state.tab === 'active-nodes' && !state.activeNodesBusy) state.frankfurtHealth = null;
       renderConsole();
     });
   });
