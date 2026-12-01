@@ -30,6 +30,20 @@ try {
   await assert.rejects(restore('wrong independent recovery secret', 2), /integrity/);
   await assert.rejects(restore(recoverySecret, 3), /revision rejected/);
   assert.deepEqual(await restore(recoverySecret, 2), messages);
+  await fresh.evaluate(async account => {
+    const { recoveryView, bindRecovery } = await import('/src/messenger.js');
+    document.body.innerHTML = recoveryView(false);
+    document.querySelector('details').open = true;
+    bindRecovery({ identity: account, session: 'synthetic', sessionExpires: Date.now()/1000 + 60 }, async () => true);
+  }, 'owner');
+  await fresh.locator('#history-secret').fill(recoverySecret);
+  await fresh.locator('#history-file').setInputFiles({
+    name: 'history.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sealed))
+  });
+  await fresh.getByText('Opened 2 archived messages for this session.').waitFor();
+  assert.deepEqual(await fresh.locator('#history-preview p').allTextContents(),
+    messages.map(m => (m.mine ? 'To ' : 'From ') + m.peer + ': ' + m.text));
+  assert.equal(await fresh.locator('#history-secret').inputValue(), '');
   console.log('Recovered sent and received history in a separate Chromium context.');
 } finally {
   await browser.close();

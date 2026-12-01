@@ -2,7 +2,7 @@ import { hasNetworkRegistration } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
-import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
+import { messengerView, bindMessenger, resetMessenger, recoveryView, bindRecovery } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
 import {
@@ -165,7 +165,7 @@ async function refreshApprovals() {
 }
 
 function messagesView() {
-  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML);
+  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML) + recoveryView(false);
   if (state.session) return messengerView(state, escapeHTML);
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
@@ -1078,6 +1078,7 @@ function bind() {
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
   if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
+  if (state.session && state.tab === 'messages') bindRecovery(state, validateSessionWallet);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
     document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);

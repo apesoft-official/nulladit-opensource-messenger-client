@@ -2,6 +2,7 @@ import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
+import { sealHistoryRecovery, openHistoryRecovery } from './history-recovery.js';
 import { nodeBase } from './session-auth.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
@@ -157,6 +158,66 @@ export function resetMessenger() {
   contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
 }
+export function recoveryView(canExport) {
+  return `<details class="card"><summary>Encrypted history backup</summary>
+    <p>Use a recovery passphrase of at least 16 characters. Keep the passphrase separately from the file. Anyone with both can read the saved messages.</p>
+    <label>Recovery passphrase <input type="password" id="history-secret" autocomplete="off" maxlength="512"></label>
+    ${canExport ? '<button type="button" id="history-save">Save readable messages to encrypted file</button>' : ''}
+    <label>Open encrypted history file <input type="file" id="history-file" accept=".json,application/json"></label>
+    <p id="history-result" role="status"></p><div id="history-preview"></div></details>`;
+}
+
+export function bindRecovery(state, validateWallet) {
+  const secret = document.querySelector('#history-secret');
+  if (!secret) return;
+  const result = document.querySelector('#history-result');
+  const preview = document.querySelector('#history-preview');
+  const token = state.session, account = state.identity;
+  const active = () => secret.isConnected && token && state.session === token &&
+    state.identity === account && state.sessionExpires * 1000 > Date.now();
+  async function run(action) {
+    const passphrase = secret.value;
+    secret.value = '';
+    preview.replaceChildren();
+    try {
+      if (!active() || !await validateWallet(token) || !active()) return;
+      await action(passphrase);
+    } catch (error) {
+      if (active()) result.textContent = error.message || 'Recovery failed';
+    }
+  }
+  document.querySelector('#history-save')?.addEventListener('click', () => run(async passphrase => {
+    if (!archiveLoaded || !history.length) throw Error('Refresh your inbox and wait for readable messages before saving.');
+    const messages = history.map(({ peer, mine, text, sequence }) => ({ peer, mine, text, sequence: sequence ?? null }));
+    const sealed = await sealHistoryRecovery({ account, revision: 1, messages, recoverySecret: passphrase });
+    if (!active()) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(sealed)], {type:'application/json'}));
+    const link = document.createElement('a');
+    link.download = 'nulladit-encrypted-history.json'; link.href = url; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    result.textContent = 'Saved ' + messages.length + ' readable messages.';
+  }));
+  document.querySelector('#history-file').addEventListener('change', event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    void run(async passphrase => {
+      if (file.size > 12 * 1024 * 1024) throw Error('History file is too large.');
+      const sealed = JSON.parse(await file.text());
+      const messages = await openHistoryRecovery(sealed, {account, recoverySecret: passphrase});
+      if (!active()) return;
+      const rows = document.createDocumentFragment();
+      for (const message of messages) {
+        const row = document.createElement('p');
+        row.textContent = (message.mine ? 'To ' : 'From ') + message.peer + ': ' + message.text;
+        rows.append(row);
+      }
+      preview.replaceChildren(rows);
+      result.textContent = 'Opened ' + messages.length + ' archived messages for this session.';
+    });
+  });
+}
+
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
@@ -183,6 +244,7 @@ export function messengerView(state, esc) {
       <h2>Messages</h2>
       ${picker}
       <button id="refresh-inbox" ${disabled}>Refresh inbox</button>
+      ${recoveryView(true)}
       <p role="status">${esc(feedback)}</p><p id="auto-inbox-status" role="status">${esc(lastSyncError || "Inbox updates automatically")}</p>
     </aside>
     <section class="chat-panel">
