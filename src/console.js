@@ -1,6 +1,7 @@
 import { hasNetworkRegistration } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
+import { requirePinnedRegistry } from './registry-pin.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
@@ -1037,12 +1038,15 @@ async function refreshLocalNodeHealth() {
 
 async function enrollLocalNode() {
   const info = state.localNodeInfo;
-  const pinnedRegistry = window.NULLADIT_CONFIG?.peerRegistry;
   if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
       !info?.contract_enforcement) return;
-  if (!/^0x[0-9a-fA-F]{40}$/.test(pinnedRegistry || '') ||
-      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '') ||
-      info.peer_registry.toLowerCase() !== pinnedRegistry.toLowerCase()) {
+  let pinnedRegistry;
+  try {
+    pinnedRegistry = requirePinnedRegistry(
+      window.NULLADIT_CONFIG?.peerRegistry,
+      info.peer_registry
+    );
+  } catch {
     state.localNodeMessage = 'Enrollment is disabled: the local node registry does not match an independently configured registry address.';
     renderConsole();
     return;
