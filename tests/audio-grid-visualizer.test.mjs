@@ -152,6 +152,8 @@ test('keeps explicitly shared audio local and active across view changes until s
   const pillarHeights = [];
   const pillarTops = [];
   const gridCoordinates = [];
+  const horizontalWobbles = [];
+  let pathStart = null;
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class AudioContextMock {
@@ -194,8 +196,14 @@ test('keeps explicitly shared audio local and active across view changes until s
       clearRect() {},
       setTransform() {},
       beginPath() {},
-      moveTo(x, y) { gridCoordinates.push([x, y]); },
-      lineTo(x, y) { gridCoordinates.push([x, y]); },
+      moveTo(x, y) { pathStart = [x, y]; gridCoordinates.push([x, y]); },
+      lineTo(x, y) {
+        gridCoordinates.push([x, y]);
+        if (pathStart?.[0] === 0 && x > 0) {
+          const rowBase = Math.round(pathStart[1] / 24) * 24;
+          horizontalWobbles.push(Math.abs(y - rowBase));
+        }
+      },
       stroke() { strokeWidths.push(this.lineWidth); },
       fillRect(x, y, width, height) {
         if (height === 5) { pillarHeights.push(154 - y); pillarTops.push(y); }
@@ -222,8 +230,7 @@ test('keeps explicitly shared audio local and active across view changes until s
     assert.match(login.status.textContent, /settle during quiet pauses/);
     assert.ok(Math.max(...strokeWidths) > 1,
       'detected beat hits should increase the drawn grid-line stroke');
-    const horizontalLineWobble = Math.max(...gridCoordinates.map(([, y]) =>
-      Math.abs(y - Math.round(y / 24) * 24)));
+    const horizontalLineWobble = Math.max(...horizontalWobbles);
     assert.ok(horizontalLineWobble > 8,
       'beat vibration should visibly displace the drawn grid lines');
     assert.ok(Math.max(...pillarHeights) > 10,
@@ -235,12 +242,12 @@ test('keeps explicitly shared audio local and active across view changes until s
     for (let quietFrame = 0; quietFrame < 10; quietFrame += 1) {
       clock += 100;
       gridCoordinates.length = 0;
+      horizontalWobbles.length = 0;
       pillarHeights.length = 0;
       pillarTops.length = 0;
       frameCallback?.();
     }
-    const quietGridWobble = Math.max(...gridCoordinates.map(([, y]) =>
-      Math.abs(y - Math.round(y / 24) * 24)));
+    const quietGridWobble = Math.max(...horizontalWobbles);
     assert.ok(quietGridWobble < 1,
       'grid lines should settle into a calm, straight grid during an audio pause');
     assert.equal(pillarHeights.length, 0,
