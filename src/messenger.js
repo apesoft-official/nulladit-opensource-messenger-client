@@ -289,7 +289,7 @@ export function bindMessenger(state, render, validateSessionWallet) {
     const id=selected;
     if (!id) return;
     const confirmed = window.confirm(
-      'Are you sure you want to withdraw message acceptance from "' + id + '"?\\n\\n' +
+      'Are you sure you want to withdraw message acceptance from "' + id + '"?\n\n' +
       'You will stop accepting messages from this account. They might be notified that you withdrew approval.'
     );
     if (!confirmed) return;
