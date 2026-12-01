@@ -119,6 +119,7 @@ try{
   await paymentReview.waitFor();
   await paymentReview.getByText('Register one NULLADIT messaging account',{exact:true}).waitFor();
   await paymentReview.getByText('ZKsync Era Mainnet · Chain ID 324',{exact:true}).waitFor();
+  await paymentReview.getByText('US$0.00 · fee-exempt (0.0 ETH)',{exact:true}).waitFor();
   await paymentReview.getByText('0x18918563bf8876db7951321ee5ef7318d8685706',{exact:true}).waitFor();
   await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
