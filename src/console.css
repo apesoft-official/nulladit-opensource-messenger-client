@@ -915,3 +915,27 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
 #network-settings [data-copy-network] { margin: 0; min-height: 44px; }
 .bridge-guide { margin: 16px 0; text-align: left; }
 .payment-review-text { white-space: pre-line; overflow-wrap: anywhere; }
+
+
+/* Login grid uses a local simulated beat until the user explicitly shares audio. */
+.audio-grid-visualizer {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.auth-page { position: relative; isolation: isolate; }
+.auth-card { position: relative; z-index: 1; }
+.auth-card .audio-grid-toggle { margin-top: 8px; }
+.auth-card .audio-grid-status {
+  max-width: 360px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-grid-visualizer { display: none; }
+}
