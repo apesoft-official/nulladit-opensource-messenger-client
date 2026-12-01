@@ -347,6 +347,49 @@ export async function registerTesterAccount({
   return result;
 }
 
+async function restoreExistingAccount(provider, wallet, identity) {
+  const record = await loadIdentity(identity);
+  if (!record?.keys?.signing?.privateKey ||
+      !record?.keys?.encryption?.privateKey) {
+    throw new Error('Existing device keys unavailable for gateway recovery.');
+  }
+  const setup = await authenticateSetupWallet(provider, wallet);
+  const publicKeys = await exportPublicKeys(record.keys);
+  const payload = {
+    identity,
+    ...publicKeys,
+    nonce: randomNonce(),
+    expires: Math.floor(Date.now() / 1000) + 120,
+  };
+  const signedRegistration = await signPayload(
+    record.keys.signing.privateKey,
+    registrationDomain,
+    payload,
+  );
+  const result = await post('/setup/restore', {
+    setup_token: setup.setupToken,
+    identity,
+    signed_registration: signedRegistration,
+  });
+  if (result?.restored !== true || result.identity !== identity ||
+      !ADDRESS.test(result.wallet || '') ||
+      result.wallet.toLowerCase() !== wallet.toLowerCase() ||
+      result.registration_verified !== true ||
+      !NONCE.test(result?.session?.token || '') ||
+      !Number.isInteger(result?.session?.expires) ||
+      result.session.expires <= Math.floor(Date.now() / 1000)) {
+    throw new Error('Replacement gateway did not confirm account recovery.');
+  }
+  return {
+    needsRegistration: false,
+    walletOnly: false,
+    restored: true,
+    token: result.session.token,
+    identity,
+    expires: result.session.expires,
+  };
+}
+
 export async function authenticateWallet(provider, wallet, { createAccount = false, accountName = '' } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
@@ -363,8 +406,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (requested && !addressInput && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
     throw new Error('Enter your existing NULLADIT account name');
   }
-  const identities = addressInput ? [] : requested ? [requested] : await listIdentities();
-  if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
+  const savedIdentities = await listIdentities();
+  if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
+  const identities = addressInput ? [] : requested ? [requested] : savedIdentities;
 
   const byWallet = !createAccount && identities.length === 0;
   let selected = null;
@@ -389,6 +433,13 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
+    // A typed account name is not proof that this browser owns its device keys.
+    // Recovery is allowed only for an identity actually present in local storage.
+    const recoverable = requested && !addressInput && savedIdentities.includes(requested)
+      ? requested : !requested && identities.length === 1 ? identities[0] : '';
+    if (recoverable) {
+      return restoreExistingAccount(provider, wallet, recoverable);
+    }
     if (byWallet) throw new Error('The node did not accept wallet-address sign-in. You can also enter your existing NULLADIT account name.');
     if (requested) throw new Error('The node did not accept this account name and wallet. Check both and try again.');
     if (!identities.length) {
