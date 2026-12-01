@@ -761,7 +761,7 @@ function messagingAction() {
     : '<p role="status">Checking wallet registration…</p>';
   if (!state.networkRegistered || state.resumePaidSetup) {
     const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
-    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
+    return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>Open message session</button><button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
   }
   return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
 }
