@@ -71,6 +71,9 @@ const state = {
   localHealthBusy: false,
   localNodeInfo: null,
   localNodeMessage: '',
+  frankfurtHealth: null,
+  nodeDirectoryMessage: 'Independent-node directory has not been checked.',
+  activeNodesBusy: false,
 };
 
 
@@ -195,20 +198,36 @@ function myNodeView() {
 }
 
 function activeNodesView() {
+  const frankfurt = state.frankfurtHealth;
+  const status = frankfurt?.node_enabled ? 'Frankfurt responding' :
+    frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
-        <div>
-          <p class="eyebrow">Network directory</p>
-          <h2>Active Nodes</h2>
-        </div>
-        ${statusPill('Live discovery unavailable', 'warning')}
+        <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
       </div>
-      <article class="card">
-        <h3>No nodes verified in this view</h3>
-        <p>NULLADIT is not connected to a live, independently verified node directory yet. No example relay names or health claims are shown here.</p>
-        <p>Your current messaging session does not prove the identity, availability, or payout configuration of any node.</p>
+      <article class="card selection-card">
+        <label class="toggle-row">
+          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
+          <span><strong>Choose the most reliable eligible node</strong><small>Selection remains unavailable until node discovery and verification are connected.</small></span>
+        </label>
       </article>
+      <div class="node-list">
+        <article class="node-card">
+          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
+            ${statusPill(frankfurt?.node_enabled ? 'Service responding' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+          </div>
+          <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
+          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
+          <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
+        </article>
+        <article class="node-card">
+          <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
+            <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
+            <small>No independent operator names or availability are claimed without a trusted directory or finalized registry response.</small></div>
+        </article>
+      </div>
     </div>
   `;
 }
@@ -244,20 +263,11 @@ function walletView() {
         </small>
       </article>
 
-      <div class="card-grid three">
-        <article class="card balance">
-          <span>$NULL22</span><strong>—</strong><small>See live balances below</small>
-        </article>
-        <article class="card balance">
-          <span>Retirement Bonds</span><strong>—</strong><small>Not connected</small>
-        </article>
-        <article class="card balance">
-          <span>Unclaimed node earnings</span><strong>—</strong>
-          <button disabled>Claim</button>
-        </article>
-      </div>
-
       ${walletReadsView(state, escapeHTML)}
+      <div class="card-grid two">
+        <article class="card balance"><span>Retirement Bonds</span><strong>Unavailable</strong><small>Not connected to a verified bond contract.</small></article>
+        <article class="card balance"><span>Unclaimed node earnings</span><strong>Unavailable</strong><small>No verified rewards ledger is connected.</small></article>
+      </div>
       <article class="card notice">
         <h3>Transfer-tax notice</h3>
         <p>
@@ -825,6 +835,47 @@ window.addEventListener('offline', () => {
 });
 
 
+async function refreshActiveNodes() {
+  if (state.activeNodesBusy) return;
+  state.activeNodesBusy = true;
+  state.frankfurtHealth = null;
+  state.nodeDirectoryMessage = 'Checking Frankfurt. No authenticated independent-node directory is configured in this client build.';
+  renderConsole();
+  try {
+    const origin = window.NULLADIT_CONFIG?.nodeUrl;
+    if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
+      throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
+    }
+    const response = await fetch(new URL('/health', origin), {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
+    const data = await response.json();
+    if (data.service !== 'NULLADIT' || typeof data.node_enabled !== 'boolean' ||
+        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      throw new Error('Frankfurt returned an unrecognized health response.');
+    }
+    const publicMode = data.network_mode === 'public';
+    state.frankfurtHealth = {
+      node: data.node,
+      node_enabled: data.node_enabled && publicMode,
+      statusText: !data.node_enabled
+        ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
+        : publicMode
+          ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
+          : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
+    };
+    state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
+  } catch (error) {
+    state.frankfurtHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
+    state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
+  } finally {
+    state.activeNodesBusy = false;
+    renderConsole();
+  }
+}
+
 async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
@@ -893,6 +944,8 @@ async function enrollLocalNode() {
 
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
+  if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
