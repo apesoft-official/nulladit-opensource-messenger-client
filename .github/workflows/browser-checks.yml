@@ -23,7 +23,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs
-      - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
+      # Test-only dependency: ethers 6.17.0 pins ws 8.21.0 (CVE-2026-45736, CVE-2026-48779).
+      - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.17.0
+      - name: Verify patched test-only WebSocket dependency
+        run: |
+          npm ls ws --all
+          node --input-type=module -e 'import { createRequire } from "node:module"; const fromEthers = createRequire(import.meta.resolve("ethers")); const version = fromEthers("ws/package.json").version; if (version !== "8.21.0") throw new Error("Unexpected ethers ws version: " + version); console.log("Verified ethers ws " + version);'
       - name: Verify preinstalled Chromium
         run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
