@@ -94,6 +94,12 @@ async function runStartupFlow({ remembered }) {
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
+    for (const tab of ['messages','contacts','my-node','active-nodes','wallet','updates','governance','settings']) {
+      await page.locator('[data-tab="'+tab+'"]').click();
+      const signInCount = await page.getByRole('heading',{name:'Messaging sign-in',exact:true}).count();
+      assert.equal(signInCount,tab==='messages'?1:0,'messaging sign-in belongs only to the Messages tab');
+    }
+    await page.locator('[data-tab="messages"]').click();
     assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);
     console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, no signature without a gateway challenge, gateway failure stayed fail-closed`);

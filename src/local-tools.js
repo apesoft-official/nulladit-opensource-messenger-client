@@ -146,12 +146,13 @@ export function bindLocalTools(state,render){
   document.querySelectorAll('[data-remove-wallet]').forEach(button=>button.addEventListener('click',()=>{
     try{const wallet=normalizeWallet(state.wallet);write(wallet,read(wallet).filter(x=>x!==button.dataset.removeWallet));feedback='Local approval removed';}catch(e){feedback=e.message;}render();
   }));
-  const readBalances=async()=>{
+  const readBalances=async({renderOnStart=true}={})=>{
     if(busy||!state.wallet)return;let wallet;
     try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
     const attempt=++generation,provider=state.walletProvider;
     const active=()=>attempt===generation&&state.wallet?.toLowerCase()===wallet;
-    busy=true;feedback='';balances=null;render();
+    busy=true;feedback='';balances=null;
+    if(renderOnStart)render();
     try{
       if(!provider?.request)throw Error('Connected wallet provider unavailable');
       const value=await readWalletBalances(provider,wallet);
@@ -160,14 +161,15 @@ export function bindLocalTools(state,render){
     finally{if(active()){busy=false;render();}}
   };
   document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
-  const refreshQuote=async()=>{
+  const refreshQuote=async({renderOnStart=true}={})=>{
     if(cadQuoteBusy)return;
-    cadQuoteBusy=true;cadQuoteFeedback='';render();
+    cadQuoteBusy=true;cadQuoteFeedback='';
+    if(renderOnStart)render();
     try{cadQuote=await readEthCadSpotQuote();}
     catch(error){cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
     finally{cadQuoteBusy=false;render();}
   };
   document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
-  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote();
-  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
+  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote({renderOnStart:false});
+  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances({renderOnStart:false});
 }

@@ -106,4 +106,16 @@ const importMapTag =
   '<script type="importmap">\n' + JSON.stringify(importMap) + "\n</script>";
 const html = sourceHTML.replace("<!-- NULLADIT_IMPORT_MAP -->", importMapTag);
 await writeFile(path.join(output, "index.html"), html);
+const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter(([, attributes]) => !/\bsrc\s*=/i.test(attributes));
+const scriptHashes = inlineScripts.map(([, , body]) => {
+  const digest = createHash("sha256").update(body.replace(/\r\n?/g, "\n")).digest("base64");
+  return "'sha256-" + digest + "'";
+});
+const headersPath = path.join(output, "_headers");
+const headersTemplate = await readFile(headersPath, "utf8");
+if (!headersTemplate.includes("__SCRIPT_HASHES__")) {
+  throw new Error("Static headers are missing the inline-script CSP hash placeholder.");
+}
+await writeFile(headersPath, headersTemplate.replace("__SCRIPT_HASHES__", scriptHashes.join(" ")));
 console.log("Built static native ESM site into " + output + " without a bundler.");
