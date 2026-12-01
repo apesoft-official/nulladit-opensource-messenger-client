@@ -10,6 +10,7 @@ test('shows simulated beat motion without requesting audio permission; denial ke
   let fillCount = 0;
   let strokeCount = 0;
   let pathPointCount = 0;
+  const gradientStops = [];
   const descriptors = new Map();
   for (const key of ['window', 'navigator', 'ResizeObserver', 'requestAnimationFrame',
     'cancelAnimationFrame', 'performance', 'MediaStream']) {
@@ -59,6 +60,9 @@ test('shows simulated beat motion without requesting audio permission; denial ke
     moveTo() {},
     lineTo() { pathPointCount += 1; },
     stroke() { strokeCount += 1; },
+    createLinearGradient() {
+      return { addColorStop(position, color) { gradientStops.push([position, color]); } };
+    },
   };
   const canvas = {
     width: 0,
@@ -88,6 +92,9 @@ test('shows simulated beat motion without requesting audio permission; denial ke
     assert.ok(fillCount > 0, 'the default simulated beat should draw grid waves');
     assert.ok(strokeCount >= 15, 'horizontal rows and vertical columns should both be redrawn');
     assert.ok(pathPointCount > strokeCount, 'both grid directions should bend into multi-point waves');
+    assert.deepEqual(gradientStops.map(([, color]) => color), [
+      '#00b8a9', '#62a39b', '#c26c69', '#c40000',
+    ], 'the grid should use a continuous teal-to-red gradient');
 
     handlers.click();
     await new Promise(resolve => setImmediate(resolve));
