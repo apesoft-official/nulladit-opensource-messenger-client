@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAmount, readWalletBalances } from '../src/local-tools.js';
+import { formatAmount, formatCadValue, readEthCadSpotQuote, readWalletBalances } from '../src/local-tools.js';
 
 const wallet = '0x36D65A0c504FF318Be9eE6C04531D2ebc8217906';
 const token = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
@@ -14,6 +14,27 @@ test('formats exact ETH values without rounding', () => {
   assert.equal(formatAmount(6470000000000000n), '0.00647');
   assert.equal(formatAmount(0n), '0.0');
   assert.equal(formatAmount(12n, 0), '12');
+});
+
+test('shows a CAD ETH estimate and exact zero, without fabricating a NULL22 price', () => {
+  assert.equal(formatCadValue(6470000000000000n, { amount: '2500.00' }), 'CA$16.18');
+  assert.equal(formatCadValue(0n, null), 'CA$0.00');
+  assert.equal(formatCadValue(1000000000000000000n, null), 'Unavailable');
+});
+
+test('accepts only a valid Coinbase ETH-CAD spot quote', async () => {
+  let request;
+  const quote = await readEthCadSpotQuote(async (url, options) => {
+    request = { url, options };
+    return { ok: true, json: async () => ({ data: { base: 'ETH', currency: 'CAD', amount: '2512.45' } }) };
+  });
+  assert.equal(request.url, 'https://api.coinbase.com/v2/prices/ETH-CAD/spot');
+  assert.equal(request.options.credentials, 'omit');
+  assert.equal(quote.amount, '2512.45');
+  assert.equal(quote.source, 'Coinbase spot');
+  await assert.rejects(readEthCadSpotQuote(async () => ({
+    ok: true, json: async () => ({ data: { base: 'ETH', currency: 'USD', amount: '2500' } })
+  })), /invalid ETH-CAD quote/);
 });
 
 test('reads ETH and verified NULL22 at the same chain snapshot', async () => {

@@ -81,6 +81,9 @@ await page.route('https://node.nulladit.org/**',async route=>{
   else {await route.fulfill({status:404,body:'{}'});return;}
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
 });
+await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
+  status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
+}));
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.equal(await page.locator('#landing-header').isVisible(), false);
@@ -95,6 +98,8 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').click();
+  await page.getByRole('button',{name:'Check my contacts'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
   await page.getByLabel('Wallet to whitelist').fill(other.address);
@@ -110,8 +115,9 @@ try{
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
-    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();}
+    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();await page.getByText(/CAD value:/).first().waitFor();}
   }
+  assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
   assert.equal(await page.locator('#connect-node').count(),0);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);

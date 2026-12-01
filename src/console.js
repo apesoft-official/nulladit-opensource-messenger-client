@@ -4,6 +4,7 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
+import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
 import {
   authenticateWallet, hasGatewayAccount,
   generateNameOffer,
@@ -12,6 +13,7 @@ import {
 } from './session-auth.js';
 
 const registrar = window.NULLADIT_CONFIG?.messagingRegistrar;
+let stopLoginGridVisualizer = null;
 
 const firstWords = [
   'Aurora', 'Birch', 'Boreal', 'Cedar', 'Copper',
@@ -100,7 +102,7 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
+  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -108,7 +110,13 @@ function statusPill(text, tone = 'safe') {
 }
 
 function contactWhitelistView() {
-  if (!state.session) return whitelistView(state, escapeHTML);
+  if (!state.session) return `<div class="content-page"><h2>My contacts</h2>
+    <article class="card"><h3>Check contact approvals</h3>
+      <p>Check your saved NULLADIT contacts and see which ones approved you back. A short wallet-authorized contact session is required to read the server's contact list. This does not open the message inbox.</p>
+      <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
+      <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
+    </article>${whitelistView(state, escapeHTML)}</div>`;
+  }
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
@@ -591,6 +599,7 @@ function authenticationGate() {
 
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card">
         ${logo()}
         <p class="eyebrow">Inviolable conversations</p>
@@ -609,6 +618,8 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
+        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
@@ -895,7 +906,9 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
-    state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
+    const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
+      createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
+    state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
@@ -1044,6 +1057,7 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#retry-registration')?.addEventListener('click', async () => {
     const pending = checkRegistrationStatus();
     renderConsole();
@@ -1117,8 +1131,18 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
+  stopLoginGridVisualizer?.();
+  stopLoginGridVisualizer = null;
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (!state.showAccountSetup) {
+      stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+        root: document.querySelector('.auth-page'),
+        canvas: document.querySelector('#audio-grid-visualizer'),
+        button: document.querySelector('#audio-grid-toggle'),
+        status: document.querySelector('#audio-grid-status'),
+      });
+    }
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1244,7 +1268,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session && state.tab !== 'my-node' ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
+        ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>

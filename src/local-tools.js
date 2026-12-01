@@ -4,7 +4,8 @@ const TOKEN = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
 const TOKEN_SYMBOL = 'NULL22';
 const TOKEN_DECIMALS = 18;
 let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; }
+let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='';
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -79,22 +80,57 @@ export async function readWalletBalances(provider,wallet){
   if(Number.parseInt(finalChain,16)!==324||!Array.isArray(finalAccounts)||!finalAccounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Wallet changed during balance lookup');
   return {
     eth:formatAmount(BigInt(resultHex(ethRaw))),
+    ethRaw:BigInt(resultHex(ethRaw)).toString(),
     token:formatAmount(BigInt(tokenRaw),TOKEN_DECIMALS),
+    tokenRaw:BigInt(tokenRaw).toString(),
     block:blockNumber.toString(),
     checkedAt:new Date().toISOString(),
     contract:TOKEN
   };
 }
 
+export async function readEthCadSpotQuote(fetcher=globalThis.fetch){
+  if(typeof fetcher!=='function')throw Error('CAD price service is unavailable');
+  const response=await fetcher('https://api.coinbase.com/v2/prices/ETH-CAD/spot',{
+    method:'GET',cache:'no-store',credentials:'omit',redirect:'error',
+    headers:{Accept:'application/json'},signal:AbortSignal.timeout(6000)
+  });
+  if(!response?.ok)throw Error('Live ETH-CAD quote is unavailable');
+  const data=(await response.json())?.data;
+  if(data?.base!=='ETH'||data?.currency!=='CAD'||typeof data?.amount!=='string'||
+      !/^\d{1,12}(?:\.\d{1,6})?$/.test(data.amount)||!Number.isFinite(Number(data.amount))||Number(data.amount)<=0){
+    throw Error('Price service returned an invalid ETH-CAD quote');
+  }
+  return {amount:data.amount,source:'Coinbase spot',receivedAt:new Date().toISOString()};
+}
+
+export function formatCadValue(rawBaseUnits,quote){
+  const amount=BigInt(rawBaseUnits);
+  if(amount<0n)throw Error('Invalid balance');
+  if(amount===0n)return 'CA$0.00';
+  if(!quote||typeof quote.amount!=='string'||!/^\d{1,12}(?:\.\d{1,6})?$/.test(quote.amount))return 'Unavailable';
+  const [whole,fraction='']=quote.amount.split('.');
+  const priceMicros=BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,'0'));
+  const microCad=(amount*priceMicros)/(10n**18n);
+  const cents=(microCad+5000n)/10000n;
+  return 'CA$'+(cents/100n).toString()+'.'+(cents%100n).toString().padStart(2,'0');
+}
+
 export function walletReadsView(state,esc){
   const value=balances&&balanceWallet===state.wallet?.toLowerCase()?balances:null;
+  const ethCad=value?formatCadValue(value.ethRaw,cadQuote):'Unavailable';
+  const tokenCad=value?formatCadValue(value.tokenRaw,null):'Unavailable';
+  const cadQuoteLabel=cadQuote?`Indicative ETH spot · ${cadQuote.source} · ${cadQuote.receivedAt}`:
+    (cadQuoteBusy?'Fetching live ETH-CAD quote…':cadQuoteFeedback||'Live ETH-CAD quote unavailable');
   return `<div class="card-grid two wallet-balance-grid">
-    <article class="card balance"><span>ETH · ZKsync Era</span><strong>${esc(value?.eth??'Not checked')}</strong><small>Native balance · chain 324</small></article>
-    <article class="card balance"><span>NULL22</span><strong>${esc(value?.token??'Not checked')}</strong><small>ERC-20 balance · verified symbol and decimals</small></article>
+    <article class="card balance"><span>ETH · ZKsync Era</span><strong>${esc(value?.eth??'Not checked')}</strong><small>Native balance · chain 324</small><small>CAD value: ${esc(ethCad)}</small></article>
+    <article class="card balance"><span>NULL22</span><strong>${esc(value?.token??'Not checked')}</strong><small>ERC-20 balance · verified symbol and decimals</small><small>CAD value: ${esc(tokenCad)}</small></article>
   </div><article class="card local-tools"><h3>Live wallet balances</h3>
     <p>Read-only values from the connected wallet RPC, sampled at one ZKsync Era block. No signature or transaction is requested.</p>
     <button id="read-balances" ${busy?'disabled':''}>${busy?'Reading…':'Refresh balances'}</button>
+    <button id="refresh-cad-quote" class="secondary" ${cadQuoteBusy?'disabled':''}>${cadQuoteBusy?'Refreshing quote…':'Refresh ETH-CAD quote'}</button>
     <p role="status">${esc(feedback|| (value?`Block ${value.block} · checked ${value.checkedAt}`:'Balances have not been checked.'))}</p>
+    <small>${esc(cadQuoteLabel)}. ETH amount is an indicative spot estimate, not a sale quote. NULL22 has no verified CAD market quote; a nonzero balance is shown as unavailable rather than assigned an invented value.</small>
     <small>NULL22 contract: ${esc(TOKEN)}. If the provider cannot verify the network and contract metadata, the balance remains unavailable rather than showing zero.</small>
   </article>`;
 }
@@ -124,5 +160,14 @@ export function bindLocalTools(state,render){
     finally{if(active()){busy=false;render();}}
   };
   document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
+  const refreshQuote=async()=>{
+    if(cadQuoteBusy)return;
+    cadQuoteBusy=true;cadQuoteFeedback='';render();
+    try{cadQuote=await readEthCadSpotQuote();}
+    catch(error){cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
+    finally{cadQuoteBusy=false;render();}
+  };
+  document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
+  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote();
   if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
 }
