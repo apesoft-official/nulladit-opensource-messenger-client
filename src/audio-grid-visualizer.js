@@ -140,10 +140,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     if (typeof context2d.beginPath === 'function' &&
         typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
       const sampleEnergy = (index, count, phase) => analyser
-        ? 0.12 + (smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
-            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0) * 0.42
-        : 0.18 + 0.12 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
-      const displacement = 0.8 + pulse * 4.5 + (analyser ? smoothedEnergy * 1.5 : 0.45);
+        ? 0.28 + (smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0) * 0.52
+        : 0.3 + 0.22 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
+      const displacement = 1.2 + pulse * 7 + (analyser ? smoothedEnergy * 4 : 0.8);
       const stride = Math.max(5, Math.floor(cell / 4));
 
       // Each horizontal row ripples up and down while each vertical column
@@ -159,7 +159,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         }
         context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
         context2d.lineWidth = 0.8 + pulse * 0.35;
-        context2d.globalAlpha = 0.16 + magnitude * 0.28;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27;
         context2d.stroke();
         context2d.globalAlpha = 1;
       }
@@ -174,7 +174,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         }
         context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
         context2d.lineWidth = 0.8 + pulse * 0.35;
-        context2d.globalAlpha = 0.16 + magnitude * 0.28;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27;
         context2d.stroke();
         context2d.globalAlpha = 1;
       }
@@ -194,6 +194,33 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
       context2d.fillRect(x + shift, y, cell - 2, 2);
       context2d.globalAlpha = 1;
     }
+
+    // Soft segmented spectrum bars give the backdrop a familiar 1990s player
+    // feel. Smoothed FFT values keep them visibly responsive without flashing.
+    const barCount = Math.max(12, Math.min(64, Math.ceil(size.width / 20)));
+    const barSlot = size.width / barCount;
+    const barWidth = Math.max(2, barSlot * 0.42);
+    const barMaxHeight = Math.min(88, size.height * 0.14);
+    const baseline = size.height - 6;
+    for (let bar = 0; bar < barCount; bar += 1) {
+      const ratio = bar / Math.max(1, barCount - 1);
+      const frequencyIndex = analyser
+        ? Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(ratio * ratio * smoothedFrequencyData.length))
+        : 0;
+      const level = analyser
+        ? smoothedFrequencyData[frequencyIndex] || 0
+        : 0.12 + 0.28 * ((Math.sin(bar * 0.5 - animationTime * 1.7) + 1) / 2);
+      const barHeight = Math.min(barMaxHeight, barMaxHeight * (0.08 + level * 1.15 + pulse * 0.12));
+      const segments = Math.max(1, Math.floor(barHeight / 8));
+      const x = bar * barSlot + (barSlot - barWidth) / 2;
+      context2d.fillStyle = graphGradient || '#00b8a9';
+      context2d.globalAlpha = 0.28 + Math.min(level, 0.8) * 0.22;
+      for (let segment = 0; segment < segments; segment += 1) {
+        context2d.fillRect(x, baseline - segment * 8 - 5, barWidth, 5);
+      }
+    }
+    context2d.globalAlpha = 1;
     animationFrame = requestAnimationFrame(draw);
   }
 
