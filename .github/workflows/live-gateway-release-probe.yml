@@ -167,9 +167,26 @@ jobs:
             await request('/setup/challenge','OPTIONS');
             const challenge=await request('/setup/challenge','POST',{wallet,chain_id});
             const now=Math.floor(Date.now()/1000);
-            const expected=['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet,'Chain ID: 324','Nonce: '+challenge?.nonce,'Expires: '+challenge?.expires,'No transaction or payment is requested.'].join('\n');
+            const legacy=['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet,'Chain ID: 324','Nonce: '+challenge?.nonce,'Expires: '+challenge?.expires,'No transaction or payment is requested.'].join('\n');
             const normalize=x=>x.replace(/^Wallet: (0x[0-9a-fA-F]{40})$/m,(_,a)=>'Wallet: '+a.toLowerCase());
-            if(!noncePattern.test(challenge?.nonce||'')||!Number.isInteger(challenge?.expires)||challenge.expires<=now||challenge.expires>now+300||typeof challenge?.message!=='string'||normalize(challenge.message)!==expected) throw new Error('Challenge validation failed');
+            if(!noncePattern.test(challenge?.nonce||'')||!Number.isInteger(challenge?.expires)||challenge.expires<=now||challenge.expires>now+300||typeof challenge?.message!=='string') throw new Error('Challenge structure or expiry invalid');
+            const expected=[
+              'NULLADIT — Wallet Access Request',
+              'Action: Start NULLADIT account setup',
+              'Purpose: Open a short-lived setup session so you can choose a messaging account name.',
+              'What this approves: Temporary authorization to continue account setup for this wallet.',
+              'What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.',
+              'Review: Approve only if you opened https://nulladit.org and chose Create account.',
+              'Origin: https://nulladit.org',
+              'Wallet: '+wallet,
+              'Network: ZKsync Era Mainnet (Chain ID: 324)',
+              'Nonce: '+challenge.nonce,
+              'Expires (UTC): '+new Date(challenge.expires*1000).toISOString(),
+            ].join('\n');
+            const message=normalize(challenge.message);
+            const format=message===expected?'current':message===legacy?'legacy':'unknown';
+            console.log(JSON.stringify({setupChallengeFormat:format}));
+            if(format!=='current') throw new Error('Current client challenge validation failed');
             console.log('PASS: fresh wallet-bound expiring challenge; no signature generated before validation');
             await request('/setup/authenticate','OPTIONS');
             await request('/setup/logout','OPTIONS');
