@@ -14,7 +14,6 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
-const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
@@ -80,7 +79,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
-  assert.equal(signed,1);
+  assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
@@ -138,7 +137,7 @@ try{
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   await page.locator('#gateway-health').click();
   await page.getByText('Preview gateway reachable',{exact:true}).waitFor();
-  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,4);
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,2);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -159,7 +158,7 @@ try{
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
   assert.equal(sent,1,'restoring history must not resubmit');
-  assert.equal(signed,6);
+  assert.equal(signed,4);
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
