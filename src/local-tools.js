@@ -110,7 +110,7 @@ export function bindLocalTools(state,render){
   document.querySelectorAll('[data-remove-wallet]').forEach(button=>button.addEventListener('click',()=>{
     try{const wallet=normalizeWallet(state.wallet);write(wallet,read(wallet).filter(x=>x!==button.dataset.removeWallet));feedback='Local approval removed';}catch(e){feedback=e.message;}render();
   }));
-  const read=async()=>{
+  const readBalances=async()=>{
     if(busy||!state.wallet)return;let wallet;
     try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
     const attempt=++generation,provider=state.walletProvider;
@@ -123,6 +123,6 @@ export function bindLocalTools(state,render){
     }catch(e){if(active()){balances=null;balanceWallet='';feedback=e.message||'Balance lookup failed';}}
     finally{if(active()){busy=false;render();}}
   };
-  document.querySelector('#read-balances')?.addEventListener('click',()=>void read());
-  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void read();
+  document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
+  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
 }
