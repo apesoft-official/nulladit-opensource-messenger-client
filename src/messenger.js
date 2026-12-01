@@ -1,3 +1,4 @@
+import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
@@ -17,28 +18,23 @@ function stopPolling() {
 function archiveKey() { return contactScope + ':sent-ciphertext'; }
 const validSequence = n => Number.isSafeInteger(n) && n >= 0;
 function ordered(items) {
-  return [...items].sort((a,b) => {
-    const x=validSequence(a.sequence), y=validSequence(b.sequence);
-    if(x && y) return a.sequence-b.sequence;
-    if(x!==y) return x?-1:1;
-    return 0; // legacy entries have no reliable cross-direction sequence
-  });
+  return [...items].sort(compareMessages);
 }
 function nodeLabel() {
   const url=nodeBase();
   return url.origin==='https://node.nulladit.org' ? 'Apesoft Frankfurt 001' : url.host;
 }
 function receiptLabel(m) {
-  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(validSequence(m.sequence)?'':' · Legacy history (position unknown)');
+  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(m.order ? ' · Era block '+m.order.height : ' · Legacy history (block unknown)');
 }
 function readArchive() {
   const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');
   if (!Array.isArray(entries) || entries.length > 5000) throw Error('Invalid local sent archive');
   return entries;
 }
-async function saveSent(api, peer, message, sequence, scope) {
+async function saveSent(api, peer, message, sequence, scope, order) {
   const keys = await exportPublicKeys(api.keys);
-  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence}), api.identity, api.identity);
+  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence,order}), api.identity, api.identity);
   const key=scope+':sent-ciphertext';
   const append = () => {
     const entries=JSON.parse(localStorage.getItem(key)||'[]');
@@ -62,7 +58,7 @@ function paintConversation() {
     receipt.textContent = receiptLabel(m);
     row.append(bubble,receipt); fragment.append(row);
   }
-  if (history.some(m=>m.peer===selected&&!validSequence(m.sequence))) { const p=document.createElement('p'); p.textContent='Legacy messages without a recorded sequence are shown separately at the end; their original position cannot be verified.'; fragment.prepend(p); }
+  if (history.some(m=>m.peer===selected&&!m.order)) { const p=document.createElement('p'); p.textContent='Earlier messages have no recorded Era block.'; fragment.prepend(p); }
   if (!selected) { const p=document.createElement('p'); p.textContent='Select a conversation, or add a contact in Whitelist.'; fragment.append(p); }
   body.replaceChildren(fragment);
   body.scrollTop = nearBottom ? body.scrollHeight : offset;
@@ -75,7 +71,7 @@ async function synchronize(api, active) {
       try {
         const item=JSON.parse(await api.decrypt(envelope));
         if (typeof item.peer==='string' && typeof item.text==='string' && Array.from(item.text).length <= MAX_MESSAGE_CHARACTERS && contacts.has(item.peer))
-          saved.push({peer:item.peer,text:item.text,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
+          saved.push({peer:item.peer,text:item.text,order:item.order,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
       } catch { /* corrupt local archive entry is not trusted */ }
     }
     if (!active()) return;
@@ -90,7 +86,7 @@ async function synchronize(api, active) {
   for (const [i,envelope] of result.messages.entries()) {
     if (!active()) return;
     if (!contacts.has(envelope.sender)) continue;
-    try { const text=await api.decrypt(envelope); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,mine:false,text,sequence:hasSequence?sequences[i]:null}); }
+    try { const {text,order}=decodeBody(await api.decrypt(envelope)); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,mine:false,text,order,sequence:hasSequence?sequences[i]:null}); }
     catch { /* individual corrupt envelopes must not block other messages */ }
   }
   if (!active()) return;
@@ -192,7 +188,7 @@ export function messengerView(state, esc) {
     <section class="chat-panel">
       <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2></header>
       <div class="chat-body">
-        ${history.some(m=>m.peer===selected&&!validSequence(m.sequence))?'<p>Legacy messages without a recorded sequence are shown at the end; their original position cannot be verified.</p>':''}
+        ${history.some(m=>m.peer===selected&&!m.order)?'<p>Earlier messages have no recorded Era block.</p>':''}
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a conversation, or add a contact in Whitelist.</p>' : ''}
       </div>
@@ -302,11 +298,13 @@ export function bindMessenger(state, render, validateSessionWallet) {
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
       const scope=contactScope;
-      const result=await api.send(id,key,message);
+      const order = await observeEra(state.walletProvider);
+      if (!active()) return;
+      const result=await api.send(id,key,message,order);
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
       const sequence=validSequence(result.index)?result.index:null;
-      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
-      try { await saveSent(api,id,message,sequence,scope); }
+      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence,order}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
+      try { await saveSent(api,id,message,sequence,scope,order); }
       catch { if(active()) feedback='Message accepted by node, but local history could not be saved. Do not resend automatically.'; }
     });
   });

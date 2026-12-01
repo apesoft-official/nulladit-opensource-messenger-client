@@ -24,6 +24,7 @@ await page.addInitScript(({address,other,kind})=>{
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
+    if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
     if(method==='personal_sign')return window.testSign(...params);
@@ -176,6 +177,7 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
+  await page.getByText(/Era block 4660/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();

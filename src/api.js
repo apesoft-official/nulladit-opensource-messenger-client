@@ -1,3 +1,4 @@
+import { encodeBody } from './message-order.js';
 import {
   exportPublicKeys,
   signPayload,
@@ -124,7 +125,7 @@ export class NulladitClient {
     return this.post('/contacts', { signed });
   }
 
-  async send(recipient, trustedEncryptionPublicKey, text) {
+  async send(recipient, trustedEncryptionPublicKey, text, order) {
     if (typeof text !== 'string' || !text.trim()) {
       throw new Error('Message required');
     }
@@ -137,7 +138,7 @@ export class NulladitClient {
 
     const envelope = await encryptMessage(
       trustedEncryptionPublicKey,
-      text,
+      order ? encodeBody(text, order) : text,
       this.identity,
       recipient
     );
