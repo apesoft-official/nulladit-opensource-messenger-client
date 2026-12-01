@@ -10,6 +10,8 @@ import {
   revokeSession, revokeSetupSession
 } from './session-auth.js';
 
+const registrar = window.NULLADIT_CONFIG?.messagingRegistrar;
+
 const firstWords = [
   'Aurora', 'Birch', 'Boreal', 'Cedar', 'Copper',
   'Frost', 'Granite', 'Maple', 'Misty', 'Northern',
@@ -438,7 +440,7 @@ let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
 
-const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. This client currently supports fee-exempt registration only.';
+const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 
 async function showRegistrationPrice(output) {
   const provider = state.walletProvider;
@@ -779,6 +781,10 @@ async function connectNodeSession(createAccount = false, accountName = '') {
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
+      if (registrar && result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
+        await revokeSetupSession(result.setupToken);
+        throw Error('Gateway is not ready for this registration contract. No payment requested.');
+      }
       state.needsRegistration = true;
       state.setupToken = result.setupToken;
       state.setupExpires = result.setupExpires;
@@ -979,6 +985,11 @@ export function renderConsole() {
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
         try {
+          if (registrar) {
+            const { registerOnEra } = await import('./registration-payment.js');
+            await registerOnEra(state.walletProvider, state.wallet, registrar, message => window.confirm(message));
+            if (attempt !== authGeneration) return;
+          }
           const result = await registerTesterAccount({
             provider: state.walletProvider,
             wallet: state.wallet,
@@ -1044,7 +1055,7 @@ export function renderConsole() {
           <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p>${state.walletError ? '<label for="existing-account-name">Wallet address or existing account name</label><input id="existing-account-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64">' : ''}<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">Start fee-exempt account setup</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p>${state.walletError ? '<label for="existing-account-name">Wallet address or existing account name</label><input id="existing-account-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64">' : ''}<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>

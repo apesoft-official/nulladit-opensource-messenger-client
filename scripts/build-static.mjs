@@ -60,10 +60,12 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
 }
 await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
 
+const registrar = process.env.NULLADIT_MESSAGING_REGISTRAR || '';
+if (registrar && !/^0x[0-9a-fA-F]{40}$/.test(registrar)) throw Error('Invalid messaging registrar');
 const configValue = JSON.stringify(nodeURL).replaceAll("<", "\\u003c");
 await writeFile(
   path.join(output, "nulladit-config.js"),
-  "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue + " });\n",
+  "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue + ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
 );
 
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
