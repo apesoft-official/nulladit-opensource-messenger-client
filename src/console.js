@@ -116,7 +116,6 @@ function contactWhitelistView() {
       <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
       <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
     </article>${whitelistView(state, escapeHTML)}</div>`;
-  }
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
