@@ -810,15 +810,6 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -828,9 +819,9 @@ async function connectBrowserWallet() {
       throw new Error('Wallet did not provide a valid address');
     }
 
-    if (!accountPickerAvailable && !window.confirm(
-      'Connect NULLADIT with this address?\n' + wallet +
-      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
+    if (!window.confirm(
+      'Connect NULLADIT with this wallet address?\n' + wallet +
+      '\nCheck that this is the intended address. Cancel to choose another account in your wallet.'
     )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
