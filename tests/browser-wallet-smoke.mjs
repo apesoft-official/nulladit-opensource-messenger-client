@@ -84,7 +84,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').click();
-  assert.equal(signed,2);
+  assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(unlockMessages.length,2);
   for (const message of unlockMessages) {
     assert.match(message, /Purpose: Prove control of this wallet/);
