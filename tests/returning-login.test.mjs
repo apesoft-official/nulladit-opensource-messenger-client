@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { requirePinnedRegistry } from '../src/registry-pin.js';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
@@ -137,4 +138,13 @@ test('wallet sign-in opens chat when the authenticated identity has local keys',
   const result = await f.auth(f.provider, A);
   assert.equal(result.identity, 'alice');
   assert.equal(result.walletOnly, false);
+});
+
+
+test('local enrollment registry address must match the independent pin', () => {
+  const pinned = '0x1234567890123456789012345678901234567890';
+  assert.equal(requirePinnedRegistry(pinned, pinned.toLowerCase()), pinned);
+  assert.throws(() => requirePinnedRegistry(pinned, '0x2234567890123456789012345678901234567890'));
+  assert.throws(() => requirePinnedRegistry(undefined, pinned));
+  assert.throws(() => requirePinnedRegistry(pinned, 'malformed'));
 });
