@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,14 +73,21 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
 }
 await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
 
-const installer = Buffer.concat(await Promise.all(["00", "01"].map(part =>
-  readFile(path.join(root, "release-assets", "windows-0.1.13.part" + part))
+const installerParts = (await readdir(path.join(root, "release-assets")))
+  .filter(name => /^windows-0\.1\.15\.part\d+$/.test(name))
+  .sort();
+if (installerParts.length < 2) throw Error("Windows preview installer parts are missing.");
+const installer = Buffer.concat(await Promise.all(installerParts.map(part =>
+  readFile(path.join(root, "release-assets", part))
 )));
-if (createHash("sha256").update(installer).digest("hex") !== "6a25bf12c4b3878c7168ab47e92aa258987283bc427399002121574176e0f91c") {
+const installerSHA256 = "b0af9ec1fc1e46674b3e73d696323f1d88a6aff0f28caecc76c2fcf6999e4e43";
+if (createHash("sha256").update(installer).digest("hex") !== installerSHA256) {
   throw Error("Windows preview installer checksum mismatch.");
 }
 await mkdir(path.join(output, "downloads"), { recursive: true });
-await writeFile(path.join(output, "downloads", "NULLADIT-0.1.13.exe"), installer);
+const installerPath = path.join(output, "downloads", "NULLADIT-0.1.15.exe");
+await writeFile(installerPath, installer);
+await writeFile(installerPath + ".sha256", installerSHA256 + "  NULLADIT-0.1.15.exe\n");
 
 const registrar = process.env.NULLADIT_MESSAGING_REGISTRAR ?? '0x18918563bf8876db7951321ee5ef7318d8685706';
 if (!/^0x[0-9a-fA-F]{40}$/.test(registrar)) throw Error('Invalid messaging registrar');
