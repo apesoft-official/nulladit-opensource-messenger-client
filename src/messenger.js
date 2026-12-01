@@ -2,7 +2,7 @@ import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
-import { sealHistoryRecovery, openHistoryRecovery } from './history-recovery.js';
+import { sealHistoryRecovery, openHistoryRecovery, base64DecodedLength } from './history-recovery.js';
 import { nodeBase } from './session-auth.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
@@ -220,7 +220,7 @@ export function bindRecovery(state, validateWallet) {
     const previous = await gateway('read');
     if (previous.package) throw Error('A gateway backup already exists. Save a copy before deleting or replacing it.');
     const sealed = await sealHistoryRecovery({account, revision: previous.revision + 1, messages, recoverySecret: passphrase});
-    if (sealed.ciphertext.length > 4 * Math.ceil(47000 / 3)) throw Error('This backup exceeds gateway capacity. Save it to an encrypted file.');
+    if (base64DecodedLength(sealed.ciphertext) > 47000) throw Error('This backup exceeds gateway capacity. Save it to an encrypted file.');
     await gateway('save', {previous_revision: previous.revision, package: sealed});
     if (active()) result.textContent = 'Encrypted backup saved to your gateway.';
   }));
