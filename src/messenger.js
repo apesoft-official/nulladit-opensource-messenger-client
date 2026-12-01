@@ -167,13 +167,15 @@ export function messengerView(state, esc) {
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
-      <p>Your account: <strong>${esc(state.identity)}</strong></p>
+      <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
-      <p>Exchange account IDs and encryption keys through an independently trusted channel. Both users must approve each other.</p>
+      <p>Share your ID and public encryption key with your contact through a trusted channel. To add them, enter the details they share with you. Both of you must approve each other.</p>
       <form id="contact-form" class="contact-form">
-        <input name="identity" aria-label="Contact account" placeholder="Permanent account ID" required maxlength="32">
-        <input name="key" aria-label="Verified public encryption key" placeholder="Public encryption key" required maxlength="44">
+        <label for="contact-permanent-id">Their permanent account ID</label>
+        <input id="contact-permanent-id" name="identity" placeholder="Paste their account ID" required maxlength="32">
+        <label for="contact-public-key">Their public encryption key</label>
+        <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required maxlength="44">
         <label><input type="checkbox" name="verified" required> I verified this key independently</label>
         <button ${disabled}>Approve contact</button>
       </form>
