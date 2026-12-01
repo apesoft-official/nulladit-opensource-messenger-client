@@ -21,7 +21,12 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
       await read(registrar,'0x61d027b3') !== BigInt(treasury)) throw Error('Registrar configuration mismatch.');
   const lookup = '0x38463969' + word(wallet);
   const pendingKey = ['nulladit-registration', 324, registrar.toLowerCase(), wallet.toLowerCase()].join(':');
-  if (await read(registrar,lookup,'finalized')) {
+  if (await read(registrar,lookup)) {
+    // A finalized block may predate the registrar deployment.
+    const code = await provider.request({method:'eth_getCode', params:[registrar,'finalized']});
+    if (code === '0x' || !await read(registrar,lookup,'finalized')) {
+      throw Error('Payment recorded. Wait for finality and retry without paying again.');
+    }
     localStorage.removeItem(pendingKey);
     return;
   }
@@ -31,7 +36,6 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
     if (receipt?.status !== '0x0') throw Error('Registration is awaiting confirmation: ' + pending);
     localStorage.removeItem(pendingKey);
   }
-  if (await read(registrar,lookup)) throw Error('Payment recorded. Wait for finality and retry without paying again.');
   const exemption = await read(registrar,'0x398daa85' + word(wallet));
   if (exemption > 1n) throw Error('Invalid exemption response.');
   const fee = exemption ? 0n : await read(pricing,'0x5b9d2b61');
