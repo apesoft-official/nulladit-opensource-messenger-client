@@ -390,6 +390,23 @@ async function restoreExistingAccount(provider, wallet, identity) {
   };
 }
 
+// Some existing messaging accounts predate the on-chain registrar.
+export async function hasGatewayAccount(wallet) {
+  const identities = await listIdentities();
+  for (const identity of [...identities, null]) {
+    try {
+      const challenge = await post('/wallet/login/challenge', {
+        wallet, ...(identity ? {identity} : {})
+      });
+      validateChallenge(challenge, identity || 'Existing account linked to this wallet', wallet);
+      return true;
+    } catch (error) {
+      if (error.status !== 403) throw error;
+    }
+  }
+  return false;
+}
+
 export async function authenticateWallet(provider, wallet, { createAccount = false } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
@@ -406,11 +423,13 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   // On a fresh browser, the gateway locates an existing account from the
   // connected wallet. The user never has to type a public account name.
-  const byWallet = !createAccount && identities.length === 0;
+  let byWallet = !createAccount && identities.length === 0;
   let selected = null;
   let challenge = null;
 
-  for (const identity of byWallet ? ['Existing account linked to this wallet'] : identities) {
+  for (const candidate of createAccount ? identities : [...identities, null]) {
+    byWallet = candidate === null;
+    const identity = candidate || 'Existing account linked to this wallet';
     try {
       const result = await post('/wallet/login/challenge', {
         ...(byWallet ? {} : {identity}),

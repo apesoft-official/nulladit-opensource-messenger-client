@@ -111,7 +111,8 @@ try{
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
   assert.equal(await page.locator('#connect-node').count(),0);
-  assert.equal(requests.includes('/wallet/login/challenge'),false);
+  assert.equal(requests.includes('/wallet/login'),false);
+  assert.equal(signed,0);
   await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();

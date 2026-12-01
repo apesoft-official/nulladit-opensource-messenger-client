@@ -5,7 +5,7 @@ import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLoca
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import {
-  authenticateWallet,
+  authenticateWallet, hasGatewayAccount,
   generateNameOffer,
   registerTesterAccount,
   revokeSession, revokeSetupSession
@@ -754,7 +754,7 @@ async function checkRegistrationStatus() {
   state.networkRegistered = null;
   state.registrationReadError = false;
   try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
+    const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
     if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
   } catch {
     if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;

@@ -44,7 +44,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,setWallet:w=>wallet=w};
+  return {lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
@@ -63,7 +63,18 @@ test('fresh wallet lookup needs no separately entered account name', async () =>
   assert.deepEqual(f.calls, ['/wallet/login/challenge','/wallet/login']);
   assert.equal(f.signs(), 1);
 });
-test('all 403 mismatches never enter setup',async()=>{const f=await fixture({identities:['bob','carol']});await assert.rejects(f.auth(f.provider,A),/gateway rejected the saved messaging identities/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);assert.equal(f.signs(),0);});
+test('wallet lookup succeeds when saved identities belong to other accounts',async()=>{
+  const f=await fixture({identities:['bob','carol']});
+  assert.equal(await f.lookup(A),true);
+  assert.equal(f.signs(),0);
+  assert.equal((await f.auth(f.provider,A)).identity,'alice');
+});
+test('unmatched legacy lookup never starts setup or signs',async()=>{
+  const f=await fixture({status:403,identities:[]});
+  assert.equal(await f.lookup(A),false);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
+});
 test('wrong local identity is skipped, matching account selected',async()=>{const f=await fixture({identities:['bob','alice']});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.signs(),1);});
 test('rate limit and server error fail closed',async()=>{for(const status of [429,500,404]){const f=await fixture({status});await assert.rejects(f.auth(f.provider,A),new RegExp(String(status)));assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);}});
 test('missing existing keys never requests signature or generates replacements',async()=>{const f=await fixture({missingKeys:true});await assert.rejects(f.auth(f.provider,A),/device keys unavailable/);assert.equal(f.signs(),0);});
