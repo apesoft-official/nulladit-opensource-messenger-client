@@ -66,7 +66,7 @@ export function accountSnapshotView(state, esc) {
         ${messages.map(() => '<div class="message"><div class="bubble">Encrypted message · device key required</div></div>').join('')}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>
-      <p role="status">To read message text or send a reply, open the original browser profile at the same site address where you created your messaging keys.</p>
+      <p role="status">This browser profile stores your private identity keys in IndexedDB as non-exportable WebCrypto keys. Another browser can show your encrypted inbox, but cannot decrypt those messages. Secure device transfer or recovery is not available yet.</p>
     </section></div>`;
 }
 
