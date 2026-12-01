@@ -10,6 +10,10 @@ const CAPTURE_OPTIONS = Object.freeze({
   surfaceSwitching: 'exclude',
 });
 
+// Keep 35% of the original audio-driven visual intensity after the requested
+// 50% dampening plus a further 15 percentage points.
+const AUDIO_RESPONSE_GAIN = 0.35;
+
 let retainedCapture = null;
 let activeStopAudio = null;
 let activeAudioUI = null;
@@ -43,10 +47,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   let frequencyData = null;
   let smoothedFrequencyData = null;
   let smoothedEnergy = 0;
-  let smoothedVoiceEnergy = 0;
-  const logoLink = root.querySelector?.('.brand-home') || null;
+  let audioActivity = 0;
   let smoothedBass = 0;
   let visualPulse = 0;
+  let visualTime = 0;
   let lastDrawTime = performance.now();
 
   function clearCanvas() {
@@ -87,9 +91,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     frequencyData = null;
     smoothedFrequencyData = null;
     smoothedEnergy = 0;
-    smoothedVoiceEnergy = 0;
-    logoLink?.style.setProperty('--loon-beak-open', '0');
-    logoLink?.style.setProperty('--loon-beak-offset', '0px');
+    audioActivity = 0;
     smoothedBass = 0;
     previousEnergy = 0;
     if (activeAudioUI) {
@@ -118,19 +120,6 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         smoothedFrequencyData = new Float32Array(analyser.frequencyBinCount);
       }
       analyser.getByteFrequencyData(frequencyData);
-      // Approximate a singing beak from local midrange energy. This is not
-      // speech recognition and never extracts, stores, or sends lyrics.
-      const binWidth = audioContext.sampleRate / analyser.fftSize;
-      const firstVoiceBin = Math.max(1, Math.floor(300 / binWidth));
-      const lastVoiceBin = Math.min(frequencyData.length - 1, Math.ceil(3000 / binWidth));
-      let voiceEnergy = 0;
-      for (let i = firstVoiceBin; i <= lastVoiceBin; i += 1) voiceEnergy += frequencyData[i] / 255;
-      voiceEnergy /= Math.max(1, lastVoiceBin - firstVoiceBin + 1);
-      const voiceEasing = 1 - Math.exp(-deltaMs / (voiceEnergy > smoothedVoiceEnergy ? 55 : 130));
-      smoothedVoiceEnergy += (voiceEnergy - smoothedVoiceEnergy) * voiceEasing;
-      const beakOpen = Math.max(0, Math.min(1, (smoothedVoiceEnergy - 0.06) * 3.2));
-      logoLink?.style.setProperty('--loon-beak-open', beakOpen.toFixed(3));
-      logoLink?.style.setProperty('--loon-beak-offset', `${(beakOpen * 3.5).toFixed(2)}px`);
       const bassLimit = Math.min(9, frequencyData.length);
       for (let i = 1; i < bassLimit; i += 1) energy += frequencyData[i] / 255;
       energy /= Math.max(1, bassLimit - 1);
@@ -145,7 +134,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       let smoothEnergy = 0;
       let smoothBass = 0;
       const attack = 1 - Math.exp(-deltaMs / 28);
-      const release = 1 - Math.exp(-deltaMs / 210);
+      const release = 1 - Math.exp(-deltaMs / 110);
       for (let i = 0; i < frequencyData.length; i += 1) {
         const value = frequencyData[i] / 255;
         const easing = value > smoothedFrequencyData[i] ? attack : release;
@@ -157,6 +146,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       }
       smoothedEnergy = smoothEnergy / Math.max(1, frequencyData.length - 1);
       smoothedBass = smoothBass / Math.max(1, bassLimit - 1);
+      const rawActivity = Math.max(smoothedBass * 1.2, smoothedEnergy * 3.2);
+      const gatedActivity = rawActivity < 0.035 ? 0 : Math.min(1, (rawActivity - 0.035) * 2.2);
+      const activityRelease = gatedActivity > audioActivity ? 35 : 95;
+      audioActivity += (gatedActivity - audioActivity) * (1 - Math.exp(-deltaMs / activityRelease));
     } else if (now - lastBeat >= beatPeriod) {
       lastBeat = now;
       beatPeriod = 360 + Math.random() * 480;
@@ -167,11 +160,17 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     const cell = 24;
     const columns = Math.max(1, Math.ceil(size.width / cell));
     const rows = Math.max(1, Math.ceil(size.height / cell));
-    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / 650) * beatStrength * 0.65;
-    const pulseTime = pulseTarget > visualPulse ? 170 : 480;
+    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / (analyser ? 320 : 650)) *
+      beatStrength * 0.65 * (analyser ? audioActivity : 1);
+    const pulseTime = pulseTarget > visualPulse ? 55 : (analyser ? 135 : 480);
     visualPulse += (pulseTarget - visualPulse) * (1 - Math.exp(-deltaMs / pulseTime));
     const pulse = Math.max(0, visualPulse);
-    const animationTime = now / 1000;
+    const renderedPulse = analyser ? pulse * AUDIO_RESPONSE_GAIN : pulse;
+    const distortionIntensity = analyser
+      ? Math.max(audioActivity, Math.min(1, smoothedBass * 0.7 + pulse * 0.8))
+      : 0;
+    visualTime += deltaMs / 1000 * (1 - distortionIntensity * AUDIO_RESPONSE_GAIN * 0.72);
+    const animationTime = analyser ? visualTime : now / 1000;
 
     let graphGradient = null;
     if (typeof context2d.createLinearGradient === 'function') {
@@ -184,16 +183,18 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     if (typeof context2d.beginPath === 'function' &&
         typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
       const sampleEnergy = (index, count, phase) => analyser
-        ? 0.18 + (smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+        ? ((smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
             Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0) * 0.38 +
-            smoothedBass * 0.34 + smoothedEnergy * 0.2
+            smoothedBass * 0.34 + smoothedEnergy * 0.2) * audioActivity
         : 0.3 + 0.22 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
-      const displacement = 1.2 + pulse * 7 +
-        (analyser ? smoothedBass * 12 + smoothedEnergy * 6 : 0.8 + pulse * 3);
+      const displacement = analyser
+        ? (pulse * 7 + smoothedBass * 12 + smoothedEnergy * 6) * audioActivity
+        : 1.2 + pulse * 7 + 0.8 + pulse * 3;
       // Give detected transients a fast oscillation so the drawn grid lines
       // visibly shiver on the hit, in both the horizontal and vertical axes.
       const hitVibration = Math.sqrt(pulse) *
-        (analyser ? 6 + smoothedBass * 22 + smoothedEnergy * 10 : 5);
+        (analyser ? 6 + smoothedBass * 22 + smoothedEnergy * 10 : 5) *
+        (analyser ? audioActivity : 1);
       const stride = Math.max(5, Math.floor(cell / 4));
 
       // Each horizontal row ripples up and down while each vertical column
@@ -204,14 +205,16 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         for (let x = 0; x <= size.width; x += stride) {
           const ripple = Math.sin(x / cell * 0.38 - animationTime * 1.2 + row * 0.28);
           const hitWave = Math.sin(animationTime * 38 + x / cell * 1.7 + row * 2.1);
-          const y = row * cell + ripple * displacement * magnitude +
+          const offset = ripple * displacement * magnitude +
             hitWave * hitVibration * (0.45 + magnitude * 0.9);
+          const y = row * cell + (analyser ? offset * AUDIO_RESPONSE_GAIN : offset);
           if (x === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
         context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
-        context2d.lineWidth = 0.9 + pulse * 1.1;
-        context2d.globalAlpha = 0.2 + magnitude * 0.27;
+        context2d.lineWidth = 0.9 + renderedPulse * 1.1;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27 *
+          (analyser ? AUDIO_RESPONSE_GAIN : 1);
         context2d.stroke();
         context2d.globalAlpha = 1;
       }
@@ -221,14 +224,16 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         for (let y = 0; y <= size.height; y += stride) {
           const ripple = Math.sin(y / cell * 0.38 - animationTime * 1.2 + column * 0.28);
           const hitWave = Math.sin(animationTime * 38 + y / cell * 1.7 + column * 2.1);
-          const x = column * cell + ripple * displacement * magnitude +
+          const offset = ripple * displacement * magnitude +
             hitWave * hitVibration * (0.45 + magnitude * 0.9);
+          const x = column * cell + (analyser ? offset * AUDIO_RESPONSE_GAIN : offset);
           if (y === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
         context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
-        context2d.lineWidth = 0.8 + pulse * 0.35;
-        context2d.globalAlpha = 0.2 + magnitude * 0.27;
+        context2d.lineWidth = 0.8 + renderedPulse * 0.35;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27 *
+          (analyser ? AUDIO_RESPONSE_GAIN : 1);
         context2d.stroke();
         context2d.globalAlpha = 1;
       }
@@ -240,11 +245,13 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         ? Math.max(smoothedEnergy * 0.8, smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
             Math.floor((column / columns) * smoothedFrequencyData.length))] || 0)
         : 0.08 + wave * 0.12;
-      const shift = magnitude * (2 + pulse * 5);
+      const shift = magnitude * (2 + pulse * 5) *
+        (analyser ? AUDIO_RESPONSE_GAIN : 1);
       const y = ((column * 7) % rows) * cell + wave * (cell - 3);
       const x = column * cell;
       context2d.fillStyle = graphGradient || '#00b8a9';
-      context2d.globalAlpha = 0.08 + magnitude * 0.18;
+      context2d.globalAlpha = 0.08 + magnitude * 0.18 *
+        (analyser ? AUDIO_RESPONSE_GAIN : 1);
       context2d.fillRect(x + shift, y, cell - 2, 2);
       context2d.globalAlpha = 1;
     }
@@ -254,7 +261,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     const barCount = Math.max(12, Math.min(64, Math.ceil(size.width / 20)));
     const barSlot = size.width / barCount;
     const barWidth = Math.max(2, barSlot * 0.42);
-    const barMaxHeight = Math.min(110, size.height * 0.28);
+    const barMaxHeight = Math.max(0, size.height - 6);
     const baseline = size.height - 6;
     for (let bar = 0; bar < barCount; bar += 1) {
       const ratio = bar / Math.max(1, barCount - 1);
@@ -263,9 +270,12 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
             Math.floor(ratio * ratio * smoothedFrequencyData.length))
         : 0;
       const level = analyser
-        ? Math.min(1, (smoothedFrequencyData[frequencyIndex] || 0) * 1.8 + smoothedBass * 0.35 + pulse * 0.25)
+        ? Math.min(1, (((smoothedFrequencyData[frequencyIndex] || 0) * 1.8 + smoothedBass * 0.35) * audioActivity + pulse * 0.18) * AUDIO_RESPONSE_GAIN)
         : 0.12 + 0.28 * ((Math.sin(bar * 0.5 - animationTime * 1.7) + 1) / 2);
-      const barHeight = Math.min(barMaxHeight, barMaxHeight * (0.12 + level * 1.5 + pulse * 0.24));
+      const barHeight = analyser
+        ? Math.min(barMaxHeight, barMaxHeight * (level * 1.5 + renderedPulse * 0.2))
+        : Math.min(barMaxHeight, barMaxHeight * (0.12 + level * 1.5 + pulse * 0.24));
+      if (analyser && barHeight < 2) continue;
       const segments = Math.max(1, Math.floor(barHeight / 8));
       const x = bar * barSlot + (barSlot - barWidth) / 2;
       context2d.fillStyle = graphGradient || '#00b8a9';
@@ -321,7 +331,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       );
       button.textContent = 'Stop music response';
       button.setAttribute('aria-pressed', 'true');
-      status.textContent = 'Responding to shared audio locally; the loon’s beak follows midrange sound. Lyrics are not transcribed. Audio is not recorded or sent.';
+      status.textContent = 'Responding to shared audio locally; grid and pillars settle during quiet pauses. Audio is not recorded or sent.';
       if (!animationFrame) animationFrame = requestAnimationFrame(draw);
     } catch (error) {
       stopAudio(error?.name === 'NotAllowedError'
@@ -349,7 +359,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   if (motionPreference.matches) {
     status.textContent = 'Reduced motion is enabled, so the grid stays still. No audio is captured.';
   } else if (analyser) {
-    status.textContent = 'Responding to shared audio locally. Audio is not recorded or sent.';
+    status.textContent = 'Responding to shared audio locally; grid and pillars settle during quiet pauses. Audio is not recorded or sent.';
     animationFrame = requestAnimationFrame(draw);
   } else if (simulateWhenIdle) {
     status.textContent = 'Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.';

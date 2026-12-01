@@ -101,8 +101,24 @@ function escapeHTML(value) {
   })[char]);
 }
 
+const SUPPORT_UNLOCK_KEY = 'nulladit.support-unlocked';
+
+function supportUnlocked() {
+  try { return localStorage.getItem(SUPPORT_UNLOCK_KEY) === '1'; } catch { return false; }
+}
+
+function rememberSignedTransaction() {
+  try { localStorage.setItem(SUPPORT_UNLOCK_KEY, '1'); } catch {}
+}
+
+function technicalSupportLink() {
+  return supportUnlocked()
+    ? '<a class="persistent-support-link" href="mailto:nulladit@proton.me?subject=NULLADIT%20technical%20assistance%20or%20complaint" aria-label="Email NULLADIT technical assistance or complaints">Technical help or complaint</a>'
+    : '';
+}
+
 function logo() {
-  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"><span class="logo-beak" aria-hidden="true"></span></a>';
+  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -115,7 +131,7 @@ function contactWhitelistView() {
       <p>Check your saved NULLADIT contacts and see which ones approved you back. A short wallet-authorized contact session is required to read the server's contact list. This does not open the message inbox.</p>
       <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
       <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
-    </article>${whitelistView(state, escapeHTML)}</div>`;
+    </article></div>`;
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
@@ -587,6 +603,7 @@ function accountSetupGate() {
         </small>
       </section>
       ${audioGridControls()}
+      ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
@@ -652,6 +669,7 @@ function authenticationGate() {
         </small>
       </section>
       ${audioGridControls()}
+      ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
@@ -856,7 +874,10 @@ async function checkRegistrationStatus() {
   state.registrationReadError = false;
   try {
     const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
-    if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
+    if (wallet === state.wallet && generation === authGeneration) {
+      state.networkRegistered = registered;
+      if (registered) rememberSignedTransaction();
+    }
   } catch {
     if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
   }
@@ -1048,6 +1069,7 @@ async function enrollLocalNode() {
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
       throw Error('Wallet did not return a transaction hash');
     }
+    rememberSignedTransaction();
     state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
   } catch (error) {
     state.localNodeMessage = error?.code === 4001
@@ -1221,6 +1243,7 @@ export function renderConsole() {
             if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
             await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
+            rememberSignedTransaction(state.wallet);
             if (attempt !== authGeneration) return;
           }
           const result = await registerTesterAccount({
@@ -1279,6 +1302,7 @@ export function renderConsole() {
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
+          ${technicalSupportLink()}
         </div>
       </aside>
 
@@ -1286,7 +1310,6 @@ export function renderConsole() {
         <div class="top-strip">
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
-          ${audioGridControls()}
         </div>
         ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
