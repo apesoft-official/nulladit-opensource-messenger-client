@@ -76,6 +76,9 @@ const state = {
   frankfurtHealth: null,
   nodeDirectoryMessage: 'Independent-node directory has not been checked.',
   activeNodesBusy: false,
+  nodeWalletChecking: false,
+  nodeWalletAddress: '',
+  nodeWalletCheckMessage: 'No trusted node registry is configured in this client, so enrollment cannot yet be confirmed.',
 };
 
 
@@ -152,6 +155,38 @@ function messagesView() {
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
 
+async function checkWalletNode() {
+  if (state.nodeWalletChecking) return;
+  state.nodeWalletChecking = true;
+  state.nodeWalletAddress = '';
+  state.nodeWalletCheckMessage = 'Reading the selected wallet address… No signature or transaction will be requested.';
+  renderConsole();
+  try {
+    let provider = state.walletProvider;
+    let wallet = state.wallet;
+    if (!provider?.request || !/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
+      const kinds = availableWalletKinds();
+      const kind = state.walletKind || (kinds.length === 1 ? kinds[0] : '');
+      if (!kind) throw Error(kinds.length ? 'Choose a wallet in Wallet settings first.' : 'No supported browser wallet was detected.');
+      provider = selectProvider(kind);
+      if (!provider?.request) throw Error('The selected wallet is unavailable.');
+      let accounts = await provider.request({method: 'eth_accounts'});
+      if (!accounts?.length) accounts = await provider.request({method: 'eth_requestAccounts'});
+      wallet = accounts?.[0];
+    }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) throw Error('The wallet did not provide an account address.');
+    state.nodeWalletAddress = wallet;
+    const chainId = await provider.request({method: 'eth_chainId'});
+    const chainLabel = Number.parseInt(chainId, 16) === 324 ? 'ZKsync Era' : 'another network';
+    state.nodeWalletCheckMessage = 'Wallet address read on ' + chainLabel + '. Enrollment cannot be verified: this client has no trusted node registry lookup configured.';
+  } catch (error) {
+    state.nodeWalletCheckMessage = error?.code === 4001 ? 'Wallet connection was cancelled. No signature or transaction was requested.' : error?.message || 'Wallet address could not be read.';
+  } finally {
+    state.nodeWalletChecking = false;
+    renderConsole();
+  }
+}
+
 function myNodeView() {
   const runtimeLabel = state.localHealthBusy
     ? 'CHECKING LOCAL NODE'
@@ -178,6 +213,15 @@ function myNodeView() {
         </div>
         ${statusPill(runtimeLabel, runtimeTone)}
       </div>
+
+      <article class='card'>
+        <h3>Check if this wallet has a node</h3>
+        <p>Read the connected wallet address without signing in to messaging. No signature, payment, or transaction is requested.</p>
+        <button id='check-wallet-node' ${state.nodeWalletChecking ? 'disabled' : ''}>${state.nodeWalletChecking ? 'Checking wallet…' : 'Check if this wallet has a node'}</button>
+        <p id='node-wallet-check-status' role='status'>${escapeHTML(state.nodeWalletCheckMessage)}</p>
+        ${state.nodeWalletAddress ? '<small>Wallet checked: ' + escapeHTML(state.nodeWalletAddress.slice(0, 6) + '…' + state.nodeWalletAddress.slice(-4)) + '</small>' : ''}
+        <small>A node enrollment result will appear only after a trusted network registry is connected. Local process activity does not prove which wallet operates a node.</small>
+      </article>
 
       <div class="card-grid two">
         <article class="card">
@@ -234,8 +278,9 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt responding' :
-    frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
+      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
@@ -251,7 +296,7 @@ function activeNodesView() {
       <div class="node-list">
         <article class="node-card">
           <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Service responding' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
           <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
@@ -892,9 +937,18 @@ async function refreshActiveNodes() {
     });
     if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
     const data = await response.json();
-    if (data.service !== 'NULLADIT' || typeof data.node_enabled !== 'boolean' ||
-        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+    if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
+    }
+    if (typeof data.node_enabled !== 'boolean' ||
+        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      state.frankfurtHealth = {
+        endpointReachable: true,
+        node_enabled: false,
+        statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
+      };
+      state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
+      return;
     }
     const publicMode = data.network_mode === 'public';
     state.frankfurtHealth = {
@@ -990,6 +1044,7 @@ async function enrollLocalNode() {
 }
 
 function bind() {
+  document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
   if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
@@ -1213,7 +1268,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session && state.tab !== 'contacts' ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
+        ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>
