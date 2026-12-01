@@ -104,20 +104,31 @@ await page.route('https://node.nulladit.org/**',async route=>{
 await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
   status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
 }));
+async function connectWithAddressConsent() {
+  const pending = page.waitForEvent('dialog', {timeout: 10000});
+  const click = page.locator('#connect-and-authenticate').click();
+  const dialog = await pending;
+  const expected = dialog.type() === 'confirm' &&
+    dialog.message().includes('Connect NULLADIT with this address?') &&
+    dialog.message().includes(wallet.address);
+  if (expected) await dialog.accept(); else await dialog.dismiss();
+  await click;
+  assert.ok(expected, 'must explicitly confirm the selected disposable address');
+}
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectWithAddressConsent();
   await page.locator('[data-tab=contacts]').waitFor();
-  assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
+  assert.equal(await page.evaluate(()=>window.__permissionRequests),1,'unsupported account-picker permission must be attempted once');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
   assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectWithAddressConsent();
   await page.locator('[data-tab=contacts]').click();
   await page.getByRole('button',{name:'Check my contacts'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
@@ -223,7 +234,7 @@ try{
   const original=await readDeviceKey(), beforeReturn=requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectWithAddressConsent();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
   await page.locator('#connect-node').click();
   await page.locator('.chat-panel').waitFor();
