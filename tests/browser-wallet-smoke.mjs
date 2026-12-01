@@ -12,7 +12,7 @@ page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
-let offers=0, signed=0, approved=false, sent=0, registrationPaid=false;
+let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -20,7 +20,7 @@ await page.exposeFunction('testSign',async(message,address)=>{
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
-  const events={}; let account=other, chain='0x1';
+  const events={}; let account=other, chain='0x1'; window.__registrationPaid=false;
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
@@ -33,11 +33,11 @@ await page.addInitScript(({address,other,kind})=>{
       assert.equal(params[0].to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
       assert.equal(BigInt(params[0].value),0n);
       assert.ok(params[0].data.startsWith('0xd66d6c10'));
-      registrationPaid=true;
+      window.__registrationPaid=true;
       return '0x'+'e'.repeat(64);
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
-      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registrationPaid?'0x1':'0x0','0x398daa85':'0x1'};
+      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':window.__registrationPaid?'0x1':'0x0','0x398daa85':'0x1'};
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
@@ -125,7 +125,7 @@ try{
   await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration submitted/).waitFor();
-  assert.equal(registrationPaid,true);
+  assert.equal(await page.evaluate(()=>window.__registrationPaid),true);
   await page.locator('#lock-setup-name').click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
