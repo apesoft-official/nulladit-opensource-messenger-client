@@ -73,9 +73,28 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if (!body.signed) {
+      assert.deepEqual(Object.keys(body),['session_token']);
+      assert.ok(registeredIdentity);
+      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:false}]:[]};
+    } else {
+      assert.ok(body.signed.signature);
+      approved=body.signed.payload.action==='approve';result={accepted:true};
+    }
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
-  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
+  else if(path==='/inbox'){
+    assert.equal(body.session_token,session);
+    if (!body.signed) {
+      assert.deepEqual(Object.keys(body),['session_token']);
+      assert.ok(registeredIdentity);
+      result={identity:registeredIdentity,messages:[]};
+    } else {
+      assert.ok(body.signed.signature);result={messages:[]};
+    }
+  }
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
@@ -111,9 +130,16 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
-  assert.equal(await page.locator('#connect-node').count(),0);
+  // Unknown gateway binding is not permission to create an account implicitly.
+  await page.locator('#connect-node').waitFor();
+  await page.locator('#create-messaging-account').waitFor();
+  const beforeRejectedLogin=requests.length;
+  await page.locator('#connect-node').click();
+  await page.getByText(/Messaging sign-in incomplete:/).first().waitFor();
+  assert.deepEqual(requests.slice(beforeRejectedLogin).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')), ['/wallet/login/challenge']);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
+  assert.equal(offers,0);
   await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
@@ -177,7 +203,7 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.locator('#approval-status').getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();
