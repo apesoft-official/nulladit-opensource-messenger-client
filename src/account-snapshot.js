@@ -24,8 +24,8 @@ export async function loadAccountSnapshot(state) {
   state.accountSnapshotError = '';
   try {
     const [contactResult, inboxResult] = await Promise.all([
-      post('/contacts/list', state.session),
-      post('/inbox/session', state.session),
+      post('/contacts', state.session),
+      post('/inbox', state.session),
     ]);
     if (contactResult.identity !== state.identity ||
         inboxResult.identity !== state.identity ||
