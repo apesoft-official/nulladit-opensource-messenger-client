@@ -14,7 +14,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
-let forceWalletOnly=false;
+let forceWalletOnly=false, forceLoginRejected=false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
@@ -72,7 +72,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
-    if (!registeredIdentity || (body.identity && (forceWalletOnly || body.identity!==registeredIdentity))) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+    if (forceLoginRejected || !registeredIdentity || (body.identity && (forceWalletOnly || body.identity!==registeredIdentity))) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
     assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
     const challengeIdentity=body.identity || 'Existing account linked to this wallet';
     loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+challengeIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
@@ -239,9 +239,19 @@ try{
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await connectConfirmedWallet();
+  forceLoginRejected=true;
+  await page.locator('#connect-node').click();
+  await page.getByText(/Messaging sign-in incomplete:/).waitFor();
+  assert.deepEqual(requests.slice(beforeWalletOnly).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(signed,3,'rejected lookup does not request a signature');
+  assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('#connect-node').waitFor();
+  await page.locator('#create-messaging-account').waitFor();
+  forceLoginRejected=false;
+  const beforeRetry=requests.length;
   await page.locator('#connect-node').click();
   await page.locator('.chat-panel').waitFor();
-  assert.deepEqual(requests.slice(beforeWalletOnly).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge','/wallet/login']);
+  assert.deepEqual(requests.slice(beforeRetry).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   await page.locator('[data-tab=contacts]').click();
