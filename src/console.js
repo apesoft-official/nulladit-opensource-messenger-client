@@ -209,8 +209,9 @@ function myNodeView() {
       <article class='card'>
         <h3>Check if this wallet has a node</h3>
         <p>Read the connected wallet address without signing in to messaging. No signature, payment, or transaction is requested.</p>
-        <button id='check-wallet-node'>Check if this wallet has a node</button>
-        <p id='node-wallet-check-status' role='status'>No trusted node registry is configured in this client, so enrollment cannot yet be confirmed.</p>
+        <button id='check-wallet-node' ${state.nodeWalletChecking ? 'disabled' : ''}>${state.nodeWalletChecking ? 'Checking wallet…' : 'Check if this wallet has a node'}</button>
+        <p id='node-wallet-check-status' role='status'>${escapeHTML(state.nodeWalletCheckMessage)}</p>
+        ${state.nodeWalletAddress ? '<small>Wallet checked: ' + escapeHTML(state.nodeWalletAddress.slice(0, 6) + '…' + state.nodeWalletAddress.slice(-4)) + '</small>' : ''}
         <small>A node enrollment result will appear only after a trusted network registry is connected. Local process activity does not prove which wallet operates a node.</small>
       </article>
 
