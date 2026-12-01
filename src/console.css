@@ -1035,3 +1035,34 @@ body:has(.auth-page) {
 @media (prefers-reduced-motion: reduce) {
   .audio-grid-visualizer { display: none; }
 }
+
+
+/* Local music-response beak: approximate singing motion from shared audio levels. */
+.brand-home { position: relative; }
+.logo-beak {
+  position: absolute;
+  z-index: 1;
+  left: 82%;
+  top: 33%;
+  width: 21%;
+  height: 10%;
+  pointer-events: none;
+  --loon-beak-open: 0;
+}
+.logo-beak::before,
+.logo-beak::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 60%;
+  background: #243b68;
+  image-rendering: pixelated;
+  clip-path: polygon(0 0, 100% 35%, 0 100%);
+}
+.logo-beak::before { top: 0; }
+.logo-beak::after {
+  top: 42%;
+  transform: translateY(calc(var(--loon-beak-open, 0) * 55%));
+  transform-origin: top left;
+}
