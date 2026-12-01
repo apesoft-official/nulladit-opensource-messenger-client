@@ -145,6 +145,22 @@ function messagesView() {
 }
 
 function myNodeView() {
+  const runtimeLabel = state.localHealthBusy
+    ? 'CHECKING LOCAL NODE'
+    : state.localHealth
+      ? 'ACTIVE · LOCAL RUNTIME RESPONDING'
+      : LOCAL_OPERATOR_MODE
+        ? 'NOT RESPONDING · LOCAL NODE INACTIVE'
+        : 'UNKNOWN · NO LOCAL NODE LINKED';
+  const runtimeTone = state.localHealth ? 'safe' : 'warning';
+  const runtimeMetric = state.localHealthBusy
+    ? 'Checking this device…'
+    : state.localHealth
+      ? 'ACTIVE ON THIS DEVICE'
+      : LOCAL_OPERATOR_MODE
+        ? 'NOT RESPONDING'
+        : 'STATUS UNKNOWN';
+
   return `
     <div class="content-page">
       <div class="page-title">
@@ -152,20 +168,31 @@ function myNodeView() {
           <p class="eyebrow">Operator console</p>
           <h2>My Node</h2>
         </div>
-        ${statusPill(state.localHealth ? 'Local runtime reachable' : 'Not verified', state.localHealth ? 'safe' : 'neutral')}
+        ${statusPill(runtimeLabel, runtimeTone)}
       </div>
 
       <div class="card-grid two">
         <article class="card">
-          <h3>Node status</h3>
-          <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
+          <h3>Runtime activity</h3>
+          <div class="metric">${runtimeMetric}</div>
           <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher.'}
+            ${state.localHealth
+              ? 'The local node process answered its health check. Node ID: ' + escapeHTML(state.localHealth)
+              : LOCAL_OPERATOR_MODE
+                ? 'No valid health response came from the local node process.'
+                : 'This page is not connected to a node on this device. Unknown means the site cannot check it; it does not mean the node is stopped.'}
           </p>
-          <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
+          <button id="local-health" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh local status'}</button>
           ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
           <p role="status">${escapeHTML(state.localNodeMessage)}</p>
-          <small>Mining is unavailable and remains paused.</small>
+          <small>Runtime activity only means the process answered locally. It does not prove public reachability.</small>
+        </article>
+
+        <article class="card">
+          <h3>Network validity</h3>
+          <div class="metric">NOT VERIFIED</div>
+          <p>This client has no trusted live registry response proving this node is enrolled, enforcing the required contracts, or eligible for network service.</p>
+          <small>A local health response alone cannot establish a valid public node. Mining remains paused.</small>
         </article>
 
         <article class="card">
@@ -881,6 +908,7 @@ async function refreshLocalNodeHealth() {
   state.localHealthBusy = true;
   state.localHealth = null;
   state.localNodeInfo = null;
+  state.localNodeMessage = 'Checking the local runtime…';
   const attempt = authGeneration;
   renderConsole();
   try {
@@ -893,9 +921,15 @@ async function refreshLocalNodeHealth() {
         /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
       state.localHealth = data.node;
       state.localNodeInfo = data;
+      state.localNodeMessage = 'ACTIVE LOCALLY. This confirms the process answered /health; network validity is not verified.';
+    } else if (attempt === authGeneration) {
+      state.localNodeMessage = 'STATUS UNKNOWN. The local endpoint responded with data that does not identify a valid NULLADIT runtime.';
     }
-  } catch {}
-  finally {
+  } catch {
+    if (attempt === authGeneration) {
+      state.localNodeMessage = 'STATUS UNKNOWN. The local health endpoint could not be checked.';
+    }
+  } finally {
     state.localHealthBusy = false;
     renderConsole();
   }
