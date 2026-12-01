@@ -226,8 +226,9 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt responding' :
-    frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
+      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
@@ -243,7 +244,7 @@ function activeNodesView() {
       <div class="node-list">
         <article class="node-card">
           <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Service responding' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
           <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
@@ -879,9 +880,18 @@ async function refreshActiveNodes() {
     });
     if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
     const data = await response.json();
-    if (data.service !== 'NULLADIT' || typeof data.node_enabled !== 'boolean' ||
-        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+    if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
+    }
+    if (typeof data.node_enabled !== 'boolean' ||
+        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      state.frankfurtHealth = {
+        endpointReachable: true,
+        node_enabled: false,
+        statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
+      };
+      state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
+      return;
     }
     const publicMode = data.network_mode === 'public';
     state.frankfurtHealth = {
