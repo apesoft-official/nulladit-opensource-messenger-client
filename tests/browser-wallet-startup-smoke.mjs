@@ -84,6 +84,7 @@ async function runStartupFlow({ remembered }) {
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
 
+    for (const tab of ['messages','contacts','my-node']) assert.equal(await page.locator('[data-tab="'+tab+'"]').count(), 1);
     assert.equal(localSignatures.length, 1, 'startup must request exactly one local wallet signature');
     assert.match(localSignatures[0].message, /Action: Unlock this browser console/);
     assert.match(localSignatures[0].message, /No transaction or payment is requested/);
