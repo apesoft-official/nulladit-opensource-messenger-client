@@ -9,6 +9,7 @@ const browser=await chromium.launch({headless:true});
 const page=await browser.newPage();
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
+page.on('dialog',dialog=>dialog.accept());
 const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
