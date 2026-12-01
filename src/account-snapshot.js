@@ -19,6 +19,7 @@ async function post(path, sessionToken) {
 
 export async function loadAccountSnapshot(state) {
   if (!state.session || !state.walletOnly) return;
+  state.accountSnapshot = null;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
   try {
