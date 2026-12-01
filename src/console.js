@@ -1,4 +1,4 @@
-import { ensureEra, signOnEra } from './session-auth.js';
+import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
@@ -111,6 +111,46 @@ function logo() {
 
 function statusPill(text, tone = 'safe') {
   return `<span class="status-pill ${tone}">${escapeHTML(text)}</span>`;
+}
+
+function contactWhitelistView() {
+  if (!state.session) return whitelistView(state, escapeHTML);
+  const template = document.createElement('template');
+  template.innerHTML = messengerView(state, escapeHTML);
+  const panel = template.content.querySelector('.contact-panel');
+  panel.querySelector('h2').textContent = 'Whitelist';
+  panel.querySelector('#refresh-inbox')?.remove();
+  panel.querySelector('#gateway-health')?.remove();
+  return panel.outerHTML + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+}
+
+async function refreshApprovals() {
+  const output = document.querySelector('#approval-status');
+  if (!output || !state.session) return;
+  const token = state.session;
+  const identity = state.identity;
+  try {
+    const response = await fetch(new URL('/contacts', nodeBase()), {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_token: token}), credentials: 'include',
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
+    if (!output.isConnected || token !== state.session) return;
+    const rows = result.contacts.map(contact => {
+      const row = document.createElement('p');
+      const status = contact.mutual === true ? 'Added you back' :
+        contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
+      row.textContent = contact.identity + ' · ' + status;
+      return row;
+    });
+    output.replaceChildren(...rows);
+    if (!rows.length) output.textContent = 'No saved messaging contacts.';
+  } catch {
+    if (output.isConnected && token === state.session) output.textContent = 'Approval status unavailable. Refresh to retry.';
+  }
 }
 
 function messagesView() {
@@ -374,7 +414,7 @@ function settingsView() {
 }
 
 function view() {
-  if (state.tab === 'contacts') return whitelistView(state, escapeHTML);
+  if (state.tab === 'contacts') return contactWhitelistView();
   if (state.tab === 'messages') return messagesView();
   if (state.tab === 'my-node') return myNodeView();
   if (state.tab === 'active-nodes') return activeNodesView();
@@ -765,7 +805,11 @@ async function refreshLocalNodeHealth() {
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
-  if (state.session && !state.walletOnly) bindMessenger(state, renderConsole, validateSessionWallet);
+  if (state.tab === 'contacts' && state.session) {
+    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
+    void refreshApprovals();
+  }
+  if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false, document.querySelector('#existing-account-name')?.value || ''));
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
