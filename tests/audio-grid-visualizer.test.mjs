@@ -150,6 +150,7 @@ test('keeps explicitly shared audio local and active across view changes until s
   const listeners = [];
   const strokeWidths = [];
   const pillarHeights = [];
+  const pillarTops = [];
   const gridCoordinates = [];
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
@@ -197,7 +198,7 @@ test('keeps explicitly shared audio local and active across view changes until s
       lineTo(x, y) { gridCoordinates.push([x, y]); },
       stroke() { strokeWidths.push(this.lineWidth); },
       fillRect(x, y, width, height) {
-        if (height === 5) pillarHeights.push(154 - y);
+        if (height === 5) { pillarHeights.push(154 - y); pillarTops.push(y); }
       },
     };
     const canvas = {
@@ -227,12 +228,15 @@ test('keeps explicitly shared audio local and active across view changes until s
       'beat vibration should visibly displace the drawn grid lines');
     assert.ok(Math.max(...pillarHeights) > 10,
       'responsive spectrum pillars should rise several segments on shared audio');
+    assert.ok(Math.min(...pillarTops) <= 8,
+      'intense music should be able to drive spectrum pillars to the top of the canvas');
     assert.equal(stopCount, 0);
     audioLevel = 0;
     for (let quietFrame = 0; quietFrame < 10; quietFrame += 1) {
       clock += 100;
       gridCoordinates.length = 0;
       pillarHeights.length = 0;
+      pillarTops.length = 0;
       frameCallback?.();
     }
     const quietGridWobble = Math.max(...gridCoordinates.map(([, y]) =>
