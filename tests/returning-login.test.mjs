@@ -5,8 +5,8 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
-  let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[];
+async function fixture({identities=['alice'], status=200, missingKeys=false, partialKeys=false, storageFailure=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+  let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[], keyReads=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
   const provider={request:async({method,params})=>{
@@ -34,7 +34,12 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
   const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
-    this.setExport('loadIdentity',async()=>missingKeys?null:{keys});
+    this.setExport('loadIdentity',async identity=>{
+      keyReads.push(identity);
+      if(storageFailure) throw Error('Synthetic identity storage failure');
+      if(missingKeys||!identities.includes(identity)) return null;
+      return {keys:partialKeys?{signing:keys.signing}:keys};
+    });
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
@@ -44,7 +49,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,setWallet:w=>wallet=w};
+  return {auth:mod.namespace.authenticateWallet,provider,calls,keyReads,signs:()=>signs,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
@@ -116,4 +121,80 @@ test('wrong account on a fresh phone never prompts or starts registration', asyn
   await assert.rejects(f.auth(f.provider, A, {accountName: 'other'}), /did not accept/);
   assert.equal(f.signs(), 0);
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+});
+
+
+test('explicit existing account name preserves its device-backed messaging mode', async () => {
+  const f = await fixture({identities: ['bob', 'alice']});
+  const result = await f.auth(f.provider, A, {accountName: ' Alice '});
+  assert.equal(result.identity, 'alice');
+  assert.equal(result.walletOnly, false);
+  assert.deepEqual(f.keyReads, ['alice']);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+  assert.equal(f.signs(), 1);
+});
+
+test('explicit existing account never uses a different local identity key', async () => {
+  const f = await fixture({identities: ['bob']});
+  const result = await f.auth(f.provider, A, {accountName: 'alice'});
+  assert.equal(result.walletOnly, true);
+  assert.deepEqual(f.keyReads, ['alice']);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+
+test('named returning account with incomplete device keys remains wallet-only', async () => {
+  const f = await fixture({partialKeys:true});
+  const result = await f.auth(f.provider,A,{accountName:'alice'});
+  assert.equal(result.identity,'alice');
+  assert.equal(result.walletOnly,true);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+  assert.equal(f.signs(),1);
+});
+
+test('named returning account storage failure stops before signature or setup', async () => {
+  const f = await fixture({storageFailure:true});
+  await assert.rejects(f.auth(f.provider,A,{accountName:'alice'}),/Synthetic identity storage failure/);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
+});
+
+
+test('single saved identity rejected by gateway never silently enters setup or restore', async () => {
+  const f = await fixture({status:403});
+  await assert.rejects(f.auth(f.provider,A), /gateway rejected the saved messaging identities/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  assert.deepEqual(f.keyReads,[]);
+  assert.equal(f.signs(),0);
+});
+
+test('named saved identity rejected by gateway never silently enters setup or restore', async () => {
+  const f = await fixture({status:403});
+  await assert.rejects(f.auth(f.provider,A,{accountName:'alice'}), /did not accept/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  assert.deepEqual(f.keyReads,[]);
+  assert.equal(f.signs(),0);
+});
+
+test('pasted matching wallet on original device preserves device-backed mode', async () => {
+  const f = await fixture({identities:['bob','alice']});
+  const result = await f.auth(f.provider,A,{accountName:A});
+  assert.equal(result.walletOnly,false);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+});
+test('wallet-address login never loads unrelated saved keys', async () => {
+  const f = await fixture({identities:['bob']});
+  const result = await f.auth(f.provider,A,{accountName:A});
+  assert.equal(result.walletOnly,true);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+});
+test('wallet-address login storage failure revokes the issued session without setup', async () => {
+  const f = await fixture({storageFailure:true});
+  await assert.rejects(f.auth(f.provider,A,{accountName:A}),/Synthetic identity storage failure/);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);
 });
