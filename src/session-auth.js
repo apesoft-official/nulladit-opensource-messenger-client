@@ -398,9 +398,14 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const walletOnly = Boolean(requested) || byWallet;
-  const record = walletOnly ? null : await loadIdentity(selected);
-  if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
+  // Explicit account-name login must retain the same device-backed mode as
+  // automatic login when the exact authenticated identity already has keys.
+  // A fresh device may still use the limited wallet-only account view.
+  const record = byWallet ? null : await loadIdentity(selected);
+  const hasDeviceKeys = Boolean(record?.keys?.signing?.privateKey &&
+    record?.keys?.encryption?.privateKey);
+  const walletOnly = byWallet || (Boolean(requested) && !hasDeviceKeys);
+  if (!walletOnly && !hasDeviceKeys) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
