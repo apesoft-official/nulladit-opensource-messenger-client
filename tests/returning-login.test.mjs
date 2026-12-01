@@ -177,3 +177,24 @@ test('named saved identity rejected by gateway never silently enters setup or re
   assert.deepEqual(f.keyReads,[]);
   assert.equal(f.signs(),0);
 });
+
+test('pasted matching wallet on original device preserves device-backed mode', async () => {
+  const f = await fixture({identities:['bob','alice']});
+  const result = await f.auth(f.provider,A,{accountName:A});
+  assert.equal(result.walletOnly,false);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+});
+test('wallet-address login never loads unrelated saved keys', async () => {
+  const f = await fixture({identities:['bob']});
+  const result = await f.auth(f.provider,A,{accountName:A});
+  assert.equal(result.walletOnly,true);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);
+});
+test('wallet-address login storage failure revokes the issued session without setup', async () => {
+  const f = await fixture({storageFailure:true});
+  await assert.rejects(f.auth(f.provider,A,{accountName:A}),/Synthetic identity storage failure/);
+  assert.deepEqual(f.keyReads,['alice']);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);
+});
