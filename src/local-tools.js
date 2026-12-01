@@ -5,7 +5,8 @@ const TOKEN_SYMBOL = 'NULL22';
 const TOKEN_DECIMALS = 18;
 let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
 let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='';
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; }
+let balanceAttemptedWallet='', cadQuoteAttempted=false;
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; balanceAttemptedWallet=''; cadQuoteAttempted=false; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -151,7 +152,7 @@ export function bindLocalTools(state,render){
     try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
     const attempt=++generation,provider=state.walletProvider;
     const active=()=>attempt===generation&&state.wallet?.toLowerCase()===wallet;
-    busy=true;feedback='';balances=null;render();
+    balanceAttemptedWallet=wallet;busy=true;feedback='';balances=null;render();
     try{
       if(!provider?.request)throw Error('Connected wallet provider unavailable');
       const value=await readWalletBalances(provider,wallet);
@@ -162,12 +163,14 @@ export function bindLocalTools(state,render){
   document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
   const refreshQuote=async()=>{
     if(cadQuoteBusy)return;
-    cadQuoteBusy=true;cadQuoteFeedback='';render();
+    cadQuoteAttempted=true;cadQuoteBusy=true;cadQuoteFeedback='';render();
     try{cadQuote=await readEthCadSpotQuote();}
     catch(error){cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
     finally{cadQuoteBusy=false;render();}
   };
   document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
-  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote();
-  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
+  // Failed automatic reads must not recursively trigger another render/read.
+  // Explicit refresh buttons remain available after failure.
+  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy&&!cadQuoteAttempted)void refreshQuote();
+  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy&&balanceAttemptedWallet!==state.wallet.toLowerCase())void readBalances();
 }
