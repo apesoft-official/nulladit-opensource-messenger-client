@@ -80,3 +80,5 @@ A temporary-wallet bidirectional hybrid messaging test passed in an isolated res
 ## Security and assurance
 
 See [NULLADIT assurance and security readiness](ASSURANCE.md) for the review framework, release requirements and current limits of assurance. Readiness is not independent certification or attestation.
+
+[Messaging registration on ZKsync Era — contract, fees, treasury and rollout checks](docs/MESSAGING-REGISTRAR-MAINNET.md)
