@@ -74,13 +74,13 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
 await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
 
 const installer = Buffer.concat(await Promise.all(["00", "01"].map(part =>
-  readFile(path.join(root, "release-assets", "windows-0.1.12.part" + part))
+  readFile(path.join(root, "release-assets", "windows-0.1.13.part" + part))
 )));
-if (createHash("sha256").update(installer).digest("hex") !== "77887b4e0ff4a4af00c5a417a5f29358515ceafd83f7f9e2a6eae6c315c988a0") {
+if (createHash("sha256").update(installer).digest("hex") !== "6a25bf12c4b3878c7168ab47e92aa258987283bc427399002121574176e0f91c") {
   throw Error("Windows preview installer checksum mismatch.");
 }
 await mkdir(path.join(output, "downloads"), { recursive: true });
-await writeFile(path.join(output, "downloads", "NULLADIT-0.1.12.exe"), installer);
+await writeFile(path.join(output, "downloads", "NULLADIT-0.1.13.exe"), installer);
 
 const registrar = process.env.NULLADIT_MESSAGING_REGISTRAR ?? '0x18918563bf8876db7951321ee5ef7318d8685706';
 if (!/^0x[0-9a-fA-F]{40}$/.test(registrar)) throw Error('Invalid messaging registrar');
