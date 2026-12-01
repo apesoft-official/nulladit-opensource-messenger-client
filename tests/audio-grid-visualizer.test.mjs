@@ -142,13 +142,17 @@ test('keeps explicitly shared audio local and active across view changes until s
     descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
   let frameId = 0;
+  let frameCallback = null;
+  let clock = 500;
   let stopCount = 0;
   let closeCount = 0;
   const listeners = [];
+  const logoVariables = new Map();
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class AudioContextMock {
     state = 'running';
+    sampleRate = 48000;
     async resume() {}
     createAnalyser() {
       return { frequencyBinCount: 64, fftSize: 0, getByteFrequencyData(data) { data.fill(96); } };
@@ -156,7 +160,7 @@ test('keeps explicitly shared audio local and active across view changes until s
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
     async close() { closeCount += 1; this.state = 'closed'; }
   }
-  Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => 500 } });
+  Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => clock } });
   Object.defineProperty(globalThis, 'window', {
     configurable: true, value: { devicePixelRatio: 1, AudioContext: AudioContextMock,
       matchMedia: () => ({ matches: false }) },
@@ -171,7 +175,7 @@ test('keeps explicitly shared audio local and active across view changes until s
     configurable: true, value: class { observe() {} disconnect() {} },
   });
   Object.defineProperty(globalThis, 'requestAnimationFrame', {
-    configurable: true, value: () => ++frameId,
+    configurable: true, value: callback => { frameCallback = callback; return ++frameId; },
   });
   Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value() {} });
 
@@ -186,8 +190,10 @@ test('keeps explicitly shared audio local and active across view changes until s
       getContext: () => ({ clearRect() {}, setTransform() {} }),
       getBoundingClientRect: () => ({ width: 300, height: 160 }),
     };
+    const logoLink = { style: { setProperty(name, value) { logoVariables.set(name, value); } } };
+    const root = { querySelector(selector) { return selector === '.brand-home' ? logoLink : null; } };
     const cleanup = attachLocalAudioGridVisualizer({
-      root: {}, canvas, button, status, simulateWhenIdle: false,
+      root, canvas, button, status, simulateWhenIdle: false,
     });
     return { cleanup, button, status, click: handlers.click };
   };
@@ -197,6 +203,12 @@ test('keeps explicitly shared audio local and active across view changes until s
     await login.click();
     await new Promise(resolve => setImmediate(resolve));
     assert.match(login.status.textContent, /Responding to shared audio locally/);
+    clock += 100;
+    frameCallback?.();
+    assert.ok(Number(logoVariables.get('--loon-beak-open')) > 0,
+      'shared midrange audio should open the loon beak');
+    assert.ok(Number.parseFloat(logoVariables.get('--loon-beak-offset')) > 0,
+      'the lower beak should move while music response is active');
     assert.equal(stopCount, 0);
 
     login.cleanup();
