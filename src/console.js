@@ -101,20 +101,14 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function supportKey(wallet = state.wallet) {
-  return wallet ? `nulladit.support-unlocked:${wallet.toLowerCase()}` : '';
+const SUPPORT_UNLOCK_KEY = 'nulladit.support-unlocked';
+
+function supportUnlocked() {
+  try { return localStorage.getItem(SUPPORT_UNLOCK_KEY) === '1'; } catch { return false; }
 }
 
-function supportUnlocked(wallet = state.wallet) {
-  const key = supportKey(wallet);
-  if (!key) return false;
-  try { return localStorage.getItem(key) === '1'; } catch { return false; }
-}
-
-function rememberSignedTransaction(wallet = state.wallet) {
-  const key = supportKey(wallet);
-  if (!key) return;
-  try { localStorage.setItem(key, '1'); } catch {}
+function rememberSignedTransaction() {
+  try { localStorage.setItem(SUPPORT_UNLOCK_KEY, '1'); } catch {}
 }
 
 function technicalSupportLink() {
@@ -880,7 +874,7 @@ async function checkRegistrationStatus() {
     const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
     if (wallet === state.wallet && generation === authGeneration) {
       state.networkRegistered = registered;
-      if (registered) rememberSignedTransaction(wallet);
+      if (registered) rememberSignedTransaction();
     }
   } catch {
     if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
@@ -1071,7 +1065,7 @@ async function enrollLocalNode() {
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
       throw Error('Wallet did not return a transaction hash');
     }
-    rememberSignedTransaction(state.wallet);
+    rememberSignedTransaction();
     state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
   } catch (error) {
     state.localNodeMessage = error?.code === 4001
