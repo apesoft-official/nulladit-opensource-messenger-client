@@ -14,6 +14,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
+let forceWalletOnly=false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
@@ -71,12 +72,13 @@ await page.route('https://node.nulladit.org/**',async route=>{
     registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
-    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
-    assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
-    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+    if (!registeredIdentity || (body.identity && (forceWalletOnly || body.identity!==registeredIdentity))) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+    assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
+    const challengeIdentity=body.identity || 'Existing account linked to this wallet';
+    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+challengeIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
     result=loginChallenge;
   }else if(path==='/wallet/login'){
-    assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
+    assert.equal(body.identity,forceWalletOnly?undefined:registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
   }else if(path==='/contacts'){
@@ -227,10 +229,32 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
-  await page.locator('#withdraw-contact').click();
+  console.log('PASS named returning login preserves original key, history and contact without setup');
+  // Reproduce a gateway that rejects named lookup but recognizes the wallet.
+  forceWalletOnly=true;
+  const beforeWalletOnly=requests.length;
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await connectConfirmedWallet();
+  await page.locator('#connect-node').click();
+  await page.locator('.chat-panel').waitFor();
+  assert.deepEqual(requests.slice(beforeWalletOnly).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge','/wallet/login']);
+  assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  await page.locator('[data-tab=contacts]').click();
+  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  assert.equal(sent,1);assert.equal(signed,4);
+  console.log('PASS wallet-only fallback preserves original key, history and contact without setup');
+  // Contact withdrawal now requires explicit confirmation, including cancellation.
+  const dismissWithdrawal=page.waitForEvent('dialog').then(async dialog=>{assert.equal(dialog.type(),'confirm');assert.ok(dialog.message().includes('test-recipient'));await dialog.dismiss();});
+  await Promise.all([dismissWithdrawal,page.locator('#withdraw-contact').click()]);
+  assert.equal(approved,true,'cancelling withdrawal preserves approval');
+  assert.equal(await page.locator('#withdraw-contact').count(),1);
+  const confirmWithdrawal=page.waitForEvent('dialog').then(async dialog=>{assert.equal(dialog.type(),'confirm');assert.ok(dialog.message().includes('test-recipient'));await dialog.accept();});
+  await Promise.all([confirmWithdrawal,page.locator('#withdraw-contact').click()]);
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
   await page.evaluate(()=>window.testAccountChange());
