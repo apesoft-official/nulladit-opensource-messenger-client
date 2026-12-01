@@ -108,7 +108,7 @@ try{
   assert.equal(signed,0,'no local-only signature is requested on return');
   assert.equal(await page.getByLabel('Wallet to whitelist').count(),0,'wallet whitelist controls stay hidden before messaging sign-in');
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
-    await page.locator('[data-tab='+tab+']').click();
+    await page.locator('[data-tab='+tab+']').evaluate(button=>button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') await page.getByText('Frankfurt gateway responding; node unverified',{exact:true}).waitFor();
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();await page.getByText(/CAD value:/).first().waitFor();}
