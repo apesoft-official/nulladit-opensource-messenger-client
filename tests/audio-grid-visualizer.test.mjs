@@ -230,12 +230,17 @@ test('keeps explicitly shared audio local and active across view changes until s
     assert.ok(Math.max(...strokeWidths) > 1,
       'detected beat hits should increase the drawn grid-line stroke');
     const horizontalLineWobble = Math.max(...horizontalWobbles);
-    assert.ok(horizontalLineWobble > 8,
-      'beat vibration should visibly displace the drawn grid lines');
+    assert.ok(horizontalLineWobble > 3.5,
+      'dampened beat response should still visibly displace the drawn grid lines');
     assert.ok(Math.max(...pillarHeights) > 10,
       'responsive spectrum pillars should rise several segments on shared audio');
+    audioLevel = 255;
+    clock += 100;
+    pillarHeights.length = 0;
+    pillarTops.length = 0;
+    frameCallback?.();
     assert.ok(Math.min(...pillarTops) <= 8,
-      'intense music should be able to drive spectrum pillars to the top of the canvas');
+      'very loud music should still be able to drive dampened spectrum pillars to the top');
     assert.equal(stopCount, 0);
     audioLevel = 0;
     for (let quietFrame = 0; quietFrame < 10; quietFrame += 1) {
