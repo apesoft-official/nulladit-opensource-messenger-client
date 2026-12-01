@@ -155,6 +155,7 @@ try{
   await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
+  await page.locator('#registration-quote').getByText(/Standard registration fee at block 4660: US\$10\.00/).waitFor();
   await page.locator('#lock-setup-name').click();
   const paymentReview=page.getByRole('dialog');
   await paymentReview.waitFor();
@@ -219,7 +220,11 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.locator('#approval-status').getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  const signaturesBeforeApprovalRefresh=signed;
+  await page.locator('#refresh-approvals').click();
+  await page.locator('#approval-status').getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  assert.equal(signed,signaturesBeforeApprovalRefresh,'read-only approval refresh must not request wallet consent');
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();
