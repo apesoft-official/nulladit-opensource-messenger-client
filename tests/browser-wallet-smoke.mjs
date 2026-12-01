@@ -112,7 +112,7 @@ try{
   await page.getByText('Local approval removed',{exact:true}).waitFor();
   await page.getByLabel('Wallet to whitelist').fill(other.address);
   await page.getByRole('button',{name:'Add wallet'}).click();
-  page.once('dialog',d=>d.accept());await page.locator('#clear-local-whitelist').click();
+  await page.locator('#clear-local-whitelist').click();
   await page.getByText('Local approvals deleted',{exact:true}).waitFor();
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
