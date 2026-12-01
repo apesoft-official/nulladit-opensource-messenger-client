@@ -12,6 +12,7 @@ async function runStartupFlow({ remembered, acceptAddress = true }) {
   const errors = [];
   const localSignatures = [];
   const gatewayAttempts = [];
+  const bootstrapAttempts = [];
 
   page.on('pageerror', error => errors.push(error.message));
   const addressPrompts = [];
@@ -76,7 +77,16 @@ async function runStartupFlow({ remembered, acceptAddress = true }) {
       await route.fulfill({ status: 204, headers });
       return;
     }
-    gatewayAttempts.push(new URL(request.url()).pathname);
+    const url = new URL(request.url());
+    gatewayAttempts.push(url.pathname);
+    if (['/bootstrap/v1/key', '/bootstrap/v1/catalog'].includes(url.pathname)) {
+      bootstrapAttempts.push({
+        path: url.pathname, method: request.method(),
+        query: url.search, body: request.postData(),
+        cookie: request.headers()['cookie'] ?? null,
+        authorization: request.headers()['authorization'] ?? null,
+      });
+    }
     await route.fulfill({
       status: 503,
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -93,7 +103,18 @@ async function runStartupFlow({ remembered, acceptAddress = true }) {
     if (!acceptAddress) {
       await page.getByText('Wallet connection cancelled.', { exact: true }).waitFor();
       assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
-      assert.deepEqual(gatewayAttempts, []);
+      // Public discovery runs before wallet consent; it must not carry wallet
+      // data or initiate any authentication, setup, or other gateway call.
+      const publicPaths = ['/bootstrap/v1/key', '/bootstrap/v1/catalog'];
+      assert.ok(gatewayAttempts.every(path => publicPaths.includes(path)),
+        'declining wallet consent must not initiate authentication or setup');
+      for (const request of bootstrapAttempts) {
+        assert.equal(request.method, 'GET');
+        assert.equal(request.query, '');
+        assert.equal(request.body, null);
+        assert.equal(request.cookie, null);
+        assert.equal(request.authorization, null);
+      }
       assert.deepEqual(localSignatures, []);
       assert.equal(addressPrompts.length, 1);
       assert.equal(addressPrompts[0].type, 'confirm');
