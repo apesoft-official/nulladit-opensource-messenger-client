@@ -5,6 +5,17 @@ const pricing = '0xdebbc5932516c6fc083b2f2b8aad823402f148b5';
 const treasury = '0x36d65a0c504ff318be9ee6c04531d2ebc8217906';
 const word = value => BigInt(value).toString(16).padStart(64, '0');
 
+const registrationLookup = wallet => '0x38463969' + word(wallet);
+
+export async function hasNetworkRegistration(provider, wallet) {
+  if (Number(await provider.request({method: 'eth_chainId'})) !== 324) throw Error('Switch to ZKsync Era.');
+  const value = await provider.request({method: 'eth_call', params: [
+    {to: registrar, data: registrationLookup(wallet)}, 'latest'
+  ]});
+  if (!/^0x[0-9a-f]{64}$/i.test(value)) throw Error('Registration status unavailable.');
+  return BigInt(value) !== 0n;
+}
+
 export async function registerOnEra(provider, wallet, confirmQuote) {
   async function checkWallet() {
     const accounts = await provider.request({method:'eth_accounts'});
@@ -29,7 +40,7 @@ export async function registerOnEra(provider, wallet, confirmQuote) {
       await read(pricing,'0x4ce27318') !== 10n) {
     throw Error('Registration contract or payout address does not match the published configuration.');
   }
-  const lookup = '0x38463969' + word(wallet);
+  const lookup = registrationLookup(wallet);
   const pendingKey = ['nulladit-registration', 324, registrar, wallet.toLowerCase()].join(':');
   if (await read(registrar,lookup)) {
     if (!await read(registrar,lookup,'finalized')) {

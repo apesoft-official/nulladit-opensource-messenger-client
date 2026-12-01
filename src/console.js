@@ -1,5 +1,4 @@
-import { bindMusicGrid } from './music-grid.js';
-let stopMusicGrid = () => {};
+import { hasNetworkRegistration } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -726,6 +725,8 @@ async function connectBrowserWallet() {
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
     bindProviderEvents(provider);
     state.walletError = '';
+    state.resumePaidSetup = false;
+    await checkRegistrationStatus();
 
 
   } catch (error) {
@@ -742,11 +743,31 @@ async function connectBrowserWallet() {
     if (attempt === authGeneration) {
       state.authBusy = false;
       renderConsole();
-      if (state.wallet && !state.session) {
-        void connectNodeSession();
-      }
     }
   }
+}
+
+async function checkRegistrationStatus() {
+  const wallet = state.wallet, generation = authGeneration;
+  state.networkRegistered = null;
+  state.registrationReadError = false;
+  try {
+    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
+    if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
+  } catch {
+    if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
+  }
+}
+
+function messagingAction() {
+  if (state.networkRegistered == null) return state.registrationReadError
+    ? '<button id="retry-registration">Retry registration check</button>'
+    : '<p role="status">Checking wallet registration…</p>';
+  if (!state.networkRegistered || state.resumePaidSetup) {
+    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
+    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
+  }
+  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
 }
 
 async function connectNodeSession(createAccount = false) {
@@ -795,6 +816,7 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
+    if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
     state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
@@ -884,8 +906,11 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
-  document.querySelector('#registration-details')?.addEventListener('toggle', event => {
-    if (event.currentTarget.open) void showRegistrationPrice(event.currentTarget.querySelector('#registration-quote'));
+  document.querySelector('#retry-registration')?.addEventListener('click', async () => {
+    const pending = checkRegistrationStatus();
+    renderConsole();
+    await pending;
+    renderConsole();
   });
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
@@ -954,10 +979,8 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
-  stopMusicGrid();
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
-    stopMusicGrid = bindMusicGrid(document.querySelector(".auth-page"));
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1083,7 +1106,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p>${bridgeGuide}<p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>

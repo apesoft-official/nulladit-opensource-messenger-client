@@ -36,6 +36,7 @@ async function runStartupFlow({ remembered }) {
           window.__walletCounters.selected++;
           return [address];
         }
+        if (method === 'eth_call' && params[0].data.startsWith('0x38463969')) return '0x'+'1'.padStart(64,'0');
         if (method === 'personal_sign') return window.testSign(...params);
         throw new Error('Unexpected selected wallet method: ' + method);
       }
@@ -82,6 +83,9 @@ async function runStartupFlow({ remembered }) {
       await page.locator('#wallet-choice').selectOption(kind);
     }
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
+    assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), false);
+    assert.equal(localSignatures.length, 0);
+    await page.locator('#connect-node').click();
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
 
     for (const tab of ['messages','contacts','my-node']) assert.equal(await page.locator('[data-tab="'+tab+'"]').count(), 1);
@@ -90,11 +94,7 @@ async function runStartupFlow({ remembered }) {
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
-    await page.getByText('New to NULLADIT?', {exact:true}).click();
-    await page.locator('#create-messaging-account').click();
-    await page.getByText(/Account creation incomplete:/).waitFor();
-    assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge','/setup/challenge'], 'only explicit account creation requests a setup challenge');
-    assert.equal(localSignatures.length, 0, 'unavailable setup challenge must not trigger a signature');
+    assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);
     console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, no signature without a gateway challenge, gateway failure stayed fail-closed`);
   } catch (error) {

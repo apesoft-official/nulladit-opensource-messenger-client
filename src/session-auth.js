@@ -435,7 +435,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
       return restoreExistingAccount(provider, wallet, recoverable);
     }
     if (byWallet) {
-      throw new Error('This wallet was not matched to a messaging account. Check that you connected the wallet used at registration and try again. No sign-in challenge was issued.');
+      throw Object.assign(new Error('This wallet was not matched to a messaging account.'), {code: 'ACCOUNT_NOT_SET_UP'});
     }
     if (!identities.length) {
       throw new Error('No messaging account was found for this wallet. Choose Create account only if you want to register a new account.');

@@ -20,7 +20,7 @@ await page.exposeFunction('testSign',async(message,address)=>{
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
-  const events={}; let account=other, chain='0x1'; window.__registrationPaid=false;
+  const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes";
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
@@ -31,7 +31,7 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_getCode') return '0x1234';
     if(method==='eth_sendTransaction') {
       window.__registrationTransaction=params[0];
-      window.__registrationPaid=true;
+      window.__registrationPaid=true; sessionStorage.setItem("test-paid","yes");
       return '0x'+'e'.repeat(64);
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
@@ -106,12 +106,9 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
-  const beforeNewUser=requests.length, beforeNewSign=signed;
-  await page.locator('#connect-node').click();
-  await page.getByText(/not matched to a messaging account/).waitFor();
-  assert.deepEqual(requests.slice(beforeNewUser),['/wallet/login/challenge']);assert.equal(signed,beforeNewSign);
-  await page.getByText('New to NULLADIT?', {exact:true}).click();
-    await page.locator('#create-messaging-account').click();
+  assert.equal(await page.locator('#connect-node').count(),0);
+  assert.equal(requests.includes('/wallet/login/challenge'),false);
+  await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
@@ -163,6 +160,8 @@ try{
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
+  assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
+  await page.locator('#connect-node').click();
   await page.locator('#show-key').waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
