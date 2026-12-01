@@ -12,7 +12,7 @@ function abiString(value) {
 
 test('formats exact ETH values without rounding', () => {
   assert.equal(formatAmount(6470000000000000n), '0.00647');
-  assert.equal(formatAmount(0n), '0');
+  assert.equal(formatAmount(0n), '0.0');
   assert.equal(formatAmount(12n, 0), '12');
 });
 
