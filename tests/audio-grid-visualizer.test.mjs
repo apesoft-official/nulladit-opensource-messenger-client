@@ -150,6 +150,7 @@ test('keeps explicitly shared audio local and active across view changes until s
   const logoVariables = new Map();
   const strokeWidths = [];
   const pillarHeights = [];
+  const gridCoordinates = [];
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class AudioContextMock {
@@ -192,8 +193,8 @@ test('keeps explicitly shared audio local and active across view changes until s
       clearRect() {},
       setTransform() {},
       beginPath() {},
-      moveTo() {},
-      lineTo() {},
+      moveTo(x, y) { gridCoordinates.push([x, y]); },
+      lineTo(x, y) { gridCoordinates.push([x, y]); },
       stroke() { strokeWidths.push(this.lineWidth); },
       fillRect(x, y) {
         if (y >= 110 && y < 154) pillarHeights.push(154 - y);
@@ -224,6 +225,10 @@ test('keeps explicitly shared audio local and active across view changes until s
       'the lower beak should move while music response is active');
     assert.ok(Math.max(...strokeWidths) > 1,
       'detected beat hits should increase the drawn grid-line stroke');
+    const horizontalLineWobble = Math.max(...gridCoordinates.map(([, y]) =>
+      Math.abs(y - Math.round(y / 24) * 24)));
+    assert.ok(horizontalLineWobble > 8,
+      'beat vibration should visibly displace the drawn grid lines');
     assert.ok(Math.max(...pillarHeights) > 10,
       'responsive spectrum pillars should rise several segments on shared audio');
     assert.equal(stopCount, 0);
