@@ -85,6 +85,7 @@ async function runStartupFlow({ remembered }) {
       await page.getByText(/More than one wallet is available/).waitFor();
       await page.locator('#wallet-choice').selectOption(kind);
     }
+    page.once('dialog', dialog => dialog.accept());
     await page.locator('#connect-and-authenticate').click();
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
     assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), false);
