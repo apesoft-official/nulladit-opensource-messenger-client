@@ -445,6 +445,11 @@ let sessionExpiryTimer = null;
 let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
+const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
+  <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
+  <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge ↗</a>
+  <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
+
 
 function confirmRegistrationQuote(message) {
   const dialog = document.createElement('dialog');
@@ -506,7 +511,7 @@ function accountSetupGate() {
           Generate another name until you find one you like.
           Once locked, it is permanent and globally reserved.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <p id="registration-quote" role="status">Reading the registration contract…</p>
         <button id="generate-setup-name" class="secondary">
           Generate new name
@@ -545,7 +550,7 @@ function authenticationGate() {
           You must approve it in your wallet. No transaction or payment is requested; messaging sign-in needs
           a separate, fresh challenge from the live gateway.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
@@ -1131,7 +1136,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p>${bridgeGuide}<p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>
