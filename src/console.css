@@ -938,6 +938,11 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
 }
 .auth-page { position: relative; isolation: isolate; }
 .auth-card { position: relative; z-index: 1; }
+/* Expanded login disclosures must be able to grow the document and scroll. */
+body:has(.auth-page) {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .auth-page {
   display: flex;
   min-height: 100vh;
