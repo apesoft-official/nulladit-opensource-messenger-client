@@ -31,6 +31,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
   let beatStrength = 0.65;
   let previousEnergy = 0;
   let frequencyData = null;
+  let smoothedFrequencyData = null;
+  let smoothedEnergy = 0;
+  let visualPulse = 0;
+  let lastDrawTime = performance.now();
 
   function clearCanvas() {
     if (!context2d) return;
@@ -65,6 +69,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     analyser = null;
     stream = null;
     audioContext = null;
+    frequencyData = null;
+    smoothedFrequencyData = null;
+    smoothedEnergy = 0;
+    previousEnergy = 0;
     button.textContent = 'Enable music response (optional)';
     button.setAttribute('aria-pressed', 'false');
     if (message) status.textContent = message;
@@ -75,9 +83,14 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     const size = resizeCanvas();
     if (!size) return;
     const now = performance.now();
+    const deltaMs = Math.min(100, Math.max(0, now - lastDrawTime));
+    lastDrawTime = now;
     let energy = 0;
     if (analyser) {
-      if (!frequencyData) frequencyData = new Uint8Array(analyser.frequencyBinCount);
+      if (!frequencyData) {
+        frequencyData = new Uint8Array(analyser.frequencyBinCount);
+        smoothedFrequencyData = new Float32Array(analyser.frequencyBinCount);
+      }
       analyser.getByteFrequencyData(frequencyData);
       const limit = Math.min(10, frequencyData.length);
       for (let i = 1; i < limit; i += 1) energy += frequencyData[i] / 255;
@@ -90,6 +103,16 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         beatStrength = Math.min(1, 0.62 + rise * 5.5 + energy * 0.6);
       }
       previousEnergy = energy;
+      let smoothEnergy = 0;
+      const attack = 1 - Math.exp(-deltaMs / 48);
+      const release = 1 - Math.exp(-deltaMs / 145);
+      for (let i = 0; i < frequencyData.length; i += 1) {
+        const value = frequencyData[i] / 255;
+        const easing = value > smoothedFrequencyData[i] ? attack : release;
+        smoothedFrequencyData[i] += (value - smoothedFrequencyData[i]) * easing;
+        if (i > 0 && i < limit) smoothEnergy += smoothedFrequencyData[i];
+      }
+      smoothedEnergy = smoothEnergy / Math.max(1, limit - 1);
     } else if (now - lastBeat >= beatPeriod) {
       lastBeat = now;
       beatPeriod = 360 + Math.random() * 480;
@@ -101,8 +124,12 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     const columns = Math.max(1, Math.ceil(size.width / cell));
     const rows = Math.max(1, Math.ceil(size.height / cell));
     const beatAge = (now - lastBeat) / beatPeriod;
-    const decay = Math.exp(-Math.max(0, beatAge) * 2.7);
-    const pulse = decay * beatStrength;
+    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / 250) * beatStrength;
+    const pulseTime = pulseTarget > visualPulse ? 72 : 220;
+    visualPulse += (pulseTarget - visualPulse) * (1 - Math.exp(-deltaMs / pulseTime));
+    const pulse = Math.max(0, visualPulse);
+    const decay = Math.exp(-Math.max(0, now - lastBeat) / 300);
+    const animationTime = now / 1000;
 
     // Broad expanding teal rings make every beat read clearly across the page.
     if (pulse > 0.015 && typeof context2d.save === 'function' &&
@@ -137,10 +164,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     if (typeof context2d.beginPath === 'function' &&
         typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
       const sampleEnergy = (index, count, phase) => analyser
-        ? (frequencyData[Math.min(frequencyData.length - 1,
-            Math.floor(index / Math.max(1, count) * frequencyData.length))] || 0) / 255
+        ? smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0
         : decay * beatStrength * (0.22 + 0.78 *
-            ((Math.sin(index * 0.47 + phase - beatAge * Math.PI * 2) + 1) / 2));
+            ((Math.sin(index * 0.47 + phase - animationTime * 2.4) + 1) / 2));
       const displacement = 3 + pulse * 20;
       const stride = Math.max(5, Math.floor(cell / 4));
 
@@ -150,7 +177,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         const magnitude = sampleEnergy(row, rows, 0);
         context2d.beginPath();
         for (let x = 0; x <= size.width; x += stride) {
-          const ripple = Math.sin(x / cell * 0.58 - beatAge * 5 + row * 0.42);
+          const ripple = Math.sin(x / cell * 0.58 - animationTime * 4.5 + row * 0.42);
           const y = row * cell + ripple * displacement * magnitude;
           if (x === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
@@ -163,7 +190,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         const magnitude = sampleEnergy(column, columns, Math.PI / 2);
         context2d.beginPath();
         for (let y = 0; y <= size.height; y += stride) {
-          const ripple = Math.sin(y / cell * 0.58 - beatAge * 5 + column * 0.42);
+          const ripple = Math.sin(y / cell * 0.58 - animationTime * 4.5 + column * 0.42);
           const x = column * cell + ripple * displacement * magnitude;
           if (y === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
@@ -175,10 +202,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     }
 
     for (let column = 0; column < columns; column += 1) {
-      const wave = (Math.sin(column * 0.54 - beatAge * Math.PI * 2) + 1) / 2;
+      const wave = (Math.sin(column * 0.54 - animationTime * 3) + 1) / 2;
       const magnitude = analyser
-        ? Math.max(energy * 1.8, (frequencyData[Math.min(frequencyData.length - 1,
-            Math.floor((column / columns) * frequencyData.length))] || 0) / 255)
+        ? Math.max(smoothedEnergy * 1.8, smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor((column / columns) * smoothedFrequencyData.length))] || 0)
         : decay * beatStrength * (0.18 + wave * 0.82);
       if (magnitude < 0.018) continue;
       const shift = Math.round(magnitude * (12 + pulse * 26));
