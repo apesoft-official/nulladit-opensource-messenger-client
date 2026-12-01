@@ -89,12 +89,20 @@ await page.route('https://node.nulladit.org/**',async route=>{
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health') {
     if (gatewayHealth==='unavailable') return route.fulfill({status:404,json:{error:'synthetic gateway unavailable'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173'}});
-    result=gatewayHealth==='valid'?{service:'NULLADIT',status:'experimental-local-preview'}:{service:'unexpected',status:'ok'};
+    const headers=await req.allHeaders();
+    assert.equal(req.method(),'GET');
+    for(const key of ['authorization','cookie','referer']) assert.equal(headers[key],undefined,'health must omit '+key);
+    result=gatewayHealth==='valid'?{service:'NULLADIT',status:'experimental-local-preview'}:
+      gatewayHealth==='reported-public'?{service:'NULLADIT',node_enabled:true,network_mode:'public',node:'a'.repeat(64)}:
+      gatewayHealth==='malformed'?{service:'NULLADIT',status:'unknown'}:{service:'unexpected',status:'ok'};
   }
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
 });
+await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
+  status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
+}));
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.equal(await page.locator('#landing-header').isVisible(), false);
@@ -109,6 +117,8 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').click();
+  await page.getByRole('button',{name:'Check my contacts'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
   await page.getByLabel('Wallet to whitelist').fill(other.address);
@@ -125,30 +135,31 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes'){
       const beforeHealthSignatures=signed;
-      await page.getByRole('heading',{name:'Apesoft founding gateway',exact:true}).waitFor();
-      await page.getByText('https://node.nulladit.org',{exact:true}).waitFor();
-      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
-      await page.getByText('Live discovery unavailable',{exact:true}).waitFor();
-      await page.getByRole('heading',{name:'No nodes verified in this view',exact:true}).waitFor();
-      assert.equal(await page.getByText('Apesoft Relay 001',{exact:true}).count(),0);
-      assert.equal(await page.getByText('Apesoft Relay 002',{exact:true}).count(),0);
-      assert.equal(await page.locator('#auto-select').count(),0);
-      for(const mode of ['unavailable','unexpected']){
+      await page.getByRole('heading',{name:'Apesoft Canada Frankfurt · founding gateway',exact:true}).waitFor();
+      await page.getByText('Endpoint: https://node.nulladit.org',{exact:true}).waitFor();
+      await page.getByText('Gateway responding; node unverified',{exact:true}).waitFor();
+      assert.equal(await page.locator('#auto-select').isDisabled(),true);
+      await page.getByText('Directory unavailable',{exact:true}).waitFor();
+      for(const mode of ['unavailable','unexpected','malformed']){
         gatewayHealth=mode;
-        await page.locator('#refresh-founding-health').click();
-        await page.getByText('Gateway unreachable or health response unverified',{exact:true}).waitFor();
-        await page.getByText('Live discovery unavailable',{exact:true}).waitFor();
-      await page.getByRole('heading',{name:'No nodes verified in this view',exact:true}).waitFor();
-        assert.equal(await page.getByText('Gateway reachable · preview service',{exact:true}).count(),0);
+        await page.locator('#refresh-active-nodes').click();
+        await page.getByText('Not confirmed active',{exact:true}).waitFor();
+        assert.equal(await page.getByText('Gateway responding; node unverified',{exact:true}).count(),0);
       }
+      gatewayHealth='reported-public';
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText('Reports public mode; identity unverified',{exact:true}).waitFor();
+      await page.getByText(/Reported node ID \(unverified\)/).waitFor();
+      assert.equal(await page.locator('#auto-select').isDisabled(),true);
       gatewayHealth='valid';
-      await page.locator('#refresh-founding-health').click();
-      await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText('Gateway responding; node unverified',{exact:true}).waitFor();
       assert.equal(signed,beforeHealthSignatures,'health checks must not request wallet signatures');
-      console.log('Founding gateway health: reachable, HTTP failure, unexpected body and recovery passed; identity remains unverified');
+      console.log('Founding gateway: reachability, failures, malformed response and self-reported public mode passed; identity remains unverified');
     }
-    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
+    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();await page.getByText(/CAD value:/).first().waitFor();}
   }
+  assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
   assert.equal(await page.locator('#connect-node').count(),0);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
@@ -253,4 +264,4 @@ try{
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Browser wallet signatures, local whitelist, tabs, balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
-}catch(error){console.error('UI state:',await page.locator('body').innerText());console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
+}catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
