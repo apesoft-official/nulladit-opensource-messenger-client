@@ -4,6 +4,7 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
+import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
 import {
   authenticateWallet, hasGatewayAccount,
   generateNameOffer,
@@ -12,6 +13,7 @@ import {
 } from './session-auth.js';
 
 const registrar = window.NULLADIT_CONFIG?.messagingRegistrar;
+let stopLoginGridVisualizer = null;
 
 const firstWords = [
   'Aurora', 'Birch', 'Boreal', 'Cedar', 'Copper',
@@ -509,6 +511,7 @@ function authenticationGate() {
 
   return `
     <main class="auth-page">
+      <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card">
         ${logo()}
         <p class="eyebrow">Inviolable conversations</p>
@@ -527,6 +530,8 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
+        <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
@@ -975,8 +980,18 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
+  stopLoginGridVisualizer?.();
+  stopLoginGridVisualizer = null;
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (!state.showAccountSetup) {
+      stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
+        root: document.querySelector('.auth-page'),
+        canvas: document.querySelector('#audio-grid-visualizer'),
+        button: document.querySelector('#audio-grid-toggle'),
+        status: document.querySelector('#audio-grid-status'),
+      });
+    }
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
