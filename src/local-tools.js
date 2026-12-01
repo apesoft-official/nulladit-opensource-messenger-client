@@ -3,9 +3,9 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const TOKEN = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
 const TOKEN_SYMBOL = 'NULL22';
 const TOKEN_DECIMALS = 18;
-let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
-let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='';
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; }
+let feedback='', busy=false, balances=null, balanceWallet='', generation=0, balanceAttemptedWallet='';
+let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='', cadQuoteAttempted=false, quoteGeneration=0;
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; balanceAttemptedWallet=''; quoteGeneration++; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; cadQuoteAttempted=false; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -151,7 +151,7 @@ export function bindLocalTools(state,render){
     try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
     const attempt=++generation,provider=state.walletProvider;
     const active=()=>attempt===generation&&state.wallet?.toLowerCase()===wallet;
-    busy=true;feedback='';balances=null;
+    balanceAttemptedWallet=wallet;busy=true;feedback='';balances=null;
     if(renderOnStart)render();
     try{
       if(!provider?.request)throw Error('Connected wallet provider unavailable');
@@ -163,13 +163,14 @@ export function bindLocalTools(state,render){
   document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
   const refreshQuote=async({renderOnStart=true}={})=>{
     if(cadQuoteBusy)return;
-    cadQuoteBusy=true;cadQuoteFeedback='';
+    const attempt=++quoteGeneration;
+    cadQuoteAttempted=true;cadQuoteBusy=true;cadQuoteFeedback='';
     if(renderOnStart)render();
-    try{cadQuote=await readEthCadSpotQuote();}
-    catch(error){cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
-    finally{cadQuoteBusy=false;render();}
+    try{const quote=await readEthCadSpotQuote();if(attempt===quoteGeneration)cadQuote=quote;}
+    catch(error){if(attempt===quoteGeneration)cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
+    finally{if(attempt===quoteGeneration){cadQuoteBusy=false;render();}}
   };
   document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
-  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote({renderOnStart:false});
-  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances({renderOnStart:false});
+  if(state.tab==='wallet'&&!cadQuoteAttempted&&!cadQuoteBusy)void refreshQuote({renderOnStart:false});
+  if(state.tab==='wallet'&&ADDRESS.test(state.wallet||'')&&balanceAttemptedWallet!==state.wallet.toLowerCase()&&!busy)void readBalances({renderOnStart:false});
 }
