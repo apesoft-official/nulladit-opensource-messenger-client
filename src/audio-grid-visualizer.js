@@ -129,6 +129,14 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     const pulse = Math.max(0, visualPulse);
     const animationTime = now / 1000;
 
+    let graphGradient = null;
+    if (typeof context2d.createLinearGradient === 'function') {
+      graphGradient = context2d.createLinearGradient(0, 0, size.width, 0);
+      graphGradient.addColorStop(0, '#00b8a9');
+      graphGradient.addColorStop(0.42, '#62a39b');
+      graphGradient.addColorStop(0.58, '#c26c69');
+      graphGradient.addColorStop(1, '#c40000');
+    }
     if (typeof context2d.beginPath === 'function' &&
         typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
       const sampleEnergy = (index, count, phase) => analyser
@@ -149,9 +157,11 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
           if (x === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
-        context2d.strokeStyle = `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
         context2d.lineWidth = 0.8 + pulse * 0.35;
+        context2d.globalAlpha = 0.16 + magnitude * 0.28;
         context2d.stroke();
+        context2d.globalAlpha = 1;
       }
       for (let column = 0; column <= columns; column += 1) {
         const magnitude = sampleEnergy(column, columns, Math.PI / 2);
@@ -162,9 +172,11 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
           if (y === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
-        context2d.strokeStyle = `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
         context2d.lineWidth = 0.8 + pulse * 0.35;
+        context2d.globalAlpha = 0.16 + magnitude * 0.28;
         context2d.stroke();
+        context2d.globalAlpha = 1;
       }
     }
 
@@ -177,10 +189,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
       const shift = magnitude * (2 + pulse * 5);
       const y = ((column * 7) % rows) * cell + wave * (cell - 3);
       const x = column * cell;
-      context2d.fillStyle = `rgba(196, 0, 0, ${0.025 + magnitude * 0.09})`;
+      context2d.fillStyle = graphGradient || '#00b8a9';
+      context2d.globalAlpha = 0.08 + magnitude * 0.18;
       context2d.fillRect(x + shift, y, cell - 2, 2);
-      context2d.fillStyle = `rgba(0, 184, 169, ${0.04 + magnitude * 0.12})`;
-      context2d.fillRect(x - shift, y + 4, cell - 2, 1);
+      context2d.globalAlpha = 1;
     }
     animationFrame = requestAnimationFrame(draw);
   }
