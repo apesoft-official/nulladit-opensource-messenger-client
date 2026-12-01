@@ -40,6 +40,11 @@ await page.addInitScript(({address,other,kind})=>{
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0x332a8e2cee5398d52616fcabd87966010c5a7a82') {
+      const selector=params[0].data.slice(0,10);
+      if(selector==='0x95d89b41')return '0x'+ '4e554c4c3232'.padEnd(64,'0');
+      if(selector==='0x313ce567')return '0x'+(18n).toString(16).padStart(64,'0');
+    }
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
