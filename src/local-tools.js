@@ -3,9 +3,9 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const TOKEN = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
 const TOKEN_SYMBOL = 'NULL22';
 const TOKEN_DECIMALS = 18;
-let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
+let feedback='', busy=false, balances=null, balanceWallet='', generation=0, balanceAttempted=false;
 let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='', cadQuoteAttempted=false;
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; cadQuoteAttempted=false; }
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; balanceAttempted=false; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; cadQuoteAttempted=false; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -148,6 +148,7 @@ export function bindLocalTools(state,render){
   }));
   const readBalances=async()=>{
     if(busy||!state.wallet)return;let wallet;
+    balanceAttempted=true;
     try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
     const attempt=++generation,provider=state.walletProvider;
     const active=()=>attempt===generation&&state.wallet?.toLowerCase()===wallet;
@@ -169,5 +170,5 @@ export function bindLocalTools(state,render){
   };
   document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
   if(state.tab==='wallet'&&!cadQuoteAttempted&&!cadQuoteBusy)void refreshQuote();
-  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
+  if(state.tab==='wallet'&&state.wallet&&!balanceAttempted&&!busy)void readBalances();
 }

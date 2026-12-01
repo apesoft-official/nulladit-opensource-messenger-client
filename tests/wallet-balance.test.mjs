@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAmount, formatCadValue, readEthCadSpotQuote, readWalletBalances } from '../src/local-tools.js';
+import { bindLocalTools, resetLocalTools, walletReadsView, formatAmount, formatCadValue, readEthCadSpotQuote, readWalletBalances } from '../src/local-tools.js';
 
 const wallet = '0x36D65A0c504FF318Be9eE6C04531D2ebc8217906';
 const token = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
@@ -79,4 +79,59 @@ test('rejects wrong network and mismatched token metadata', async () => {
     }
   };
   await assert.rejects(readWalletBalances(wrongToken, wallet), /contract identity/);
+});
+
+
+test('failed wallet reads do not retry on render; explicit refresh and a new session can retry', async () => {
+  const previousDocument = globalThis.document;
+  const previousFetch = globalThis.fetch;
+  const handlers = new Map();
+  let reads = 0, quotes = 0;
+  const syntheticWallet = '0x' + '1'.repeat(40);
+  const state = { tab: 'wallet', wallet: syntheticWallet, walletProvider: {
+    async request({method}) {
+      assert.equal(method, 'eth_chainId');
+      reads++;
+      throw new Error('Synthetic RPC unavailable');
+    }
+  }};
+  globalThis.document = {
+    querySelector(selector) {
+      if (!['#read-balances', '#refresh-cad-quote'].includes(selector)) return null;
+      return { addEventListener(type, callback) { assert.equal(type, 'click'); handlers.set(selector, callback); } };
+    },
+    querySelectorAll() { return []; }
+  };
+  globalThis.fetch = async () => { quotes++; throw new Error('Synthetic quote unavailable'); };
+  const render = () => bindLocalTools(state, render);
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    resetLocalTools();
+    render();
+    await settled();
+    assert.equal(reads, 1);
+    assert.equal(quotes, 1);
+    for (let i = 0; i < 4; i++) render();
+    await settled();
+    assert.equal(reads, 1);
+    assert.equal(quotes, 1);
+    const view = walletReadsView(state, value => String(value));
+    assert.match(view, /Synthetic RPC unavailable/);
+    assert.match(view, /Not checked/);
+    handlers.get('#read-balances')();
+    handlers.get('#refresh-cad-quote')();
+    await settled();
+    assert.equal(reads, 2);
+    assert.equal(quotes, 2);
+    resetLocalTools();
+    render();
+    await settled();
+    assert.equal(reads, 3);
+    assert.equal(quotes, 3);
+  } finally {
+    resetLocalTools();
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    globalThis.fetch = previousFetch;
+  }
 });
