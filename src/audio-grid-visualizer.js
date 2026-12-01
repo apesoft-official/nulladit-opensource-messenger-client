@@ -89,6 +89,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     smoothedEnergy = 0;
     smoothedVoiceEnergy = 0;
     logoLink?.style.setProperty('--loon-beak-open', '0');
+    logoLink?.style.setProperty('--loon-beak-offset', '0px');
     smoothedBass = 0;
     previousEnergy = 0;
     if (activeAudioUI) {
@@ -129,6 +130,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       smoothedVoiceEnergy += (voiceEnergy - smoothedVoiceEnergy) * voiceEasing;
       const beakOpen = Math.max(0, Math.min(1, (smoothedVoiceEnergy - 0.06) * 3.2));
       logoLink?.style.setProperty('--loon-beak-open', beakOpen.toFixed(3));
+      logoLink?.style.setProperty('--loon-beak-offset', `${(beakOpen * 3.5).toFixed(2)}px`);
       const bassLimit = Math.min(9, frequencyData.length);
       for (let i = 1; i < bassLimit; i += 1) energy += frequencyData[i] / 255;
       energy /= Math.max(1, bassLimit - 1);
