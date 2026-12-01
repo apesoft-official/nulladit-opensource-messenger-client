@@ -403,10 +403,10 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
   const record = byWallet ? null : await loadIdentity(selected);
-  const hasDeviceKeys = Boolean(record?.keys?.signing?.privateKey &&
+  const hasDeviceKeys = record => Boolean(record?.keys?.signing?.privateKey &&
     record?.keys?.encryption?.privateKey);
-  const walletOnly = byWallet || (Boolean(requested) && !hasDeviceKeys);
-  if (!walletOnly && !hasDeviceKeys) {
+  let walletOnly = byWallet || (Boolean(requested) && !hasDeviceKeys(record));
+  if (!walletOnly && !hasDeviceKeys(record)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
@@ -428,8 +428,18 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Invalid session response');
   }
 
-  try { await assertWalletContext(provider, wallet); }
-  catch (error) { await revokeSession(session.token); throw error; }
+  try {
+    await assertWalletContext(provider, wallet);
+    // Wallet-address sign-in learns the authenticated identity only after login.
+    // Never select a different locally saved identity or create replacement keys.
+    if (byWallet) {
+      const boundRecord = await loadIdentity(session.identity);
+      walletOnly = !hasDeviceKeys(boundRecord);
+      await assertWalletContext(provider, wallet);
+      if (session.expires <= Math.floor(Date.now() / 1000))
+        throw new Error('Messaging session expired while loading device keys');
+    }
+  } catch (error) { await revokeSession(session.token); throw error; }
 
   return {
     needsRegistration: false,
