@@ -12,7 +12,7 @@ page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
-let offers=0, signed=0, approved=false, sent=0;
+let offers=0, signed=0, approved=false, sent=0, withdrawals=0;
 let gatewayHealth='valid';
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
@@ -82,7 +82,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     }else{
       assert.ok(body.signed?.signature,'contact mutation requires a signed device request');
       assert.ok(['approve','withdraw'].includes(body.signed.payload.action));
-      approved=body.signed.payload.action==='approve';result={accepted:true};
+      approved=body.signed.payload.action==='approve';if(!approved)withdrawals++;result={accepted:true};
     }
   }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
@@ -227,9 +227,28 @@ try{
   assert.equal(signed,signaturesBeforeApprovalRefresh,'read-only approval refresh must not request wallet consent');
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
-  await page.locator('#withdraw-contact').click();
+  // Dismissing the explicit confirmation must not revoke contact authorization.
+  let dialog=page.waitForEvent('dialog');
+  const cancelClick=page.locator('#withdraw-contact').click();
+  const cancelled=await dialog;
+  assert.equal(cancelled.type(),'confirm');
+  assert.match(cancelled.message(),/withdraw message acceptance.*test-recipient/i);
+  await cancelled.dismiss();
+  await cancelClick;
+  assert.equal(approved,true);
+  assert.equal(withdrawals,0);
+  assert.equal(await page.locator('#withdraw-contact').count(),1);
+  dialog=page.waitForEvent('dialog');
+  const confirmClick=page.locator('#withdraw-contact').click();
+  const confirmed=await dialog;
+  assert.equal(confirmed.type(),'confirm');
+  assert.match(confirmed.message(),/withdraw message acceptance.*test-recipient/i);
+  await confirmed.accept();
+  await confirmClick;
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
+  assert.equal(withdrawals,1);
+  assert.equal(await page.locator('#withdraw-contact').count(),0);
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
