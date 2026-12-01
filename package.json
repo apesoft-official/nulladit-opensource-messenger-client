@@ -6,7 +6,8 @@
   "description": "Official open-source NULLADIT encrypted messenger interface",
   "scripts": {
     "build": "node scripts/build-static.mjs",
-    "test:gateway-discovery": "node tests/gateway-discovery.test.mjs"
+    "test:gateway-discovery": "node tests/gateway-discovery.test.mjs",
+    "test:security-pins": "node --test tests/registry-pin.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "1.2.0",
