@@ -7,7 +7,7 @@
 #read-controls button{font:inherit;padding:.35rem .7rem;cursor:pointer}
 #read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
 #read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
-#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}
+#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::selection{background-color:#c40000;color:#fff}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}
 #destination-dialog form { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
 #destination-continue {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
@@ -18,7 +18,7 @@
 .chat-now{display:flex;align-items:center;justify-content:center;width:min(11rem,42vw);aspect-ratio:1/1;margin:0 auto;background:#c40000;color:#fff;border:4px solid #00b8a9;box-shadow:inset 0 0 0 2px #fff;font:700 1.25rem/1.2 "Book Antiqua",Palatino,Georgia,serif;letter-spacing:.1em;text-decoration:none;text-indent:0}
 .chat-now:hover,.chat-now:focus-visible,#destination-continue:hover,#destination-continue:focus-visible{background:#00b8a9;color:#102d2a}
 .chat-now:focus-visible,#destination-continue:focus-visible{outline:4px solid #222;outline-offset:4px}
-.chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
+.chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}.release-x{display:inline-block;color:#c00;border:2px solid #c00;border-radius:2px;padding:0 .25em;margin-left:.4em;font:bold 1rem/1.2 Arial,sans-serif;vertical-align:middle}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
 <header id="landing-header"><img src="./nulladit-loon.png" alt="NULLADIT pixel-art loon logo" width="180" style="display:block;margin:0 auto .35rem;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
@@ -26,7 +26,7 @@
 <p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight with a teal outline follows the spoken word. All sections will open.</p>
 <p id="read-status" role="status" aria-live="polite"></p>
 </div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Messaging</h2><div class="chat-now-wrap"><a class="chat-now" href="/?client=1" aria-label="Chat now — open the current NULLADIT browser client">CHAT NOW</a><p class="chat-now-note">Opens the current NULLADIT browser client and asks your wallet to sign in. This is a message signature request; no transaction or payment is requested.</p></div><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
-<h2>Desktop installation</h2><p><a href="/downloads/NULLADIT-0.1.15.exe">Download NULLADIT Node Preview 0.1.15 for Windows · December 1, 2026</a></p><p>This is currently the only supported way to run a local NULLADIT node on a desktop: the Windows installer runs the node on the Windows PC where it is installed. The browser messaging client does not start a local node. This unsigned Windows x64 experimental preview opens its keyless operator console in your browser. Use “Turn node on” and “Turn node off” to control the local runtime. It does not join public relays, and peer discovery is unavailable in this preview, so “Found nodes” remains empty. The operator console does not use messaging keys. <a href="/downloads/NULLADIT-0.1.15.exe.sha256">Verify the installer SHA-256</a>: <code>b0af9ec1fc1e46674b3e73d696323f1d88a6aff0f28caecc76c2fcf6999e4e43</code>.</p>
+<h2>Desktop installation <span class="release-x" role="img" aria-label="Installer download unavailable">X</span></h2><p role="status"><strong>Windows node installation is locked.</strong> The installer is not available for download until Apesoft.eth signs and authorizes its release.</p>
 <h2>Public source</h2><ul>
 <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client">NULLADIT open-source messenger client</a></li>
 <li><a href="https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic">NODSEL deployed encryption logic</a></li>

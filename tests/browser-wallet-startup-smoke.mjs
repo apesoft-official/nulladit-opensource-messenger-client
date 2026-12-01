@@ -24,13 +24,16 @@ async function runStartupFlow({ remembered }) {
   await page.addInitScript(({ address, selectedKind, rememberedChoice }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
-    window.__walletCounters = { selected: 0, wrong: 0 };
+    window.__walletCounters = { selected: 0, wrong: 0, permissions: 0 };
     const selected = {
       isMetaMask: selectedKind === 'metamask',
       isCoinbaseWallet: selectedKind === 'coinbase',
       on: (name, fn) => { events[name] = fn; },
       request: async ({ method, params }) => {
-        if (method === 'wallet_requestPermissions') return [{ parentCapability: 'eth_accounts' }];
+        if (method === 'wallet_requestPermissions') {
+          window.__walletCounters.permissions++;
+          throw Object.assign(new Error('this request method is not supported'), { code: 4200 });
+        }
         if (method === 'eth_chainId') return '0x144';
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;
@@ -93,6 +96,7 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
+    assert.equal(counters.permissions, 0, 'connection must not call Coinbase-unsupported wallet_requestPermissions');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
     assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);

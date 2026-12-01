@@ -10,25 +10,44 @@ const CAPTURE_OPTIONS = Object.freeze({
   surfaceSwitching: 'exclude',
 });
 
+let retainedCapture = null;
+let activeStopAudio = null;
+let activeAudioUI = null;
+let captureEpoch = 0;
+
+export function stopLocalAudioGridResponse() {
+  captureEpoch += 1;
+  activeStopAudio?.();
+}
+
 /**
  * Local login-screen grid. A simulated beat animates by default without opening
  * a microphone, display-capture prompt, or other audio input. True audio
  * response is opt-in and analyzes only the shared tab/system audio in memory.
  */
-export function attachLocalAudioGridVisualizer({ root, canvas, button, status }) {
+export function attachLocalAudioGridVisualizer({ root, canvas, button, status, simulateWhenIdle = true }) {
   if (!root || !canvas || !button || !status) return () => {};
 
   const context2d = canvas.getContext('2d', { alpha: true });
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let stream = null;
-  let audioContext = null;
-  let source = null;
-  let analyser = null;
+  let stream = retainedCapture?.stream || null;
+  let audioContext = retainedCapture?.audioContext || null;
+  let source = retainedCapture?.source || null;
+  let analyser = retainedCapture?.analyser || null;
   let animationFrame = 0;
   let destroyed = false;
   let beatPeriod = 520;
   let lastBeat = performance.now() - beatPeriod;
   let beatStrength = 0.65;
+  let previousEnergy = 0;
+  let frequencyData = null;
+  let smoothedFrequencyData = null;
+  let smoothedEnergy = 0;
+  let smoothedVoiceEnergy = 0;
+  const logoLink = root.querySelector?.('.brand-home') || null;
+  let smoothedBass = 0;
+  let visualPulse = 0;
+  let lastDrawTime = performance.now();
 
   function clearCanvas() {
     if (!context2d) return;
@@ -51,61 +70,211 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
   }
 
   function stopAudio(message) {
+    const stoppedStream = stream;
     if (source) source.disconnect();
-    if (stream) {
-      for (const track of stream.getTracks()) {
+    if (stoppedStream) {
+      for (const track of stoppedStream.getTracks()) {
         track.onended = null;
         track.stop();
       }
     }
     if (audioContext && audioContext.state !== 'closed') void audioContext.close();
+    if (retainedCapture?.stream === stoppedStream) retainedCapture = null;
     source = null;
     analyser = null;
     stream = null;
     audioContext = null;
-    button.textContent = 'Enable music response (optional)';
-    button.setAttribute('aria-pressed', 'false');
-    if (message) status.textContent = message;
+    frequencyData = null;
+    smoothedFrequencyData = null;
+    smoothedEnergy = 0;
+    smoothedVoiceEnergy = 0;
+    logoLink?.style.setProperty('--loon-beak-open', '0');
+    logoLink?.style.setProperty('--loon-beak-offset', '0px');
+    smoothedBass = 0;
+    previousEnergy = 0;
+    if (activeAudioUI) {
+      activeAudioUI.button.textContent = 'Enable music response (optional)';
+      activeAudioUI.button.setAttribute('aria-pressed', 'false');
+      if (message) activeAudioUI.status.textContent = message;
+    }
+    if (activeStopAudio === stopAudio) activeStopAudio = null;
   }
 
   function draw() {
     if (destroyed || motionPreference.matches || !context2d) return;
     const size = resizeCanvas();
     if (!size) return;
+    if (!analyser && !simulateWhenIdle) {
+      context2d.clearRect(0, 0, size.width, size.height);
+      return;
+    }
     const now = performance.now();
-    let bins = null;
+    const deltaMs = Math.min(100, Math.max(0, now - lastDrawTime));
+    lastDrawTime = now;
+    let energy = 0;
     if (analyser) {
-      bins = new Uint8Array(analyser.frequencyBinCount);
-      analyser.getByteFrequencyData(bins);
+      if (!frequencyData) {
+        frequencyData = new Uint8Array(analyser.frequencyBinCount);
+        smoothedFrequencyData = new Float32Array(analyser.frequencyBinCount);
+      }
+      analyser.getByteFrequencyData(frequencyData);
+      // Approximate a singing beak from local midrange energy. This is not
+      // speech recognition and never extracts, stores, or sends lyrics.
+      const binWidth = audioContext.sampleRate / analyser.fftSize;
+      const firstVoiceBin = Math.max(1, Math.floor(300 / binWidth));
+      const lastVoiceBin = Math.min(frequencyData.length - 1, Math.ceil(3000 / binWidth));
+      let voiceEnergy = 0;
+      for (let i = firstVoiceBin; i <= lastVoiceBin; i += 1) voiceEnergy += frequencyData[i] / 255;
+      voiceEnergy /= Math.max(1, lastVoiceBin - firstVoiceBin + 1);
+      const voiceEasing = 1 - Math.exp(-deltaMs / (voiceEnergy > smoothedVoiceEnergy ? 55 : 130));
+      smoothedVoiceEnergy += (voiceEnergy - smoothedVoiceEnergy) * voiceEasing;
+      const beakOpen = Math.max(0, Math.min(1, (smoothedVoiceEnergy - 0.06) * 3.2));
+      logoLink?.style.setProperty('--loon-beak-open', beakOpen.toFixed(3));
+      logoLink?.style.setProperty('--loon-beak-offset', `${(beakOpen * 3.5).toFixed(2)}px`);
+      const bassLimit = Math.min(9, frequencyData.length);
+      for (let i = 1; i < bassLimit; i += 1) energy += frequencyData[i] / 255;
+      energy /= Math.max(1, bassLimit - 1);
+      const rise = energy - previousEnergy;
+      if (now - lastBeat > 220 && energy > 0.075 && rise > 0.018) {
+        const interval = now - lastBeat;
+        lastBeat = now;
+        beatPeriod = Math.max(300, Math.min(900, interval));
+        beatStrength = Math.min(0.72, 0.38 + rise * 2.8 + energy * 0.3);
+      }
+      previousEnergy = energy;
+      let smoothEnergy = 0;
+      let smoothBass = 0;
+      const attack = 1 - Math.exp(-deltaMs / 28);
+      const release = 1 - Math.exp(-deltaMs / 210);
+      for (let i = 0; i < frequencyData.length; i += 1) {
+        const value = frequencyData[i] / 255;
+        const easing = value > smoothedFrequencyData[i] ? attack : release;
+        smoothedFrequencyData[i] += (value - smoothedFrequencyData[i]) * easing;
+        if (i > 0) {
+          smoothEnergy += smoothedFrequencyData[i];
+          if (i < bassLimit) smoothBass += smoothedFrequencyData[i];
+        }
+      }
+      smoothedEnergy = smoothEnergy / Math.max(1, frequencyData.length - 1);
+      smoothedBass = smoothBass / Math.max(1, bassLimit - 1);
     } else if (now - lastBeat >= beatPeriod) {
       lastBeat = now;
       beatPeriod = 360 + Math.random() * 480;
-      beatStrength = 0.35 + Math.random() * 0.65;
+      beatStrength = 0.22 + Math.random() * 0.3;
     }
 
     context2d.clearRect(0, 0, size.width, size.height);
     const cell = 24;
     const columns = Math.max(1, Math.ceil(size.width / cell));
     const rows = Math.max(1, Math.ceil(size.height / cell));
-    const beatAge = (now - lastBeat) / beatPeriod;
-    const decay = Math.exp(-Math.max(0, beatAge) * 4.2);
+    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / 650) * beatStrength * 0.65;
+    const pulseTime = pulseTarget > visualPulse ? 170 : 480;
+    visualPulse += (pulseTarget - visualPulse) * (1 - Math.exp(-deltaMs / pulseTime));
+    const pulse = Math.max(0, visualPulse);
+    const animationTime = now / 1000;
+
+    let graphGradient = null;
+    if (typeof context2d.createLinearGradient === 'function') {
+      graphGradient = context2d.createLinearGradient(0, 0, size.width, 0);
+      graphGradient.addColorStop(0, '#00b8a9');
+      graphGradient.addColorStop(0.42, '#62a39b');
+      graphGradient.addColorStop(0.58, '#c26c69');
+      graphGradient.addColorStop(1, '#c40000');
+    }
+    if (typeof context2d.beginPath === 'function' &&
+        typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
+      const sampleEnergy = (index, count, phase) => analyser
+        ? 0.18 + (smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0) * 0.38 +
+            smoothedBass * 0.34 + smoothedEnergy * 0.2
+        : 0.3 + 0.22 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
+      const displacement = 1.2 + pulse * 7 +
+        (analyser ? smoothedBass * 12 + smoothedEnergy * 6 : 0.8 + pulse * 3);
+      // Give detected transients a fast oscillation so the drawn grid lines
+      // visibly shiver on the hit, in both the horizontal and vertical axes.
+      const hitVibration = Math.sqrt(pulse) *
+        (analyser ? 6 + smoothedBass * 22 + smoothedEnergy * 10 : 5);
+      const stride = Math.max(5, Math.floor(cell / 4));
+
+      // Each horizontal row ripples up and down while each vertical column
+      // sweeps left and right, both driven by the same local beat/audio data.
+      for (let row = 0; row <= rows; row += 1) {
+        const magnitude = sampleEnergy(row, rows, 0);
+        context2d.beginPath();
+        for (let x = 0; x <= size.width; x += stride) {
+          const ripple = Math.sin(x / cell * 0.38 - animationTime * 1.2 + row * 0.28);
+          const hitWave = Math.sin(animationTime * 38 + x / cell * 1.7 + row * 2.1);
+          const y = row * cell + ripple * displacement * magnitude +
+            hitWave * hitVibration * (0.45 + magnitude * 0.9);
+          if (x === 0) context2d.moveTo(x, y);
+          else context2d.lineTo(x, y);
+        }
+        context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.lineWidth = 0.9 + pulse * 1.1;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27;
+        context2d.stroke();
+        context2d.globalAlpha = 1;
+      }
+      for (let column = 0; column <= columns; column += 1) {
+        const magnitude = sampleEnergy(column, columns, Math.PI / 2);
+        context2d.beginPath();
+        for (let y = 0; y <= size.height; y += stride) {
+          const ripple = Math.sin(y / cell * 0.38 - animationTime * 1.2 + column * 0.28);
+          const hitWave = Math.sin(animationTime * 38 + y / cell * 1.7 + column * 2.1);
+          const x = column * cell + ripple * displacement * magnitude +
+            hitWave * hitVibration * (0.45 + magnitude * 0.9);
+          if (y === 0) context2d.moveTo(x, y);
+          else context2d.lineTo(x, y);
+        }
+        context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.lineWidth = 0.8 + pulse * 0.35;
+        context2d.globalAlpha = 0.2 + magnitude * 0.27;
+        context2d.stroke();
+        context2d.globalAlpha = 1;
+      }
+    }
 
     for (let column = 0; column < columns; column += 1) {
-      const wave = (Math.sin(column * 0.54 - beatAge * Math.PI * 2) + 1) / 2;
-      const magnitude = bins
-        ? (bins[Math.min(bins.length - 1,
-            Math.floor((column / columns) * bins.length))] || 0) / 255
-        : decay * beatStrength * (0.18 + wave * 0.82);
-      if (magnitude < 0.018) continue;
-      const shift = Math.round(magnitude * 7);
-      const row = (column * 7 + Math.floor(wave * 13)) % rows;
+      const wave = (Math.sin(column * 0.54 - animationTime * 1.15) + 1) / 2;
+      const magnitude = analyser
+        ? Math.max(smoothedEnergy * 0.8, smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor((column / columns) * smoothedFrequencyData.length))] || 0)
+        : 0.08 + wave * 0.12;
+      const shift = magnitude * (2 + pulse * 5);
+      const y = ((column * 7) % rows) * cell + wave * (cell - 3);
       const x = column * cell;
-      const y = row * cell;
-      context2d.fillStyle = `rgba(196, 0, 0, ${0.04 + magnitude * 0.18})`;
+      context2d.fillStyle = graphGradient || '#00b8a9';
+      context2d.globalAlpha = 0.08 + magnitude * 0.18;
       context2d.fillRect(x + shift, y, cell - 2, 2);
-      context2d.fillStyle = `rgba(0, 184, 169, ${0.03 + magnitude * 0.13})`;
-      context2d.fillRect(x - shift, y + 4, cell - 2, 1);
+      context2d.globalAlpha = 1;
     }
+
+    // Soft segmented spectrum bars give the backdrop a familiar 1990s player
+    // feel. Smoothed FFT values keep them visibly responsive without flashing.
+    const barCount = Math.max(12, Math.min(64, Math.ceil(size.width / 20)));
+    const barSlot = size.width / barCount;
+    const barWidth = Math.max(2, barSlot * 0.42);
+    const barMaxHeight = Math.min(110, size.height * 0.28);
+    const baseline = size.height - 6;
+    for (let bar = 0; bar < barCount; bar += 1) {
+      const ratio = bar / Math.max(1, barCount - 1);
+      const frequencyIndex = analyser
+        ? Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(ratio * ratio * smoothedFrequencyData.length))
+        : 0;
+      const level = analyser
+        ? Math.min(1, (smoothedFrequencyData[frequencyIndex] || 0) * 1.8 + smoothedBass * 0.35 + pulse * 0.25)
+        : 0.12 + 0.28 * ((Math.sin(bar * 0.5 - animationTime * 1.7) + 1) / 2);
+      const barHeight = Math.min(barMaxHeight, barMaxHeight * (0.12 + level * 1.5 + pulse * 0.24));
+      const segments = Math.max(1, Math.floor(barHeight / 8));
+      const x = bar * barSlot + (barSlot - barWidth) / 2;
+      context2d.fillStyle = graphGradient || '#00b8a9';
+      context2d.globalAlpha = 0.28 + Math.min(level, 0.8) * 0.22;
+      for (let segment = 0; segment < segments; segment += 1) {
+        context2d.fillRect(x, baseline - segment * 8 - 5, barWidth, 5);
+      }
+    }
+    context2d.globalAlpha = 1;
     animationFrame = requestAnimationFrame(draw);
   }
 
@@ -119,10 +288,15 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
       return;
     }
 
+    const requestEpoch = captureEpoch;
     button.disabled = true;
     status.textContent = 'Choose a tab or screen and include audio in the browser prompt. Audio stays on this device.';
     try {
       stream = await navigator.mediaDevices.getDisplayMedia(CAPTURE_OPTIONS);
+      if (requestEpoch !== captureEpoch) {
+        stopAudio('Music response stopped. Simulated beat motion continues; no audio is being captured.');
+        return;
+      }
       const audioTrack = stream.getAudioTracks()[0];
       for (const track of stream.getVideoTracks()) track.stop();
       if (!audioTrack || audioTrack.readyState !== 'live') {
@@ -141,12 +315,14 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
       analyser.fftSize = 128;
       source = audioContext.createMediaStreamSource(new MediaStream([audioTrack]));
       source.connect(analyser);
-      audioTrack.onended = () => stopAudio(
+      retainedCapture = { stream, audioContext, source, analyser };
+      audioTrack.onended = () => activeStopAudio?.(
         'Audio sharing ended. Simulated beat motion continues; no audio is being captured.'
       );
       button.textContent = 'Stop music response';
       button.setAttribute('aria-pressed', 'true');
-      status.textContent = 'Responding to shared audio locally. Audio is not recorded or sent.';
+      status.textContent = 'Responding to shared audio locally; the loon’s beak follows midrange sound. Lyrics are not transcribed. Audio is not recorded or sent.';
+      if (!animationFrame) animationFrame = requestAnimationFrame(draw);
     } catch (error) {
       stopAudio(error?.name === 'NotAllowedError'
         ? 'Audio was not shared. Simulated beat motion continues; no audio is being captured.'
@@ -165,21 +341,28 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
   });
   const observer = new ResizeObserver(resizeCanvas);
   observer.observe(root);
-  button.textContent = 'Enable music response (optional)';
-  button.setAttribute('aria-pressed', 'false');
+  activeAudioUI = { button, status };
+  activeStopAudio = stopAudio;
+  button.textContent = analyser ? 'Stop music response' : 'Enable music response (optional)';
+  button.setAttribute('aria-pressed', analyser ? 'true' : 'false');
 
   if (motionPreference.matches) {
     status.textContent = 'Reduced motion is enabled, so the grid stays still. No audio is captured.';
-  } else {
+  } else if (analyser) {
+    status.textContent = 'Responding to shared audio locally. Audio is not recorded or sent.';
+    animationFrame = requestAnimationFrame(draw);
+  } else if (simulateWhenIdle) {
     status.textContent = 'Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.';
     animationFrame = requestAnimationFrame(draw);
+  } else {
+    status.textContent = 'Music response is off. Enable it to visualize audio on this device.';
   }
 
   return () => {
     destroyed = true;
     cancelAnimationFrame(animationFrame);
     observer.disconnect();
-    stopAudio();
     clearCanvas();
+    if (activeAudioUI?.button === button) activeAudioUI = null;
   };
 }
