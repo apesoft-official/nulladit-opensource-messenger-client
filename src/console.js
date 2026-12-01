@@ -1037,9 +1037,16 @@ async function refreshLocalNodeHealth() {
 
 async function enrollLocalNode() {
   const info = state.localNodeInfo;
+  const pinnedRegistry = window.NULLADIT_CONFIG?.peerRegistry;
   if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
-      !info?.contract_enforcement ||
-      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
+      !info?.contract_enforcement) return;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(pinnedRegistry || '') ||
+      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '') ||
+      info.peer_registry.toLowerCase() !== pinnedRegistry.toLowerCase()) {
+    state.localNodeMessage = 'Enrollment is disabled: the local node registry does not match an independently configured registry address.';
+    renderConsole();
+    return;
+  }
   try {
     state.localHealthBusy = true;
     state.localNodeMessage = 'Preparing permissionless node enrollment…';
@@ -1057,7 +1064,7 @@ async function enrollLocalNode() {
       method: 'eth_sendTransaction',
       params: [{
         from: state.wallet,
-        to: info.peer_registry,
+        to: pinnedRegistry,
         data: '0x' + selector + key,
         value: '0x0',
       }],
