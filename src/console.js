@@ -1296,6 +1296,7 @@ export function renderConsole() {
 
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
+          ${audioGridControls()}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
           ${technicalSupportLink()}
         </div>
@@ -1305,7 +1306,6 @@ export function renderConsole() {
         <div class="top-strip">
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
-          ${audioGridControls()}
         </div>
         ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
