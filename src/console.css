@@ -897,3 +897,14 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
   .auth-page { padding: 20px 16px; }
   .auth-card { padding: 30px 22px; }
 }
+
+.registration-quote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.registration-quote-actions button[value="approve"] {
+  background-color: var(--null-red);
+  color: white;
+}

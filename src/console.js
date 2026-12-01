@@ -458,7 +458,10 @@ function confirmRegistrationQuote(message) {
   const approve = document.createElement('button');
   approve.value = 'approve';
   approve.textContent = 'Continue to wallet';
-  form.append(quote, cancel, approve);
+  const actions = document.createElement('div');
+  actions.className = 'registration-quote-actions';
+  actions.append(cancel, approve);
+  form.append(quote, actions);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
