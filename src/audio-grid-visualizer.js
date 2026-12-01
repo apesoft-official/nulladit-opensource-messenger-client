@@ -43,6 +43,8 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   let frequencyData = null;
   let smoothedFrequencyData = null;
   let smoothedEnergy = 0;
+  let smoothedVoiceEnergy = 0;
+  const logoLink = root.querySelector?.('.brand-home') || null;
   let smoothedBass = 0;
   let visualPulse = 0;
   let lastDrawTime = performance.now();
@@ -85,6 +87,9 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     frequencyData = null;
     smoothedFrequencyData = null;
     smoothedEnergy = 0;
+    smoothedVoiceEnergy = 0;
+    logoLink?.style.setProperty('--loon-beak-open', '0');
+    logoLink?.style.setProperty('--loon-beak-offset', '0px');
     smoothedBass = 0;
     previousEnergy = 0;
     if (activeAudioUI) {
@@ -113,6 +118,19 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         smoothedFrequencyData = new Float32Array(analyser.frequencyBinCount);
       }
       analyser.getByteFrequencyData(frequencyData);
+      // Approximate a singing beak from local midrange energy. This is not
+      // speech recognition and never extracts, stores, or sends lyrics.
+      const binWidth = audioContext.sampleRate / analyser.fftSize;
+      const firstVoiceBin = Math.max(1, Math.floor(300 / binWidth));
+      const lastVoiceBin = Math.min(frequencyData.length - 1, Math.ceil(3000 / binWidth));
+      let voiceEnergy = 0;
+      for (let i = firstVoiceBin; i <= lastVoiceBin; i += 1) voiceEnergy += frequencyData[i] / 255;
+      voiceEnergy /= Math.max(1, lastVoiceBin - firstVoiceBin + 1);
+      const voiceEasing = 1 - Math.exp(-deltaMs / (voiceEnergy > smoothedVoiceEnergy ? 55 : 130));
+      smoothedVoiceEnergy += (voiceEnergy - smoothedVoiceEnergy) * voiceEasing;
+      const beakOpen = Math.max(0, Math.min(1, (smoothedVoiceEnergy - 0.06) * 3.2));
+      logoLink?.style.setProperty('--loon-beak-open', beakOpen.toFixed(3));
+      logoLink?.style.setProperty('--loon-beak-offset', `${(beakOpen * 3.5).toFixed(2)}px`);
       const bassLimit = Math.min(9, frequencyData.length);
       for (let i = 1; i < bassLimit; i += 1) energy += frequencyData[i] / 255;
       energy /= Math.max(1, bassLimit - 1);
@@ -126,8 +144,8 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       previousEnergy = energy;
       let smoothEnergy = 0;
       let smoothBass = 0;
-      const attack = 1 - Math.exp(-deltaMs / 85);
-      const release = 1 - Math.exp(-deltaMs / 260);
+      const attack = 1 - Math.exp(-deltaMs / 28);
+      const release = 1 - Math.exp(-deltaMs / 210);
       for (let i = 0; i < frequencyData.length; i += 1) {
         const value = frequencyData[i] / 255;
         const easing = value > smoothedFrequencyData[i] ? attack : release;
@@ -172,6 +190,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         : 0.3 + 0.22 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
       const displacement = 1.2 + pulse * 7 +
         (analyser ? smoothedBass * 12 + smoothedEnergy * 6 : 0.8 + pulse * 3);
+      // Give detected transients a fast oscillation so the drawn grid lines
+      // visibly shiver on the hit, in both the horizontal and vertical axes.
+      const hitVibration = Math.sqrt(pulse) *
+        (analyser ? 6 + smoothedBass * 22 + smoothedEnergy * 10 : 5);
       const stride = Math.max(5, Math.floor(cell / 4));
 
       // Each horizontal row ripples up and down while each vertical column
@@ -181,12 +203,14 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         context2d.beginPath();
         for (let x = 0; x <= size.width; x += stride) {
           const ripple = Math.sin(x / cell * 0.38 - animationTime * 1.2 + row * 0.28);
-          const y = row * cell + ripple * displacement * magnitude;
+          const hitWave = Math.sin(animationTime * 38 + x / cell * 1.7 + row * 2.1);
+          const y = row * cell + ripple * displacement * magnitude +
+            hitWave * hitVibration * (0.45 + magnitude * 0.9);
           if (x === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
         context2d.strokeStyle = graphGradient || `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
-        context2d.lineWidth = 0.8 + pulse * 0.35;
+        context2d.lineWidth = 0.9 + pulse * 1.1;
         context2d.globalAlpha = 0.2 + magnitude * 0.27;
         context2d.stroke();
         context2d.globalAlpha = 1;
@@ -196,7 +220,9 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         context2d.beginPath();
         for (let y = 0; y <= size.height; y += stride) {
           const ripple = Math.sin(y / cell * 0.38 - animationTime * 1.2 + column * 0.28);
-          const x = column * cell + ripple * displacement * magnitude;
+          const hitWave = Math.sin(animationTime * 38 + y / cell * 1.7 + column * 2.1);
+          const x = column * cell + ripple * displacement * magnitude +
+            hitWave * hitVibration * (0.45 + magnitude * 0.9);
           if (y === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
@@ -228,7 +254,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     const barCount = Math.max(12, Math.min(64, Math.ceil(size.width / 20)));
     const barSlot = size.width / barCount;
     const barWidth = Math.max(2, barSlot * 0.42);
-    const barMaxHeight = Math.min(88, size.height * 0.14);
+    const barMaxHeight = Math.min(110, size.height * 0.28);
     const baseline = size.height - 6;
     for (let bar = 0; bar < barCount; bar += 1) {
       const ratio = bar / Math.max(1, barCount - 1);
@@ -237,9 +263,9 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
             Math.floor(ratio * ratio * smoothedFrequencyData.length))
         : 0;
       const level = analyser
-        ? smoothedFrequencyData[frequencyIndex] || 0
+        ? Math.min(1, (smoothedFrequencyData[frequencyIndex] || 0) * 1.8 + smoothedBass * 0.35 + pulse * 0.25)
         : 0.12 + 0.28 * ((Math.sin(bar * 0.5 - animationTime * 1.7) + 1) / 2);
-      const barHeight = Math.min(barMaxHeight, barMaxHeight * (0.08 + level * 1.15 + pulse * 0.12));
+      const barHeight = Math.min(barMaxHeight, barMaxHeight * (0.12 + level * 1.5 + pulse * 0.24));
       const segments = Math.max(1, Math.floor(barHeight / 8));
       const x = bar * barSlot + (barSlot - barWidth) / 2;
       context2d.fillStyle = graphGradient || '#00b8a9';
@@ -295,7 +321,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       );
       button.textContent = 'Stop music response';
       button.setAttribute('aria-pressed', 'true');
-      status.textContent = 'Responding to shared audio locally. Audio is not recorded or sent.';
+      status.textContent = 'Responding to shared audio locally; the loon’s beak follows midrange sound. Lyrics are not transcribed. Audio is not recorded or sent.';
       if (!animationFrame) animationFrame = requestAnimationFrame(draw);
     } catch (error) {
       stopAudio(error?.name === 'NotAllowedError'
