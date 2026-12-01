@@ -30,6 +30,7 @@ async function runStartupFlow({ remembered }) {
       isCoinbaseWallet: selectedKind === 'coinbase',
       on: (name, fn) => { events[name] = fn; },
       request: async ({ method, params }) => {
+        if (method === 'wallet_requestPermissions') return [{ parentCapability: 'eth_accounts' }];
         if (method === 'eth_chainId') return '0x144';
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;

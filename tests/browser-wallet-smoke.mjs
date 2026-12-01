@@ -21,8 +21,9 @@ await page.exposeFunction('testSign',async(message,address)=>{
   signed++; if(message.startsWith('NULLADIT Wallet Access\n')) unlockMessages.push(message); return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
-  const events={}; let account=address, chain='0x1';
+  const events={}; let account=other, chain='0x1';
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
+    if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
