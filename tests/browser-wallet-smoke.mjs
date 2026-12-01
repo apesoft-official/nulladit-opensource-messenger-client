@@ -82,6 +82,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
 });
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
+  assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();

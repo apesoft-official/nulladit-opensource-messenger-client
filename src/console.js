@@ -520,11 +520,8 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          Connect your wallet to open a messaging session. Your wallet will show one fresh sign-in message from
-          the live gateway. Signing opens a temporary session; it does not send a transaction or payment.
-          Creating a new account is a separate action and asks for payment only after you choose to register.
+          Connect your wallet to check your registration. If you already have an account, choose Open message session to sign in.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>

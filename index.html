@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title>
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon-loon-96.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-<style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}header{display:grid;justify-items:center;gap:.35rem}header h1{letter-spacing:.12em;margin:.35rem 0 .1rem}header i{display:block;margin:.1rem 0 .65rem;font-style:italic}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}
+<style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}#landing-header:not([hidden]){display:grid;justify-items:center;gap:.35rem}header h1{letter-spacing:.12em;margin:.35rem 0 .1rem}header i{display:block;margin:.1rem 0 .65rem;font-style:italic}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}
 #read-controls{display:flex;align-items:center;justify-content:center;gap:.55rem;flex-wrap:wrap;margin:1rem auto;padding:.65rem;border:1px solid #ccc;background:#f6f6f6}
 #read-controls button{font:inherit;padding:.35rem .7rem;cursor:pointer}
 #read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
@@ -19,7 +19,7 @@
 .chat-now:hover,.chat-now:focus-visible,#destination-continue:hover,#destination-continue:focus-visible{background:#00b8a9;color:#102d2a}
 .chat-now:focus-visible,#destination-continue:focus-visible{outline:4px solid #222;outline-offset:4px}
 .chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
-<header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto .35rem;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
+<header id="landing-header"><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto .35rem;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
 <main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
 <button id="stop-reading-button" type="button" disabled>Stop reading</button>
@@ -55,7 +55,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
 <form method="dialog"><button autofocus>Cancel</button> <a id="destination-continue">Continue</a></form>
 </dialog><div id="app" hidden></div><script type="module">
 if (new URLSearchParams(location.search).get('client') === '1') {
-  document.querySelector('header').hidden = true;
+  document.querySelector('#landing-header').hidden = true;
   document.querySelector('#landing').hidden = true;
   document.querySelector('#app').hidden = false;
 
