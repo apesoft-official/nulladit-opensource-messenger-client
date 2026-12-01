@@ -160,7 +160,7 @@ export function resetMessenger() {
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
-  const picker = [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
+  const picker = [...contacts.keys()].map(id=>`<div class="approved-contact-row"><button class="contact" data-contact="${esc(id)}" aria-current="${selected===id?'true':'false'}" ${disabled}>${esc(id)}</button><button type="button" class="secondary withdraw-contact" data-withdraw-contact="${esc(id)}" aria-label="Withdraw approval for ${esc(id)}" ${disabled}>Withdraw approval for ${esc(id)}</button></div>`).join('');
   if (state.tab === 'contacts') return `<aside class="contact-panel">
       <h2>Whitelist</h2>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
@@ -176,7 +176,6 @@ export function messengerView(state, esc) {
         <button ${disabled}>Approve contact</button>
       </form>
       ${picker}
-      ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}
       <p role="status">${esc(feedback)}</p></aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
@@ -285,19 +284,26 @@ export function bindMessenger(state, render, validateSessionWallet) {
     });
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
-  on('#withdraw-contact','click',()=>{
-    const id=selected;
-    if (!id) return;
+  document.querySelectorAll('[data-withdraw-contact]').forEach(button=>button.addEventListener('click',()=>{
+    const id=button.dataset.withdrawContact;
+    if (!contacts.has(id)) return;
     const confirmed = window.confirm(
       'Are you sure you want to withdraw message acceptance from "' + id + '"?\n\n' +
       'You will stop accepting messages from this account. They might be notified that you withdrew approval.'
     );
     if (!confirmed) return;
     task(async(api,active)=>{
+    if (!contacts.has(id)) throw new Error('Contact approval is no longer available');
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
-    if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
-  });});
+    if(active()){
+      contacts.delete(id);
+      persistContacts();
+      history=history.filter(m=>m.peer!==id);
+      if(selected===id)selected=contacts.keys().next().value||'';
+      feedback='Approval withdrawn';
+    }
+  });}));
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
