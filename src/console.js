@@ -103,13 +103,7 @@ function statusPill(text, tone = 'safe') {
 
 function contactWhitelistView() {
   if (!state.session) return whitelistView(state, escapeHTML);
-  const template = document.createElement('template');
-  template.innerHTML = messengerView(state, escapeHTML);
-  const panel = template.content.querySelector('.contact-panel');
-  panel.querySelector('h2').textContent = 'Whitelist';
-  panel.querySelector('#refresh-inbox')?.remove();
-  panel.querySelector('#gateway-health')?.remove();
-  return panel.outerHTML + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
 async function refreshApprovals() {

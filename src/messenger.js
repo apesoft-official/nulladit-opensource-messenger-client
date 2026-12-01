@@ -3,7 +3,7 @@ import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 
-let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', health = 'Not checked', balance = '';
+let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
 let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
@@ -63,7 +63,7 @@ function paintConversation() {
     row.append(bubble,receipt); fragment.append(row);
   }
   if (history.some(m=>m.peer===selected&&!validSequence(m.sequence))) { const p=document.createElement('p'); p.textContent='Legacy messages without a recorded sequence are shown separately at the end; their original position cannot be verified.'; fragment.prepend(p); }
-  if (!selected) { const p=document.createElement('p'); p.textContent='Select a saved contact or approve a new contact to begin.'; fragment.append(p); }
+  if (!selected) { const p=document.createElement('p'); p.textContent='Select a conversation, or add a contact in Whitelist.'; fragment.append(p); }
   body.replaceChildren(fragment);
   body.scrollTop = nearBottom ? body.scrollHeight : offset;
 }
@@ -159,14 +159,14 @@ function persistContacts() {
 export function resetMessenger() {
   stopPolling();
   contactScope = '';
-  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; health = 'Not checked'; balance = '';
+  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
 }
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
-  return `<div class="message-layout">
-    <aside class="contact-panel" style="overflow:auto">
-      <h2>Messages</h2>
+  const picker = [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
+  if (state.tab === 'contacts') return `<aside class="contact-panel">
+      <h2>Whitelist</h2>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
@@ -179,18 +179,22 @@ export function messengerView(state, esc) {
         <label><input type="checkbox" name="verified" required> I verified this key independently</label>
         <button ${disabled}>Approve contact</button>
       </form>
-      ${[...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('')}
+      ${picker}
+      ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}
+      <p role="status">${esc(feedback)}</p></aside>`;
+  return `<div class="message-layout">
+    <aside class="contact-panel" style="overflow:auto">
+      <h2>Messages</h2>
+      ${picker}
       <button id="refresh-inbox" ${disabled}>Refresh inbox</button>
-      <button id="gateway-health" ${disabled}>Check gateway</button>
       <p role="status">${esc(feedback)}</p><p id="auto-inbox-status" role="status">${esc(lastSyncError || "Inbox updates automatically")}</p>
     </aside>
     <section class="chat-panel">
-      <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2><p>${esc(health)}</p>
-      ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval</button>` : ''}</header>
+      <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2></header>
       <div class="chat-body">
         ${history.some(m=>m.peer===selected&&!validSequence(m.sequence))?'<p>Legacy messages without a recorded sequence are shown at the end; their original position cannot be verified.</p>':''}
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
-        ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
+        ${!selected ? '<p>Select a conversation, or add a contact in Whitelist.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
@@ -307,10 +311,4 @@ export function bindMessenger(state, render, validateSessionWallet) {
     });
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
-  on('#gateway-health','click',()=>task(async(api,active)=>{
-    const response=await fetch(new URL('/health',nodeBase()),{cache:'no-store',redirect:'error',credentials:'include',signal:AbortSignal.timeout(10000)});
-    const data=await response.json();
-    if(!response.ok||data.service!=='NULLADIT'||data.status!=='experimental-local-preview')throw new Error('Preview gateway not confirmed');
-    if(active())health='Preview gateway reachable';
-  }));
 }
