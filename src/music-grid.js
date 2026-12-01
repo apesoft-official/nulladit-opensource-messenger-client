@@ -1,9 +1,15 @@
-// React to media played by this page. No screen or microphone capture.
+// Analyse the audio track locally. Discard the required display track immediately.
 export function bindMusicGrid(page) {
-  if (!page || !window.AudioContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
-  let closed = false, current, context, frame, canvas, stream;
+  if (!page || !navigator.mediaDevices?.getDisplayMedia || !window.AudioContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const settings = document.createElement('details');
+  settings.className = 'grid-effects';
+  settings.innerHTML = '<summary>Grid effects</summary><button type="button">Enable audio response</button><p role="status">Choose a screen or tab and include audio.</p>';
+  page.querySelector('.auth-card').append(settings);
+  const button = settings.querySelector('button');
+  const status = settings.querySelector('[role="status"]');
+  let closed = false, context, frame, canvas, stream;
   function stop() {
-    current = null;
+    button.textContent = 'Enable audio response';
     cancelAnimationFrame(frame);
     canvas?.remove();
     stream?.getTracks().forEach(track => track.stop());
@@ -11,21 +17,26 @@ export function bindMusicGrid(page) {
     if (context) void context.close().catch(() => {});
     context = null;
   }
-  async function start(media) {
-    if (!(media instanceof HTMLMediaElement) || media.paused || media === current || !media.captureStream) return;
-    stop();
-    current = media;
+  button.onclick = async () => {
+    if (stream) { stop(); status.textContent = 'Audio response off.'; return; }
+    button.disabled = true;
     try {
-      stream = media.captureStream();
+      const capture = await navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: true, systemAudio: 'include', selfBrowserSurface: 'exclude'
+      });
+      capture.getVideoTracks().forEach(track => track.stop());
+      if (closed) { capture.getTracks().forEach(track => track.stop()); return; }
+      stream = capture;
       const audio = stream.getAudioTracks()[0];
-      if (!audio) { stop(); return; }
+      if (!audio) { stop(); status.textContent = 'Select a source with audio sharing enabled.'; return; }
+      audio.onended = () => { stop(); status.textContent = 'Audio sharing ended.'; };
       context = new AudioContext();
       const analyser = context.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0;
       context.createMediaStreamSource(new MediaStream([audio])).connect(analyser);
       await context.resume();
-      if (closed || current !== media || context.state !== "running") return;
+      if (closed || stream !== capture || context.state !== "running") return;
       canvas = document.createElement('canvas');
       canvas.className = 'bass-grid';
       canvas.setAttribute('aria-hidden', 'true');
@@ -43,7 +54,7 @@ export function bindMusicGrid(page) {
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         ctx.clearRect(0,0,w,h);
         analyser.getFloatTimeDomainData(samples);
-        if (media.muted || media.paused || media.ended || !samples.some(sample => Math.abs(sample) > 0.002)) {
+        if (audio.muted || audio.readyState === "ended" || !samples.some(sample => Math.abs(sample) > 0.002)) {
           average = strength = 0;
           return;
         }
@@ -66,19 +77,12 @@ export function bindMusicGrid(page) {
         }
       }
       frame = requestAnimationFrame(draw);
-    } catch { if (current === media) stop(); }
-  }
-  const play = event => void start(event.target);
-  const pause = event => { if (event.target === current) stop(); };
-  document.addEventListener('playing', play, true);
-  document.addEventListener('pause', pause, true);
-  document.addEventListener('ended', pause, true);
-  for (const media of document.querySelectorAll('audio, video')) void start(media);
-  return () => {
-    closed = true;
-    document.removeEventListener('playing', play, true);
-    document.removeEventListener('pause', pause, true);
-    document.removeEventListener('ended', pause, true);
-    stop();
+      button.textContent = 'Stop audio response';
+      status.textContent = 'Following shared audio.';
+    } catch {
+      stop();
+      status.textContent = 'Audio sharing did not start.';
+    } finally { button.disabled = false; }
   };
+  return () => { closed = true; stop(); settings.remove(); };
 }
