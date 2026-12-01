@@ -285,7 +285,15 @@ export function bindMessenger(state, render, validateSessionWallet) {
     });
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
-  on('#withdraw-contact','click',()=>{const id=selected;task(async(api,active)=>{
+  on('#withdraw-contact','click',()=>{
+    const id=selected;
+    if (!id) return;
+    const confirmed = window.confirm(
+      'Are you sure you want to withdraw message acceptance from "' + id + '"?\\n\\n' +
+      'You will stop accepting messages from this account. They might be notified that you withdrew approval.'
+    );
+    if (!confirmed) return;
+    task(async(api,active)=>{
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
     if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';}
