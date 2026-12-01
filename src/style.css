@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap');
-
 :root {
   font-family: 'Space Mono', monospace;
   color: #e9e5f6;
@@ -394,3 +392,30 @@ button { cursor: pointer; }
   font-size: 11px;
   line-height: 1.5;
 }
+
+
+/* NULLADIT palette: loon red, teal edge, lake blue and paper. */
+:root {
+  font-family: "Book Antiqua", Palatino, Georgia, serif;
+  color: #172438;
+  background: #f5f0df;
+  --null-paper: #fffaf0; --null-cream: #f5f0df; --null-navy: #14233e;
+  --null-blue: #244a7b; --null-red: #c40000; --null-teal: #00b8a9;
+}
+.sidebar, .main-panel, .chat-header, .compose-area { background: var(--null-paper); border-color: var(--null-navy); }
+.brand { border-color: var(--null-teal); }
+.brand-name { color: var(--null-navy); }
+.brand-tag, .sidebar-title { color: var(--null-blue); }
+button, input, .theme-button, .conversation, .avatar, .bubble { border-radius: 0; }
+.conversation.selected, .conversation:hover {
+  background: #dff4ef; border-color: var(--null-teal);
+  box-shadow: inset 5px 0 0 var(--null-red), 3px 3px 0 var(--null-navy);
+}
+#compose button, .theme-button { background: var(--null-navy); color: var(--null-paper); border: 2px solid var(--null-teal); }
+#compose button:hover:not(:disabled), .theme-button:hover { background: var(--null-red); }
+#message-input { background: #fff; color: var(--null-navy); border-color: var(--null-blue); }
+.bubble { border: 2px solid var(--null-teal); background: var(--null-navy); box-shadow: 3px 3px 0 var(--null-red); }
+.mine .bubble { background: var(--null-red); border-color: var(--null-teal); }
+.preview-banner { color: var(--null-paper); background: var(--null-navy); border-top: 2px solid var(--null-teal); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--null-teal); outline-offset: 3px; }
+

@@ -1,14 +1,16 @@
-import { ensureEra, signOnEra } from './session-auth.js';
+import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
-import './console.css';
-import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
+import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
+import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import {
-  nodeBase, authenticateWallet,
+  authenticateWallet,
   generateNameOffer,
   registerTesterAccount,
   revokeSession, revokeSetupSession
 } from './session-auth.js';
+
+const registrar = window.NULLADIT_CONFIG?.messagingRegistrar;
 
 const firstWords = [
   'Aurora', 'Birch', 'Boreal', 'Cedar', 'Copper',
@@ -39,7 +41,6 @@ function storedWalletKind() {
 
 let localWalletAutoPromptStarted = false;
 let waitingForLocalWalletChoice = false;
-let localMessagingAuthAutoStarted = false;
 
 const state = {
   tab: 'messages',
@@ -52,6 +53,11 @@ const state = {
   walletKind: storedWalletKind(),
   walletError: '',
   session: null,
+  walletOnly: false,
+  accountSnapshot: null,
+  accountSnapshotBusy: false,
+  accountSnapshotError: '',
+  sessionWallet: null,
   identity: null,
   sessionExpires: null,
   authBusy: false,
@@ -62,9 +68,11 @@ const state = {
   showAccountSetup: false,
   localHealth: null,
   localHealthBusy: false,
+  localNodeInfo: null,
+  localNodeMessage: '',
 };
 
-if (LOCAL_OPERATOR_MODE) state.tab = 'my-node';
+
 
 const nav = [
   ['messages', 'Messages'],
@@ -77,27 +85,36 @@ const nav = [
   ['settings', 'Settings'],
 ];
 
-// A configured bootstrap endpoint is not proof of node identity or eligibility.
 let foundingHealth = 'Not checked';
 let foundingBusy = false;
+
+function renderFoundingHealth() {
+  const output = document.querySelector('#founding-health-status');
+  const button = document.querySelector('#refresh-founding-health');
+  if (output) output.textContent = foundingHealth;
+  if (button) button.disabled = foundingBusy;
+}
+
 async function refreshFoundingHealth() {
   if (foundingBusy) return;
   foundingBusy = true;
   foundingHealth = 'Checking HTTPS gateway…';
-  renderConsole();
+  renderFoundingHealth();
   try {
-    const url = nodeBase();
-    url.pathname = '/health';
-    const response = await fetch(url, {cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(5000)});
-    if (!response.ok) throw new Error('HTTP failure');
+    const response = await fetch(new URL('/health', nodeBase()), {
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw Error('HTTP failure');
     const data = await response.json();
-    if (data.service !== 'NULLADIT' || data.status !== 'experimental-local-preview') throw new Error('Unexpected health response');
+    if (data.service !== 'NULLADIT' || data.status !== 'experimental-local-preview')
+      throw Error('Unexpected health response');
     foundingHealth = 'Gateway reachable · preview service';
   } catch {
     foundingHealth = 'Gateway unreachable or health response unverified';
   } finally {
     foundingBusy = false;
-    renderConsole();
+    renderFoundingHealth();
   }
 }
 
@@ -109,18 +126,55 @@ function escapeHTML(value) {
 }
 
 function logo() {
-  return `
-    <div class="logo-mark" aria-label="NULLADIT loon speech-bubble logo">
-      <img src="/nulladit-loon.png" alt="NULLADIT loon logo">
-    </div>
-  `;
+  return '<img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon">';
 }
 
 function statusPill(text, tone = 'safe') {
   return `<span class="status-pill ${tone}">${escapeHTML(text)}</span>`;
 }
 
+function contactWhitelistView() {
+  if (!state.session) return whitelistView(state, escapeHTML);
+  const template = document.createElement('template');
+  template.innerHTML = messengerView(state, escapeHTML);
+  const panel = template.content.querySelector('.contact-panel');
+  panel.querySelector('h2').textContent = 'Whitelist';
+  panel.querySelector('#refresh-inbox')?.remove();
+  panel.querySelector('#gateway-health')?.remove();
+  return panel.outerHTML + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+}
+
+async function refreshApprovals() {
+  const output = document.querySelector('#approval-status');
+  if (!output || !state.session) return;
+  const token = state.session;
+  const identity = state.identity;
+  try {
+    const response = await fetch(new URL('/contacts', nodeBase()), {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_token: token}), credentials: 'include',
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
+    if (!output.isConnected || token !== state.session) return;
+    const rows = result.contacts.map(contact => {
+      const row = document.createElement('p');
+      const status = contact.mutual === true ? 'Added you back' :
+        contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
+      row.textContent = contact.identity + ' · ' + status;
+      return row;
+    });
+    output.replaceChildren(...rows);
+    if (!rows.length) output.textContent = 'No saved messaging contacts.';
+  } catch {
+    if (output.isConnected && token === state.session) output.textContent = 'Approval status unavailable. Refresh to retry.';
+  }
+}
+
 function messagesView() {
+  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML);
   if (state.session) return messengerView(state, escapeHTML);
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
@@ -141,9 +195,11 @@ function myNodeView() {
           <h3>Node status</h3>
           <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
           <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher. It does not start another process. Peer enrollment and mining are unavailable in this preview.'}
+            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher.'}
           </p>
           <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
+          ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
+          <p role="status">${escapeHTML(state.localNodeMessage)}</p>
           <small>Mining is unavailable and remains paused.</small>
         </article>
 
@@ -177,16 +233,32 @@ function myNodeView() {
 }
 
 function activeNodesView() {
-  return `<div class="content-page">
-    <div class="page-title"><h2>Active Nodes</h2>${statusPill('Identity verification pending','warning')}</div>
-    <article class="node-card">
-      <div><h3>Apesoft founding gateway</h3>
-      <p>${escapeHTML(nodeBase().origin)}</p>
-      <p role="status">${escapeHTML(foundingHealth)}</p>
-      <small>Configured bootstrap endpoint. Health does not verify node identity, access flags or relay eligibility. Independent discovery is not connected.</small></div>
-      <button id="refresh-founding-health" ${foundingBusy?'disabled':''}>Refresh gateway health</button>
-    </article>
-  </div>`;
+  let origin = 'Gateway configuration unavailable';
+  try { origin = nodeBase().origin; } catch {}
+  return `
+    <div class="content-page">
+      <div class="page-title">
+        <div><p class="eyebrow">Relay selection</p><h2>Active Nodes</h2></div>
+        ${statusPill('Identity verification pending', 'warning')}
+      </div>
+      <article class="card selection-card">
+        <label class="toggle-row">
+          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
+          <span><strong>Choose the most reliable eligible node</strong>
+          <small>Unavailable until eligible nodes and service evidence are independently verified.</small></span>
+        </label>
+      </article>
+      <div class="node-list">
+        <article class="node-card">
+          <div><h3>Apesoft founding gateway</h3>
+          <p>${escapeHTML(origin)}</p>
+          <p id="founding-health-status" role="status">${escapeHTML(foundingHealth)}</p>
+          <small>Configured bootstrap endpoint. Health does not verify node identity, access flags or relay eligibility. Independent discovery is not connected to this screen.</small></div>
+          <button id="refresh-founding-health" ${foundingBusy ? 'disabled' : ''}>Refresh gateway health</button>
+        </article>
+      </div>
+    </div>
+  `;
 }
 
 function walletView() {
@@ -343,7 +415,7 @@ function settingsView() {
 }
 
 function view() {
-  if (state.tab === 'contacts') return whitelistView(state, escapeHTML);
+  if (state.tab === 'contacts') return contactWhitelistView();
   if (state.tab === 'messages') return messagesView();
   if (state.tab === 'my-node') return myNodeView();
   if (state.tab === 'active-nodes') return activeNodesView();
@@ -365,6 +437,63 @@ function candidate() {
 const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
+let walletContextTimer = null;
+
+const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
+const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
+  <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
+  <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge ↗</a>
+  <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
+
+
+function confirmRegistrationQuote(message) {
+  const dialog = document.createElement('dialog');
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const quote = document.createElement('p');
+  quote.textContent = message;
+  const cancel = document.createElement('button');
+  cancel.value = 'cancel';
+  cancel.textContent = 'Cancel';
+  const approve = document.createElement('button');
+  approve.value = 'approve';
+  approve.textContent = 'Continue to wallet';
+  const actions = document.createElement('div');
+  actions.className = 'registration-quote-actions';
+  actions.append(cancel, approve);
+  form.append(quote, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'approve');
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+async function showRegistrationPrice(output) {
+  const provider = state.walletProvider;
+  const pricing = '0xdEbbc5932516c6FC083b2F2B8aAd823402f148B5';
+  try {
+    const readChain = () => provider.request({ method: 'eth_chainId' });
+    if (Number(await readChain()) !== 324) throw Error();
+    const block = await provider.request({ method: 'eth_blockNumber' });
+    if (!/^0x[0-9a-f]+$/i.test(block)) throw Error();
+    const read = data => provider.request({
+      method: 'eth_call', params: [{ to: pricing, data }, block]
+    });
+    // REGISTRATION_USD() and registrationFeeWei() from NVSPRegistrationPricing.
+    const [usd, wei] = await Promise.all([read('0x4ce27318'), read('0x5b9d2b61')]);
+    if (![usd, wei].every(value => /^0x[0-9a-f]{64}$/i.test(value)) ||
+        BigInt(usd) !== 10n || BigInt(wei) === 0n || Number(await readChain()) !== 324) throw Error();
+    output.textContent = 'Standard registration fee at block ' + BigInt(block) +
+      ': US$10.00 (' + formatAmount(wei) + ' ETH), plus network gas.';
+  } catch {
+    output.textContent = 'Live ETH quote unavailable. Paid registration is unavailable.';
+  }
+}
 
 function accountSetupGate() {
   return `
@@ -377,18 +506,19 @@ function accountSetupGate() {
           Generate another name until you find one you like.
           Once locked, it is permanent and globally reserved.
         </p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
+        <p id="registration-quote" role="status">Reading the registration contract…</p>
         <button id="generate-setup-name" class="secondary">
           Generate new name
         </button>
         <button id="lock-setup-name">
-          Lock name and create account
+          Review registration fee and lock name
         </button>
         <p class="auth-status">
-          Wallet verified · candidate not locked
+          ${escapeHTML(state.walletError || 'Wallet verified · candidate not locked')}
         </p>
         <small>
-          Authorized tester wallets pay no setup fee and receive no
-          special authority or permissions.
+          Signing a name reservation does not pay the registration fee.
         </small>
       </section>
     </main>
@@ -415,6 +545,7 @@ function authenticationGate() {
           You must approve it in your wallet. No transaction or payment is requested; messaging sign-in needs
           a separate, fresh challenge from the live gateway.
         </p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
@@ -426,6 +557,16 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
+          <summary>Copy ZKsync Era network settings</summary>
+          ${[
+            ['Network name', 'ZKsync Era Mainnet'], ['Chain ID', '324'],
+            ['Currency symbol', 'ETH'], ['RPC URL', 'https://mainnet.era.zksync.io'],
+            ['Block explorer URL', 'https://explorer.zksync.io']
+          ].map(([label, value]) => `<div><label>${label}<input readonly value="${value}"></label>
+            <button type="button" data-copy-network aria-label="Copy ${label}">Copy</button></div>`).join('')}
+          <span role="status" data-copy-status></span>
+        </details>
         ${state.needsRegistration ? `
           <button id="begin-account-setup" class="secondary" disabled>
             Account setup is the next sweep
@@ -452,7 +593,8 @@ async function clearSession(reason, revoke = true) {
   state.showAccountSetup = false;
   state.needsRegistration = false;
 
-  state.session = null;
+  state.session = null; state.walletOnly = false;
+  state.sessionWallet = null;
   state.identity = null;
   state.sessionExpires = null;
   state.wallet = null;
@@ -464,6 +606,10 @@ async function clearSession(reason, revoke = true) {
   if (sessionExpiryTimer) {
     clearTimeout(sessionExpiryTimer);
     sessionExpiryTimer = null;
+  }
+  if (walletContextTimer) {
+    clearTimeout(walletContextTimer);
+    walletContextTimer = null;
   }
 
   renderConsole();
@@ -501,6 +647,55 @@ function scheduleSessionExpiry(expires) {
   }, delay);
 }
 
+async function validateSessionWallet(token = state.session) {
+  if (!token || state.session !== token) return false;
+  const wallet = state.sessionWallet;
+  const provider = state.walletProvider;
+  if (!wallet || !provider?.request) {
+    await clearSession('Active wallet could not be verified. Sign in again.');
+    return false;
+  }
+
+  try {
+    const [accounts, chainHex] = await Promise.all([
+      provider.request({ method: 'eth_accounts' }),
+      provider.request({ method: 'eth_chainId' }),
+    ]);
+    if (state.session !== token) return false;
+    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+        Number.parseInt(chainHex, 16) !== 324) {
+      await clearSession('Wallet changed or disconnected. Sign in again.');
+      return false;
+    }
+    return true;
+  } catch {
+    if (state.session === token) {
+      await clearSession('Active wallet could not be verified. Session ended.');
+    }
+    return false;
+  }
+}
+
+function scheduleWalletContextCheck(token) {
+  if (walletContextTimer) clearTimeout(walletContextTimer);
+  const check = async () => {
+    if (state.session !== token) return;
+    if (await validateSessionWallet(token) && state.session === token) {
+      walletContextTimer = setTimeout(check, 2000);
+    }
+  };
+  walletContextTimer = setTimeout(check, 1500);
+}
+
+window.addEventListener('focus', () => {
+  if (state.session) void validateSessionWallet(state.session);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.session) {
+    void validateSessionWallet(state.session);
+  }
+});
+
 async function connectBrowserWallet() {
   const attempt = ++authGeneration;
   state.walletError = '';
@@ -517,8 +712,15 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    await ensureEra(provider);
-
+    let accountPickerAvailable = true;
+    try {
+      await provider.request({
+        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
+      });
+    } catch (error) {
+      if (![4200, -32601].includes(Number(error?.code))) throw error;
+      accountPickerAvailable = false;
+    }
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -528,9 +730,30 @@ async function connectBrowserWallet() {
       throw new Error('Wallet did not provide a valid address');
     }
 
+    if (!accountPickerAvailable && !window.confirm(
+      'Connect NULLADIT with this address?\n' + wallet +
+      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
+    )) throw new Error('Wallet connection cancelled.');
+    if (attempt !== authGeneration) return;
+    await ensureEra(provider, wallet);
+
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
-    const message = ['NULLADIT Wallet Access','Action: Unlock this browser console','Origin: '+location.origin,'Wallet: '+wallet.toLowerCase(),'Chain ID: 324','Nonce: '+nonce,'No transaction or payment is requested.'].join('\n');
-    const signature = await signOnEra(provider,wallet,message);
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const message = [
+      'NULLADIT Wallet Access',
+      'Action: Unlock this browser console',
+      'Purpose: Prove control of this wallet so this browser can open the NULLADIT console at the origin below.',
+      'This signature unlocks only this browser console. It does not sign you in to a messaging account.',
+      'Messaging sign-in requires a separate fresh gateway challenge. Review that request separately before signing.',
+      'No transaction or payment is requested. This is not a blockchain transaction. It does not transfer funds or approve tokens.',
+      'Origin: ' + location.origin,
+      'Wallet: ' + wallet.toLowerCase(),
+      'Network: ZKsync Era Mainnet (Chain ID: 324)',
+      'Nonce: ' + nonce,
+      'Expires (UTC): ' + new Date(expires * 1000).toISOString(),
+      'Only approve if you initiated this action on the displayed origin.'
+    ].join('\n');
+    const signature = await signOnEra(provider,wallet,message,expires);
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature || '')) throw new Error('Wallet signature required');
     const { secp256k1 } = await import('@noble/curves/secp256k1');
     const { keccak_256 } = await import('@noble/hashes/sha3');
@@ -569,15 +792,14 @@ async function connectBrowserWallet() {
     if (attempt === authGeneration) {
       state.authBusy = false;
       renderConsole();
-      if (state.wallet && LOCAL_OPERATOR_MODE && !state.session && !localMessagingAuthAutoStarted) {
-        localMessagingAuthAutoStarted = true;
+      if (state.wallet && !state.session) {
         void connectNodeSession();
       }
     }
   }
 }
 
-async function connectNodeSession() {
+async function connectNodeSession(createAccount = false, accountName = '') {
   if (!state.wallet || state.session || state.authBusy) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
@@ -586,15 +808,19 @@ async function connectNodeSession() {
   state.walletError = '';
   renderConsole();
   try {
-    const result = await authenticateWallet(provider, wallet);
+    const result = await authenticateWallet(provider, wallet, { createAccount, accountName });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
+      if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
+        await revokeSetupSession(result.setupToken);
+        throw Error('Gateway is not ready for this registration contract. No payment requested.');
+      }
       state.needsRegistration = true;
       state.setupToken = result.setupToken;
       state.setupExpires = result.setupExpires;
       const offer = await generateNameOffer(result.setupToken);
-      if (attempt !== authGeneration) return;
+      if (attempt !== authGeneration) { await revokeSetupSession(result.setupToken); return; }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
       state.showAccountSetup = true;
@@ -603,10 +829,14 @@ async function connectNodeSession() {
       return;
     }
 
+    state.walletOnly = result.walletOnly === true;
     state.session = result.token;
+    state.sessionWallet = wallet;
     state.identity = result.identity;
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
+    scheduleWalletContextCheck(result.token);
+    if (state.walletOnly) void loadAccountSnapshot(state).then(renderConsole);
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -615,7 +845,7 @@ async function connectNodeSession() {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
-    state.walletError = 'Messaging sign-in incomplete: ' + (error?.message || 'Connection failed') + '. No messaging signature was requested without a valid gateway challenge. Local wallet access remains available; retry when the gateway is online.';
+    state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
@@ -623,7 +853,7 @@ async function connectNodeSession() {
 }
 
 window.addEventListener('offline', () => {
-  authGeneration++; resetMessenger(); state.session = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); renderConsole();
+  authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
 
@@ -631,6 +861,7 @@ async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
   state.localHealth = null;
+  state.localNodeInfo = null;
   const attempt = authGeneration;
   renderConsole();
   try {
@@ -638,9 +869,11 @@ async function refreshLocalNodeHealth() {
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3000)
     });
     const data = await response.json();
-    if (response.ok && data.service === 'NULLADIT' && data.status === 'local' &&
-        /^[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
+    if (response.ok && data.service === 'NULLADIT' &&
+        ['local','experimental-local-preview'].includes(data.status) &&
+        /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
       state.localHealth = data.node;
+      state.localNodeInfo = data;
     }
   } catch {}
   finally {
@@ -649,18 +882,70 @@ async function refreshLocalNodeHealth() {
   }
 }
 
+async function enrollLocalNode() {
+  const info = state.localNodeInfo;
+  if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
+      !info?.contract_enforcement ||
+      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
+  try {
+    state.localHealthBusy = true;
+    state.localNodeMessage = 'Preparing permissionless node enrollment…';
+    renderConsole();
+    await ensureEra(state.walletProvider, state.wallet);
+    const raw = Uint8Array.from(
+      atob(info.public_key), character => character.charCodeAt(0)
+    );
+    if (raw.length !== 32) throw Error('Invalid local node public key');
+    const { keccak_256 } = await import('@noble/hashes/sha3');
+    const selector = [...keccak_256(new TextEncoder().encode('enroll(bytes32)')).slice(0,4)]
+      .map(byte => byte.toString(16).padStart(2,'0')).join('');
+    const key = [...raw].map(byte => byte.toString(16).padStart(2,'0')).join('');
+    const hash = await state.walletProvider.request({
+      method: 'eth_sendTransaction',
+      params: [{
+        from: state.wallet,
+        to: info.peer_registry,
+        data: '0x' + selector + key,
+        value: '0x0',
+      }],
+    });
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
+      throw Error('Wallet did not return a transaction hash');
+    }
+    state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
+  } catch (error) {
+    state.localNodeMessage = error?.code === 4001
+      ? 'Node enrollment cancelled.'
+      : error?.message || 'Node enrollment failed.';
+  } finally {
+    state.localHealthBusy = false;
+    renderConsole();
+  }
+}
+
 function bind() {
   document.querySelector('#refresh-founding-health')?.addEventListener('click', refreshFoundingHealth);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
-  if (state.session) bindMessenger(state, renderConsole);
-  document.querySelector('#connect-node')?.addEventListener('click', connectNodeSession);
+  if (state.tab === 'contacts' && state.session) {
+    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
+    void refreshApprovals();
+  }
+  if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
+  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  document.querySelector('#registration-details')?.addEventListener('toggle', event => {
+    if (event.currentTarget.open) void showRegistrationPrice(event.currentTarget.querySelector('#registration-quote'));
+  });
+  document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
   document.querySelector('#connect-wallet')
     ?.addEventListener('click', connectBrowserWallet);
   document.querySelectorAll('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       state.tab = button.dataset.tab;
+      if (state.tab === 'active-nodes' && !foundingBusy) foundingHealth = 'Not checked';
       renderConsole();
       if (state.tab === 'active-nodes') void refreshFoundingHealth();
     });
@@ -724,6 +1009,22 @@ function startLocalWalletAuth() {
 export function renderConsole() {
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
+    document.querySelector('#network-settings')?.addEventListener('click', async event => {
+      const button = event.target.closest('[data-copy-network]');
+      if (!button) return;
+      const input = button.parentElement.querySelector('input');
+      const status = event.currentTarget.querySelector('[data-copy-status]');
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = button.getAttribute('aria-label').replace('Copy ', '') + ' copied.';
+      } catch {
+        input.focus();
+        input.select();
+        input.setSelectionRange(0, input.value.length);
+        status.textContent = 'Value selected. Touch and hold it, then choose Copy.';
+      }
+    });
     document.querySelector('#wallet-choice')?.addEventListener('change', e => {
       state.walletKind = e.target.value;
       try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
@@ -763,6 +1064,13 @@ export function renderConsole() {
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
         try {
+          {
+            await ensureEra(state.walletProvider, state.wallet);
+            if (attempt !== authGeneration) return;
+            const { registerOnEra } = await import('./registration-payment.js');
+            await registerOnEra(state.walletProvider, state.wallet, registrar, confirmRegistrationQuote);
+            if (attempt !== authGeneration) return;
+          }
           const result = await registerTesterAccount({
             provider: state.walletProvider,
             wallet: state.wallet,
@@ -773,6 +1081,7 @@ export function renderConsole() {
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
           state.session = result.session.token;
+          state.sessionWallet = state.wallet;
           state.identity = result.identity;
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
@@ -780,15 +1089,14 @@ export function renderConsole() {
           state.setupToken = null;
           state.nameOffer = null;
           scheduleSessionExpiry(result.session.expires);
+          scheduleWalletContextCheck(result.session.token);
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
           state.walletError =
             error?.code === 4001
-              ? 'Permanent-name signature cancelled.'
+              ? 'Wallet request cancelled. Your name is still available for this setup session.'
               : error?.message || 'Account setup failed.';
-          state.showAccountSetup = false;
-          state.needsRegistration = false;
           renderConsole();
         }
       });
@@ -807,7 +1115,7 @@ export function renderConsole() {
         </div>
 
         <nav>
-          ${(LOCAL_OPERATOR_MODE ? nav.filter(([id]) => id === 'my-node') : nav).map(([id, label]) => `
+          ${nav.map(([id, label]) => `
             <button data-tab="${id}"
               class="${state.tab === id ? 'active' : ''}" aria-current="${state.tab === id ? 'page' : 'false'}">
               <span>${escapeHTML(label)}</span>
@@ -823,10 +1131,10 @@ export function renderConsole() {
 
       <main class="console-main">
         <div class="top-strip">
-          <span>${LOCAL_OPERATOR_MODE ? 'Local node operator view · loopback only' : state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
+          <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Local wallet mode</h3><p>Your wallet has unlocked this device only. To send or receive messages, the messaging server must issue a fresh, expiring challenge and verify your wallet signature. This is a sign-in, not a transaction, and costs no gas. If the server is unreachable, no signature is requested and messaging stays locked.</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Waiting for server challenge or wallet approval…' : 'Request messaging sign-in challenge'}</button><p role="status">${escapeHTML(state.walletError)}</p></article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p>${bridgeGuide}<p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>

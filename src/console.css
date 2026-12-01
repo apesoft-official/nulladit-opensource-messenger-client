@@ -95,54 +95,13 @@ button.secondary {
   margin-bottom: 30px;
 }
 
-.logo-mark {
-  position: relative;
-  flex: 0 0 50px;
-  width: 50px;
-  height: 44px;
-  border: 3px solid var(--pine);
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 4px 4px 0 var(--birch);
-}
-
-.logo-mark::after {
-  content: "";
-  position: absolute;
-  left: 7px;
-  bottom: -8px;
-  width: 12px;
-  height: 12px;
-  background: #fff;
-  border-left: 3px solid var(--pine);
-  border-bottom: 3px solid var(--pine);
-  transform: skewY(-35deg);
-}
-
-.logo-loon {
-  position: absolute;
-  left: 9px;
-  top: 8px;
-  color: #111d19;
-  font-size: 24px;
-  line-height: 1;
-}
-
-.logo-maple {
-  position: absolute;
-  right: 7px;
-  top: 7px;
-  color: #c54435;
-  font-size: 13px;
-}
-
-.logo-dots {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  color: var(--cedar);
-  font-size: 10px;
-  letter-spacing: 1px;
+.logo-image {
+  display: block;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 
 .brand-name {
@@ -654,23 +613,14 @@ h3 {
   }
 }
 
-.logo-mark img {
-  position: absolute;
-  inset: 3px;
-  width: calc(100% - 6px);
-  height: calc(100% - 6px);
-  object-fit: contain;
-  image-rendering: pixelated;
-  z-index: 1;
-}
-
 .auth-page {
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   min-height: 100vh;
   padding: 24px;
-  background:
-    #e60012;
+  background: var(--cream);
 }
 
 .auth-card {
@@ -685,9 +635,9 @@ h3 {
   text-align: center;
 }
 
-.auth-card .logo-mark {
-  width: 86px;
-  height: 76px;
+.auth-card .logo-image {
+  width: 112px;
+  height: 112px;
   margin-bottom: 20px;
 }
 
@@ -730,10 +680,6 @@ h3 {
 .chat-body .message:not(.mine) {margin:16px 0;}
 .chat-body .message:not(.mine) .bubble {background:var(--sage);color:var(--ink);width:fit-content;}
 
-.logo-mark { background: transparent; border: 0; border-radius: 0; box-shadow: none; width: 52px; height: 52px; }
-.logo-mark::after { display: none; }
-.logo-mark img { inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
-.auth-card .logo-mark { width: 112px; height: 112px; flex: none; }
 
 .local-tools input:not([type=checkbox]), .local-tools textarea {width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font:inherit;}
 .local-tools textarea {min-height:100px;overflow-wrap:anywhere;}
@@ -764,3 +710,214 @@ body:has(#app:not([hidden])) { max-width: none; padding: 0; margin: 0; }
   .sidebar-foot { margin-top: 12px; }
   .brand { margin-bottom: 12px; }
 }
+
+
+
+/* NULLADIT pixel interface: squared geometry, loon colors, clear semantic states. */
+:root {
+  --null-paper: #fffaf0; --null-cream: #f5f0df; --null-ink: #172438;
+  --null-navy: #14233e; --null-blue: #244a7b; --null-red: #c40000;
+  --null-teal: #00b8a9; --null-green: #39734e; --null-amber: #a86c00;
+  --null-line: #b9c2c8; --shadow: 4px 4px 0 rgba(20, 35, 62, .18);
+}
+body { background: var(--null-cream); color: var(--null-ink); font-family: "Book Antiqua", Palatino, Georgia, serif; }
+.console-sidebar { background: var(--null-paper); border-right: 2px solid var(--null-navy); }
+.console-main { background: var(--null-cream); }
+.brand-name, h2, h3 { color: var(--null-navy); }
+.eyebrow { color: var(--null-red); font-family: ui-monospace, "Cascadia Mono", monospace; }
+button, .card, .node-card, .contact-panel, .chat-panel, .contact,
+.search, .composer input, .system-card, .bubble, .empty-note,
+.status-pill, .icon-button, .console-sidebar nav button { border-radius: 0; }
+button { border: 2px solid var(--null-navy); background: var(--null-navy); box-shadow: 2px 2px 0 var(--null-teal); }
+button:hover:not(:disabled) { background: var(--null-blue); border-color: var(--null-red); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--null-teal); outline-offset: 3px; }
+button.secondary { background: var(--null-paper); color: var(--null-navy); }
+.console-sidebar nav button { border: 2px solid transparent; box-shadow: none; }
+.console-sidebar nav button:hover, .console-sidebar nav button.active {
+  border-color: var(--null-teal); background: #dff4ef; color: var(--null-navy);
+}
+.console-sidebar nav button.active { box-shadow: inset 5px 0 0 var(--null-red); font-weight: 800; }
+.card, .node-card, .contact-panel, .chat-panel {
+  background: var(--null-paper); border: 2px solid var(--null-navy); box-shadow: var(--shadow);
+}
+.status-pill { border: 1px solid currentColor; }
+.status-pill.safe { background: #e3f0e5; color: #245a37; }
+.status-pill.warning { background: #fff0c7; color: #704600; }
+.status-pill.danger { background: #ffe3df; color: #8b1c14; }
+.status-pill.neutral { background: #e8edf2; color: #36475a; }
+.contact { background: #e9f3f7; border: 2px solid var(--null-blue); }
+.contact:hover:not(:disabled), .contact.active {
+  background: #dff4ef; border-color: var(--null-teal); box-shadow: inset 4px 0 0 var(--null-red);
+}
+.chat-head, .composer, .top-strip { border-color: var(--null-teal); }
+.top-strip { background: var(--null-navy); color: var(--null-paper); }
+.bubble { border: 2px solid var(--null-teal); background: var(--null-navy); box-shadow: 3px 3px 0 var(--null-red); }
+.message.mine .bubble { background: var(--null-red); border-color: var(--null-teal); }
+.notice { border-left: 6px solid var(--null-teal); }
+.warning-card { border-left: 6px solid #d49a22; }
+.toggle-row input { accent-color: var(--null-red); }
+.metric, .balance > strong { color: var(--null-blue); }
+.node-card:hover, .card:focus-within { border-color: var(--null-teal); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+
+/* Authentication screen: paper, ink, loon red and teal. All texture is CSS. */
+.auth-page {
+  background-color: var(--null-cream);
+  background-image:
+    linear-gradient(rgba(196,0,0,.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196,0,0,.075) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-page::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(196,0,0,.19) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,184,169,.21) 1px, transparent 1px);
+    background-size: 24px 24px;
+    animation: auth-grid-pulse 4s ease-in-out infinite alternate;
+  }
+}
+@keyframes auth-grid-pulse {
+  from { opacity: .2; }
+  to { opacity: .85; }
+}
+.auth-card {
+  width: min(500px, 100%);
+  padding: 34px clamp(22px, 7vw, 46px);
+  border: 3px solid var(--null-navy);
+  border-radius: 0;
+  background: var(--null-paper);
+  box-shadow: 7px 7px 0 var(--null-red), 12px 12px 0 var(--null-teal);
+}
+.auth-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  background: linear-gradient(to bottom, var(--null-red) 0 4px, var(--null-teal) 4px 8px);
+}
+.auth-card { position: relative; z-index: 1; }
+.auth-card .logo-image {
+  width: 120px;
+  height: 120px;
+  margin: 2px 0 14px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.auth-card .eyebrow {
+  margin: 0 0 8px;
+  color: var(--null-red);
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.auth-card h1 {
+  margin: 0 0 16px;
+  color: var(--null-navy);
+  font-family: "Book Antiqua", Palatino, Georgia, serif;
+  font-size: clamp(32px, 8vw, 42px);
+  letter-spacing: .18em;
+}
+.auth-copy {
+  max-width: 370px;
+  margin-bottom: 22px;
+  color: var(--null-ink);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.auth-card label {
+  width: 100%;
+  margin: 2px 0 6px;
+  color: var(--null-navy);
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+#wallet-choice {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 42px 10px 12px;
+  border: 2px solid var(--null-navy);
+  border-radius: 0;
+  appearance: none;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--null-red) 50%),
+    linear-gradient(135deg, var(--null-red) 50%, transparent 50%);
+  background-position: calc(100% - 19px) 20px, calc(100% - 13px) 20px;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  color: var(--null-navy);
+  font: 16px "Book Antiqua", Palatino, Georgia, serif;
+}
+.auth-card > button {
+  min-height: 54px;
+  border: 3px solid var(--null-teal);
+  border-radius: 0;
+  background: var(--null-red);
+  box-shadow: 4px 4px 0 var(--null-navy);
+  color: #fff;
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.auth-card > button:hover:not(:disabled) {
+  border-color: var(--null-red);
+  background: var(--null-teal);
+  color: var(--null-navy);
+}
+.auth-status {
+  width: 100%;
+  padding: 9px 12px;
+  border-left: 4px solid var(--null-red);
+  background: #e4f5f1;
+  color: var(--null-navy);
+  text-align: left;
+}
+.auth-card small {
+  max-width: 360px;
+  color: #445267;
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  .auth-page { padding: 20px 16px; }
+  .auth-card { padding: 30px 22px; }
+}
+
+.registration-quote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.registration-quote-actions button[value="approve"] {
+  background-color: var(--null-red);
+  color: white;
+}
+
+#network-settings > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+  text-align: left;
+}
+#network-settings label { display: grid; gap: 5px; min-width: 0; }
+#network-settings input { width: 100%; min-width: 0; box-sizing: border-box; }
+#network-settings [data-copy-network] { margin: 0; min-height: 44px; }
+.bridge-guide { margin: 16px 0; text-align: left; }

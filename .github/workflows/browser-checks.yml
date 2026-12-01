@@ -10,6 +10,11 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Match the Playwright package below; browser binaries and OS libraries
+    # are preinstalled, avoiding runner apt mirror stalls.
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,20 +24,36 @@ jobs:
       - run: npm run build
       - run: node --test tests/local-tools.test.js
       - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
-      - run: npx playwright install --with-deps chromium
+      - name: Verify preinstalled Chromium
+        run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
-          npm run preview -- --port 4173 > /tmp/nulladit-preview.log 2>&1 &
-          npm run preview -- --port 8765 > /tmp/nulladit-local-preview.log 2>&1 &
+          python3 -m http.server 4173 --directory dist > /tmp/nulladit-static-check.log 2>&1 &
+          python3 -m http.server 8765 --directory dist > /tmp/nulladit-local-static-check.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-startup-smoke.mjs
+      # The Playwright container does not include the zip CLI.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Package tested public website
         run: |
-          test -f dist/index.html
-          cd dist
-          zip -qr ../nulladit-web-deploy.zip .
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("dist")
+          assert (root / "index.html").is_file(), "Missing tested index.html"
+          with ZipFile("nulladit-web-deploy.zip", "w", compression=ZIP_DEFLATED) as archive:
+              for file in sorted(root.rglob("*")):
+                  if file.is_file():
+                      archive.write(file, file.relative_to(root).as_posix())
+          with ZipFile("nulladit-web-deploy.zip") as archive:
+              assert "index.html" in archive.namelist(), "Missing root index.html"
+              assert archive.testzip() is None, "ZIP integrity check failed"
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: nulladit-web-deploy

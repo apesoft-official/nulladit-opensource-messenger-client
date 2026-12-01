@@ -9,13 +9,36 @@ A network should not require its participants to depend on one vendor's interfac
 - Host an independent website or build a standalone application using versioned public interfaces.
 - Verify network configuration, authentication, encryption compatibility and messaging behavior without access to private infrastructure.
 
+## Build the browser client without a bundler
+
+The browser client uses native JavaScript modules and an import map. The project-owned build script copies reviewed source and pinned runtime crypto modules into `dist/`; it does not invoke Vite, Rollup, or esbuild.
+
+```sh
+npm ci
+npm run build
+```
+
+Serve the resulting `dist/` directory from the approved HTTPS site origin. Set `NULLADIT_NODE_URL` at build time only to a clean HTTPS node URL. The build rejects non-HTTPS URLs, credentials, query strings, and fragments. This build does not test live authentication, encryption interoperability, or the production deployment.
+
+See [the build-tool decision](docs/BUILD-TOOL-DECISION.md) for the Vite dependency review and native ESM replacement.
+
+The login page's optional audio-reactive grid is off by default. A visitor must click its control and approve the browser's screen/tab share prompt, including system audio where the browser supports it. The client reads only the granted audio track in a local Web Audio analyser; it does not record, store, or send audio, and it immediately stops any granted video track without reading video frames. Browser and operating-system support varies. No npm package, remote font, image, stylesheet, analytics service, or audio service is added. Since shared audio could include private speech, the prompt tells visitors to select audio only when they are comfortable and authorized to do so.
+
 ## Trust boundary
 Client software must not contain proprietary node binaries, private administration, credentials or privileged services. Official signed releases and independent builds must be distinguishable. NODSEL is the deployed-encryption reference; PELAVIUM is not a production dependency.
+
+## Wallet prompts and NULLADIT presentation
+
+Follow [the signature-intent and pixel UI contract](docs/SIGNATURE-INTENT-AND-NULLADIT-PIXEL-UI.md): wallet prompts explain each action in plain language, and the square red/teal NULLADIT visual system must not change security behavior. The specification is not deployment evidence.
 
 ## Build and release evidence
 Publish dependency locks, platform support, build instructions, protocol versions, hashes and test results as they become verified. This README does not establish that every target is currently buildable or interoperable.
 
 All contributions follow the [engineering constitution](CONSTITUTION.md).
+
+## Node choice and optional updates
+
+Node operators retain control over whether and when to install compatible updates; an approved release is not a forced upgrade. The client design aims to let messaging users choose nodes using accurate information about versions, evidence, and service behavior. Research agents may investigate and propose post-quantum changes, but research output does not itself change this client or certify a release. These controls must not be described as deployed until the specific client features and releases are verified. See [the research and optional-update policy](https://github.com/apesoft-official/nulladit-pelavium/blob/main/RESEARCH-AND-OPTIONAL-UPDATES.md).
 
 ## The architecture of trust
 Privacy is not a privilege conferred by an intermediary. NULLADIT seeks to make confidential communication an architectural property rather than a promise of institutional discretion. Independent operation, verifiable cryptography and interoperable clients are complementary goals, not substitutes for security review. No system is invulnerable; claims must follow evidence.
@@ -57,3 +80,5 @@ A temporary-wallet bidirectional hybrid messaging test passed in an isolated res
 ## Security and assurance
 
 See [NULLADIT assurance and security readiness](ASSURANCE.md) for the review framework, release requirements and current limits of assurance. Readiness is not independent certification or attestation.
+
+[Messaging registration on ZKsync Era — contract, fees, treasury and rollout checks](docs/MESSAGING-REGISTRAR-MAINNET.md)

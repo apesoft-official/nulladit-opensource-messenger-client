@@ -30,3 +30,14 @@ Parties may agree in advance on the number of NULL22 units offered for defined s
 - [Canadian Securities Administrators: Regulation of crypto assets](https://www.securities-administrators.ca/investor-tools/crypto-assets/regulation-of-crypto-assets/)
 
 This document records Apesoft's intended representations and a proposed participation standard. It does not itself establish legal classification, operator assent, token value, profitability, or implementation in deployed contracts.
+
+
+## Research, node choice, and intended reward eligibility
+
+Scheduled research agents investigate post-quantum resistance and related privacy questions while the project lead is at work. Their cited findings and reproducible, isolated experiments inform the project lead's implementation decisions. Agent output is not proof, independent review, or deployment authorization. See the [research and optional-update policy](https://github.com/apesoft-official/nulladit-pelavium/blob/main/RESEARCH-AND-OPTIONAL-UPDATES.md) for the evidence stages and adoption boundary.
+
+Node operators are not forced to install newly developed technology. Messaging users are intended to choose which nodes they trust using accurate information about node versions, review status, and demonstrated service. A node's ability to earn NULL22 should depend on proof of eligible service, not merely on running software or generating traffic.
+
+The proposed Proof-of-Service rule is that delivery and storage rewards require verifiable service supporting genuine, eligible human-originated messages under privacy-preserving rules approved for the protocol. Synthetic cover traffic, node-created decoys, agent-generated test messages, and unverifiable claims do not count as proof of service to genuine human messages. Availability challenges can establish reachability, but alone do not prove service to genuine human messages. Any separately rewarded availability work requires a bounded, verifiable rule and an approved cap so availability alone cannot become the primary basis for substantial NULL22 rewards without eligible human-message service. A node that cannot prove eligible service should not receive rewards for that claimed work.
+
+The gate, client node-selection features, and resulting reward allocation must be verified in the actual code and approved contracts before described as enforced in production. This policy records an intended design; it does not amend a deployed contract, establish operator assent, or prove current reward eligibility behavior.

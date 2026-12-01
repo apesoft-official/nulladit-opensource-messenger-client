@@ -11,7 +11,7 @@ import {
 } from './crypto.js';
 
 const NODE_URL = (
-  import.meta.env.VITE_NULLADIT_NODE_URL || 'https://node.nulladit.org'
+  window.NULLADIT_CONFIG?.nodeUrl || 'https://node.nulladit.org'
 ).trim();
 
 const CHAIN_ID = 324;
@@ -22,7 +22,33 @@ export async function ensureEra(provider, wallet) {
   if (!provider?.request) throw new Error('Wallet provider unavailable');
   const readChain = () => provider.request({method:'eth_chainId'});
   if (Number(await readChain()) !== CHAIN_ID) {
-    await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x144'}]});
+    const chainId = '0x144';
+    const switchNetwork = () => provider.request({
+      method: 'wallet_switchEthereumChain', params: [{ chainId }]
+    });
+    try {
+      await switchNetwork();
+    } catch (error) {
+      const unknownChain = Number(error?.code) === 4902 ||
+        /chainId\s+0x144\s+not supported/i.test(error?.message || '');
+      if (Number(error?.code) === 4001 || !unknownChain) throw error;
+      let stage = 'adding';
+      try {
+        await provider.request({ method: 'wallet_addEthereumChain', params: [{
+          chainId, chainName: 'ZKsync Era Mainnet',
+          nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+          rpcUrls: ['https://mainnet.era.zksync.io'],
+          blockExplorerUrls: ['https://explorer.zksync.io']
+        }] });
+        stage = 'selecting';
+        if (Number(await readChain()) !== CHAIN_ID) await switchNetwork();
+      } catch (addError) {
+        if (Number(addError?.code) === 4001) throw addError;
+        const code = Number.isInteger(addError?.code) ? ' (wallet code ' + addError.code + ')' : '';
+        throw new Error('Wallet stopped while ' + stage + ' ZKsync Era' + code +
+          '. In Coinbase, open Assets → Settings → Networks. Select ZKsync Era, or tap + to add it: chain ID 324, currency ETH, RPC https://mainnet.era.zksync.io. Then return here and tap Connect.');
+      }
+    }
   }
   await assertWalletContext(provider, wallet);
 }
@@ -38,11 +64,15 @@ async function assertWalletContext(provider, wallet) {
 }
 
 export async function signOnEra(provider, wallet, message, expires) {
-  await ensureEra(provider, wallet);
+  // The challenge belongs to the wallet context already established by the caller.
+  // Do not silently switch networks again after that challenge was issued.
+  await assertWalletContext(provider, wallet);
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
   const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   await assertWalletContext(provider, wallet);
+  if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+    throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
   return signature;
 }
 
@@ -85,16 +115,24 @@ async function post(path, body) {
   return response.json();
 }
 
+function signingExpiry(expires) {
+  return new Date(expires * 1000).toISOString();
+}
+
 function expectedMessage(identity, wallet, nonce, expires) {
   return [
-    'NULLADIT Experimental Preview',
-    'Action: Sign in to messaging account',
-    `Identity: ${identity}`,
+    'NULLADIT — Wallet Access Request',
+    'Action: Sign in to an existing NULLADIT messaging account',
+    'Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.',
+    'What this approves: A temporary messaging login session for this account.',
+    'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.',
+    'Review: Approve only if you opened https://nulladit.org and started messaging sign-in.',
+    'Origin: https://nulladit.org',
+    `Account: ${identity}`,
     `Wallet: ${wallet}`,
-    `Chain ID: ${CHAIN_ID}`,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${nonce}`,
-    `Expires: ${expires}`,
-    'No transaction or payment is requested.',
+    `Expires (UTC): ${signingExpiry(expires)}`,
   ].join('\n');
 }
 
@@ -126,13 +164,17 @@ function validateChallenge(challenge, identity, wallet) {
 
 function expectedSetupMessage(wallet, nonce, expires) {
   return [
-    'NULLADIT Account Setup',
-    'Action: Authenticate wallet for account setup',
+    'NULLADIT — Wallet Access Request',
+    'Action: Start NULLADIT account setup',
+    'Purpose: Open a short-lived setup session so you can choose a messaging account name.',
+    'What this approves: Temporary authorization to continue account setup for this wallet.',
+    'What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.',
+    'Review: Approve only if you opened https://nulladit.org and chose Create account.',
+    'Origin: https://nulladit.org',
     `Wallet: ${wallet}`,
-    `Chain ID: ${CHAIN_ID}`,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${nonce}`,
-    `Expires: ${expires}`,
-    'No transaction or payment is requested.',
+    `Expires (UTC): ${signingExpiry(expires)}`,
   ].join('\n');
 }
 
@@ -178,6 +220,7 @@ async function authenticateSetupWallet(provider, wallet) {
 
   return {
     needsRegistration: true,
+    messagingRegistrar: result.messaging_registrar,
     setupToken: result.token,
     setupExpires: result.expires,
   };
@@ -219,13 +262,18 @@ function permanentNameMessage(
   wallet, identity, networkName, offerToken
 ) {
   return [
-    'NULLADIT Permanent Network Name',
+    'NULLADIT — Permanent Account Name Request',
+    'Action: Permanently reserve the displayed NULLADIT name',
+    'Purpose: Attach this permanent public network name to your NULLADIT account.',
+    'What this approves: The exact account and name shown below become permanently bound to this wallet.',
+    'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.',
+    'Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.',
+    'Origin: https://nulladit.org',
     `Wallet: ${wallet.toLowerCase()}`,
     `Account: ${identity}`,
     `Name: ${networkName}`,
-    `Offer: ${offerToken}`,
-    `Chain ID: ${CHAIN_ID}`,
-    'This name is permanent and cannot be transferred, renamed, or reused.',
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
+    `Offer token (one-time request ID; not a payment): ${offerToken}`,
   ].join('\n');
 }
 
@@ -289,7 +337,7 @@ export async function registerTesterAccount({
     result.identity !== identity ||
     result.network_name !== networkName ||
     !ADDRESS.test(result.wallet || '') || result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    result.fee_waived !== true ||
+    (result.fee_waived !== true && !(result.fee_waived === false && result.registration_verified === true)) ||
     !NONCE.test(result?.session?.token || '') ||
     (!Number.isInteger(result?.session?.expires) || result.session.expires <= Math.floor(Date.now()/1000))
   ) {
@@ -299,7 +347,50 @@ export async function registerTesterAccount({
   return result;
 }
 
-export async function authenticateWallet(provider, wallet) {
+async function restoreExistingAccount(provider, wallet, identity) {
+  const record = await loadIdentity(identity);
+  if (!record?.keys?.signing?.privateKey ||
+      !record?.keys?.encryption?.privateKey) {
+    throw new Error('Existing device keys unavailable for gateway recovery.');
+  }
+  const setup = await authenticateSetupWallet(provider, wallet);
+  const publicKeys = await exportPublicKeys(record.keys);
+  const payload = {
+    identity,
+    ...publicKeys,
+    nonce: randomNonce(),
+    expires: Math.floor(Date.now() / 1000) + 120,
+  };
+  const signedRegistration = await signPayload(
+    record.keys.signing.privateKey,
+    registrationDomain,
+    payload,
+  );
+  const result = await post('/setup/restore', {
+    setup_token: setup.setupToken,
+    identity,
+    signed_registration: signedRegistration,
+  });
+  if (result?.restored !== true || result.identity !== identity ||
+      !ADDRESS.test(result.wallet || '') ||
+      result.wallet.toLowerCase() !== wallet.toLowerCase() ||
+      result.registration_verified !== true ||
+      !NONCE.test(result?.session?.token || '') ||
+      !Number.isInteger(result?.session?.expires) ||
+      result.session.expires <= Math.floor(Date.now() / 1000)) {
+    throw new Error('Replacement gateway did not confirm account recovery.');
+  }
+  return {
+    needsRegistration: false,
+    walletOnly: false,
+    restored: true,
+    token: result.session.token,
+    identity,
+    expires: result.session.expires,
+  };
+}
+
+export async function authenticateWallet(provider, wallet, { createAccount = false, accountName = '' } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -309,18 +400,24 @@ export async function authenticateWallet(provider, wallet) {
 
   await ensureEra(provider, wallet);
 
-  const identities = await listIdentities();
-  if (!Array.isArray(identities) || identities.length === 0) {
-    return authenticateSetupWallet(provider, wallet);
+  const requested = accountName.trim().toLowerCase().replace(/\s+/g, '-');
+  const addressInput = ADDRESS.test(requested);
+  if (addressInput && requested !== wallet.toLowerCase()) throw new Error('Select the same wallet address in your wallet app.');
+  if (requested && !addressInput && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
+    throw new Error('Enter your existing NULLADIT account name');
   }
+  const savedIdentities = await listIdentities();
+  if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
+  const identities = addressInput ? [] : requested ? [requested] : savedIdentities;
 
+  const byWallet = !createAccount && identities.length === 0;
   let selected = null;
   let challenge = null;
 
-  for (const identity of identities) {
+  for (const identity of byWallet ? ['Existing account linked to this wallet'] : identities) {
     try {
       const result = await post('/wallet/login/challenge', {
-        identity,
+        ...(byWallet ? {} : {identity}),
         wallet,
       });
       selected = identity;
@@ -332,32 +429,57 @@ export async function authenticateWallet(provider, wallet) {
     }
   }
 
-  if (!selected || !challenge) {
-    return authenticateSetupWallet(provider, wallet);
+  // A successful HTTP response for an identity is not evidence of absence,
+  // even if its challenge body is malformed. Never route that case to setup.
+  if (!selected) {
+    if (createAccount) return authenticateSetupWallet(provider, wallet);
+    // A typed account name is not proof that this browser owns its device keys.
+    // Recovery is allowed only for an identity actually present in local storage.
+    const recoverable = requested && !addressInput && savedIdentities.includes(requested)
+      ? requested : !requested && identities.length === 1 ? identities[0] : '';
+    if (recoverable) {
+      return restoreExistingAccount(provider, wallet, recoverable);
+    }
+    if (byWallet) throw new Error('The node did not accept wallet-address sign-in. You can also enter your existing NULLADIT account name.');
+    if (requested) throw new Error('The node did not accept this account name and wallet. Check both and try again.');
+    if (!identities.length) {
+      throw new Error('No messaging identity is saved in this browser. Enter your existing account name below to request a wallet signature.');
+    }
+    throw new Error('The gateway rejected the saved messaging identities for this wallet. Select the wallet address used at registration. No signing challenge was issued.');
   }
 
+  if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
+  const walletOnly = Boolean(requested) || byWallet;
+  const record = walletOnly ? null : await loadIdentity(selected);
+  if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
+    throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
+  }
 
   const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
   const session = await post('/wallet/login', {
-    identity: selected,
+    ...(byWallet ? {} : {identity: selected}),
     wallet,
     nonce: challenge.nonce,
     signature,
   });
 
   if (
-    typeof session.token !== 'string' ||
+    typeof session?.token !== 'string' ||
     !NONCE.test(session.token) ||
-    session.identity !== selected ||
+    (byWallet ? typeof session.identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(session.identity) : session.identity !== selected) ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
   ) {
     throw new Error('Invalid session response');
   }
 
+  try { await assertWalletContext(provider, wallet); }
+  catch (error) { await revokeSession(session.token); throw error; }
+
   return {
     needsRegistration: false,
+    walletOnly,
     token: session.token,
     identity: session.identity,
     expires: session.expires,

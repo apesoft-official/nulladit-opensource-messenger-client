@@ -1,11 +1,36 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NULLADIT — Inviolable Conversations</title><style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."></head><body>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<style>body{font-family:"Book Antiqua",Palatino,Georgia,serif;background:white;color:#222;margin:2rem auto;max-width:760px;padding:0 1rem;line-height:1.6}h1,h2,header,footer{text-align:center}h1{letter-spacing:.12em;margin-bottom:0}h2{font-size:1.2rem;background:#eee;border-block:1px solid #ccc}p{text-indent:2em}header p,footer p{text-indent:0}a{color:#0000a0}li{margin:.6rem 0}
+#read-controls{display:flex;align-items:center;justify-content:center;gap:.55rem;flex-wrap:wrap;margin:1rem auto;padding:.65rem;border:1px solid #ccc;background:#f6f6f6}
+#read-controls button{font:inherit;padding:.35rem .7rem;cursor:pointer}
+#read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
+#read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
+#read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}
+#destination-dialog form { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
+#destination-continue {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 44px; padding: .45rem 1rem; border: 3px solid #00b8a9;
+  background: #c40000; color: #fff; font-weight: 700; text-decoration: none;
+}
+.chat-now-wrap{text-align:center;margin:1.25rem auto}
+.chat-now{display:flex;align-items:center;justify-content:center;width:min(11rem,42vw);aspect-ratio:1/1;margin:0 auto;background:#c40000;color:#fff;border:4px solid #00b8a9;box-shadow:inset 0 0 0 2px #fff;font:700 1.25rem/1.2 "Book Antiqua",Palatino,Georgia,serif;letter-spacing:.1em;text-decoration:none;text-indent:0}
+.chat-now:hover,.chat-now:focus-visible,#destination-continue:hover,#destination-continue:focus-visible{background:#00b8a9;color:#102d2a}
+.chat-now:focus-visible,#destination-continue:focus-visible{outline:4px solid #222;outline-offset:4px}
+.chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}</style><meta name="description" content="NULLADIT public downloads, source code and documentation."><!-- NULLADIT_IMPORT_MAP --></head><body>
 <header><img src="./nulladit-loon.png" alt="NULLADIT loon" width="180" style="display:block;margin:0 auto;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i></header>
-<main id="landing"><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/releases/download/installer-2026-11-27/nullADIT.exe">Updated NULLADIT installation as of November 27, 2026</a></p><p>Windows x64 preview. Independent network connectivity remains under verification.</p>
-<h2>Messaging</h2><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
+<main id="landing"><div id="read-controls" role="group" aria-label="Page reading controls">
+<button id="read-page-button" type="button">Read page aloud</button>
+<button id="stop-reading-button" type="button" disabled>Stop reading</button>
+<p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight with a teal outline follows the spoken word. All sections will open.</p>
+<p id="read-status" role="status" aria-live="polite">Ready to read the page.</p>
+</div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p><h2>Installation</h2><p><a href="/downloads/NULLADIT-0.1.13.exe">Download NULLADIT 0.1.13 for Windows · November 30, 2026</a></p><p>Windows x64 preview. After installation, open the dashboard in a browser with MetaMask or Coinbase Wallet enabled to sign in. The node listens on this computer and can discover peers. Public relay enrollment is unavailable in this build.</p>
+<h2>Messaging</h2><div class="chat-now-wrap"><a class="chat-now" href="/?client=1" aria-label="Chat now — open the current NULLADIT browser client">CHAT NOW</a><p class="chat-now-note">Opens the current NULLADIT browser client and asks your wallet to sign in. This is a message signature request; no transaction or payment is requested.</p></div><p><a href="?client=1">Open Apesoft Canada's official browser messaging client</a></p>
 <h2>Official NULLADIT Whitepaper</h2><p><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Download the official NULLADIT whitepaper (PDF)</a> — November 28, 2026. Architecture, philosophy, constitutional governance, recorded contracts and research ambitions.</p><h2>Research publication</h2><p><a href="https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md">Read “The Nonce Hypothesis: A causal field model of events”</a> and <a href="https://github.com/apesoft-official/nulladit-pelavium/tree/main/experiments/nonce_hypothesis">inspect the reproducible reference experiment</a>.</p><p><strong>Research only — not deployed.</strong> This is a falsifiable toy model and internal-consistency campaign, not proof of a physical theory and not part of NULLADIT production encryption.</p>
 <h2>Public source code and documentation</h2><ul><li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client">Open-source messenger client</a></li><li><a href="https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic">Deployed encryption logic</a></li><li><a href="https://github.com/apesoft-official/nulladit-pelavium">PELAVIUM research and documentation</a></li></ul>
-<h2>Privacy and terms</h2><details><summary>Privacy notice</summary>
+<h2>Official Ethereum and ZKsync how-to resources</h2><p>External guides hosted by Ethereum.org and the ZKsync documentation site:</p><ul><li><strong>Ethereum.org</strong>: <a href="https://ethereum.org/guides/how-to-use-a-wallet/" target="_blank" rel="noopener noreferrer">How to use an Ethereum wallet</a>; <a href="https://ethereum.org/developers/docs/transactions/" target="_blank" rel="noopener noreferrer">How Ethereum transactions work</a>; <a href="https://ethereum.org/developers/docs/smart-contracts/interacting/" target="_blank" rel="noopener noreferrer">How to interact with smart contracts</a>.</li><li><strong>ZKsync Docs</strong>: <a href="https://docs.zksync.io/zksync-network/zksync-era/network-details" target="_blank" rel="noopener noreferrer">How to connect a wallet to ZKsync Era</a>; <a href="https://docs.zksync.io/zksync-network/quick-start/deploy-your-first-contract" target="_blank" rel="noopener noreferrer">How to deploy a first contract on ZKsync</a>.</li></ul><h2>Privacy and terms</h2><details><summary>Privacy notice</summary>
 <p><strong>Current status:</strong> NULLADIT is an experimental preview. The public documentation says blockchain account registration and validator rewards are not operational. This site does not ask for identity documents, and the preview does not promise that every network or hosting operator can avoid processing connection metadata such as an IP address.</p>
 <p><strong>Wallet sessions:</strong> A wallet signature can show control of a wallet address; it does not establish a person's real-world identity or make a session unrestricted. The design goal is to avoid collecting unnecessary identifiers during authenticated sessions. Network, hosting, and infrastructure providers may still process technical connection data needed to deliver and secure their services, under their own policies.</p>
 <p><strong>Vestigium:</strong> Vestigium is described in the public repository as research/proposed work, not a deployed production service. Its documented contract concept anchors opaque evidence commitments; it does not put message contents, identity details, IP addresses, or device identifiers on-chain, and it does not itself identify or punish anyone. NULLADIT's constitutional rules call for minimizing data and limiting pool queries; unauthenticated or excessive requests may be challenged, rate-limited, or denied. They are not required to disclose personal identity as a condition of making a public query.</p>
@@ -24,7 +49,34 @@ I understand that acceptance and service-exchange attestations are public, perma
 
 This on-chain assent records my operator acceptance. It is not a legal opinion, a regulatory exemption, a determination by a Canadian authority, or proof that another party has paid or that a service has been independently verified.
 </pre><p>The project name does not certify legal or regulatory approval. See the <a href="https://github.com/apesoft-official/nulladit-pelavium/blob/1d5ad36a1f3d13280d7a79ff5c4548319cd7c3b5/docs/NSELCBA-OPERATOR-TERMS.md">canonical version 1 text</a>.</p></details>
-<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><div id="app" hidden></div><script type="module">if(new URLSearchParams(location.search).get('client')==='1'){document.querySelector('header').hidden=true;document.querySelector('#landing').hidden=true;document.querySelector('#app').hidden=false;import('/src/main.js');}</script><script>
+<footer><hr><a href="https://apesoft.ca">Apesoft Canada</a></footer></main><dialog id="destination-dialog" aria-labelledby="destination-title" style="max-width:min(32rem,85vw);overflow-wrap:anywhere">
+<h2 id="destination-title">Verify the official website</h2>
+<p>Check that your address bar shows https://nulladit.org. Before approving a wallet request, verify the network, recipient, amount and requested action. Never share your recovery phrase.</p>
+<p>Continue to <strong id="destination-address"></strong>?</p>
+<form method="dialog"><button autofocus>Cancel</button> <a id="destination-continue">Continue</a></form>
+</dialog><div id="app" hidden></div><script type="module">
+if (new URLSearchParams(location.search).get('client') === '1') {
+  document.querySelector('header').hidden = true;
+  document.querySelector('#landing').hidden = true;
+  document.querySelector('#app').hidden = false;
+
+  const loadAsset = (element) => new Promise((resolve, reject) => {
+    element.onload = resolve;
+    element.onerror = () => reject(new Error('NULLADIT client asset failed to load'));
+    document.head.append(element);
+  });
+  const config = document.createElement('script');
+  config.src = '/nulladit-config.js';
+  await loadAsset(config);
+  for (const href of ['/src/style.css', '/src/console.css']) {
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = href;
+    await loadAsset(stylesheet);
+  }
+  await import('/src/main.js');
+}
+</script><script>
 (() => {
   const landing = document.getElementById('landing');
   const trusted = () => location.origin === 'https://nulladit.org';
@@ -37,10 +89,242 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
       alert('NULLADIT security warning: This is not https://nulladit.org. Close this page and type https://nulladit.org into your browser address bar yourself.');
       return;
     }
-    const destination = new URL(link.href, location.href);
-    if (!confirm('NULLADIT — Verify the official website\n\nDouble-check that your browser address bar shows https://nulladit.org before continuing. Do not trust lookalike domains. Never share your wallet recovery phrase.\n\nDestination: ' + destination.href + '\n\nSelect OK only after checking the address, or Cancel to stay here.')) event.preventDefault();
+    event.preventDefault();
+    const destination = link.href;
+    document.getElementById('destination-address').textContent = destination;
+    const proceed = document.getElementById('destination-continue');
+    proceed.href = destination;
+    const dialog = document.getElementById('destination-dialog');
+    dialog.showModal();
   }
+  document.getElementById('destination-continue').addEventListener('click', () => document.getElementById('destination-dialog').close());
   landing.addEventListener('click', guard, true);
   landing.addEventListener('auxclick', guard, true);
+})();
+</script><script>
+(() => {
+  const readButton = document.getElementById('read-page-button');
+  const stopButton = document.getElementById('stop-reading-button');
+  const status = document.getElementById('read-status');
+  const controlPanel = document.getElementById('read-controls');
+  if (!readButton || !stopButton || !status || !controlPanel) return;
+
+  let pageText = '';
+  let textOffsets = new WeakMap();
+  let textSegments = [];
+  let pendingStart = null;
+  let reading = false;
+  let generation = 0;
+  let cursor = 0;
+
+  function collectPageText() {
+    pageText = '';
+    textOffsets = new WeakMap();
+    textSegments = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('#read-controls,script,style,[hidden]') || !node.nodeValue.trim()) continue;
+
+      if (pageText && !/\s$/.test(pageText)) pageText += ' ';
+      const raw = node.nodeValue;
+      const offsets = new Array(raw.length + 1);
+      for (let i = 0; i <= raw.length; i += 1) {
+        offsets[i] = pageText.length;
+        if (i === raw.length) break;
+        const char = raw[i];
+        if (/\s/.test(char)) {
+          if (pageText && !/\s$/.test(pageText)) pageText += ' ';
+        } else {
+          pageText += char;
+        }
+      }
+      textOffsets.set(node, offsets);
+      textSegments.push({ node, offsets });
+    }
+    pageText = pageText.replace(/\s+/g, ' ').trim();
+  }
+
+  function getWordStart(offset) {
+    const wordChar = (char) => char && /[\p{L}\p{N}_]/u.test(char);
+    let at = Math.max(0, Math.min(offset, pageText.length - 1));
+    while (at < pageText.length && !wordChar(pageText[at])) at += 1;
+    if (at >= pageText.length) return 0;
+    while (at > 0 && wordChar(pageText[at - 1])) at -= 1;
+    return at;
+  }
+
+  function pageLocation(offset) {
+    for (const segment of textSegments) {
+      const rawOffset = segment.offsets.findIndex((pageOffset) => pageOffset >= offset);
+      if (rawOffset >= 0) return { node: segment.node, offset: rawOffset };
+    }
+    const last = textSegments[textSegments.length - 1];
+    return last ? { node: last.node, offset: last.offsets.length - 1 } : null;
+  }
+
+  let currentWordRange = null;
+  let currentWordOutline = null;
+
+  function syncCurrentWordOutline() {
+    if (!currentWordRange || !currentWordOutline) return;
+    const rect = currentWordRange.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      currentWordOutline.hidden = true;
+      return;
+    }
+    currentWordOutline.hidden = false;
+    Object.assign(currentWordOutline.style, {
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
+  function clearCurrentWordHighlight() {
+    window.CSS?.highlights?.delete('nulladit-current-word');
+    currentWordRange = null;
+    if (currentWordOutline) currentWordOutline.hidden = true;
+  }
+
+  function highlightCurrentWord(offset) {
+    if (!window.CSS?.highlights || typeof window.Highlight !== 'function') return;
+    const start = getWordStart(offset);
+    const wordChar = (char) => char && /[\p{L}\p{N}_]/u.test(char);
+    let end = start;
+    while (end < pageText.length && wordChar(pageText[end])) end += 1;
+    if (end <= start) return;
+    const from = pageLocation(start), to = pageLocation(end);
+    if (!from || !to) return;
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    clearCurrentWordHighlight();
+    window.CSS.highlights.set('nulladit-current-word', new window.Highlight(range));
+    currentWordRange = range;
+    const bounds = range.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+      from.node.parentElement?.scrollIntoView({ block: 'center' });
+    }
+    syncCurrentWordOutline();
+  }
+
+  currentWordOutline = document.createElement('span');
+  currentWordOutline.setAttribute('aria-hidden', 'true');
+  currentWordOutline.hidden = true;
+  Object.assign(currentWordOutline.style, {
+    position: 'fixed',
+    pointerEvents: 'none',
+    border: '2px solid #00b8a9',
+    borderRadius: '3px',
+    boxSizing: 'border-box',
+    zIndex: '2147483647',
+  });
+  document.body.append(currentWordOutline);
+  window.addEventListener('scroll', () => requestAnimationFrame(syncCurrentWordOutline), { passive: true });
+  window.addEventListener('resize', syncCurrentWordOutline);
+
+  function positionAtPoint(x, y) {
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const caret = document.caretPositionFromPoint(x, y);
+      if (caret) { node = caret.offsetNode; offset = caret.offset; }
+    } else if (document.caretRangeFromPoint) {
+      const caret = document.caretRangeFromPoint(x, y);
+      if (caret) { node = caret.startContainer; offset = caret.startOffset; }
+    }
+    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    const map = textOffsets.get(node);
+    if (!map) return null;
+    return map[Math.max(0, Math.min(offset, map.length - 1))] ?? null;
+  }
+
+  function speakFrom(offset) {
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      status.textContent = 'Read-aloud is not supported by this browser.';
+      return;
+    }
+    generation += 1;
+    const thisGeneration = generation;
+    window.speechSynthesis.cancel();
+    clearCurrentWordHighlight();
+    cursor = getWordStart(offset);
+    reading = true;
+    stopButton.disabled = false;
+    status.textContent = 'Reading. Click a word to jump to it; use Stop reading to finish.';
+    speakNext(thisGeneration);
+  }
+
+  function speakNext(thisGeneration) {
+    if (!reading || thisGeneration !== generation) return;
+    if (cursor >= pageText.length) {
+      reading = false;
+      stopButton.disabled = true;
+      clearCurrentWordHighlight();
+      status.textContent = 'Finished reading the page.';
+      return;
+    }
+    let end = Math.min(cursor + 220, pageText.length);
+    if (end < pageText.length) {
+      const boundary = pageText.lastIndexOf(' ', end);
+      if (boundary > cursor + 80) end = boundary;
+    }
+    const spokenText = pageText.slice(cursor, end).trim();
+    const nextCursor = end + 1;
+    if (!spokenText) { cursor = nextCursor; speakNext(thisGeneration); return; }
+    const utterance = new SpeechSynthesisUtterance(spokenText);
+    utterance.onboundary = (event) => {
+      if (thisGeneration !== generation || (event.name && event.name !== 'word') || !Number.isInteger(event.charIndex)) return;
+      highlightCurrentWord(cursor + event.charIndex);
+    };
+    utterance.onend = () => {
+      if (thisGeneration !== generation || !reading) return;
+      cursor = nextCursor;
+      speakNext(thisGeneration);
+    };
+    utterance.onerror = (event) => {
+      if (thisGeneration !== generation) return;
+      reading = false;
+      stopButton.disabled = true;
+      clearCurrentWordHighlight();
+      status.textContent = event.error === 'canceled' ? 'Reading stopped.' : 'The browser could not continue reading this page.';
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  readButton.addEventListener('click', () => {
+    document.querySelectorAll('details').forEach((section) => { section.open = true; });
+    collectPageText();
+    if (!pageText) {
+      status.textContent = 'There is no page text available to read.';
+      return;
+    }
+    const start = pendingStart === null ? 0 : pendingStart;
+    pendingStart = null;
+    speakFrom(start);
+  });
+
+  stopButton.addEventListener('click', () => {
+    generation += 1;
+    reading = false;
+    window.speechSynthesis?.cancel();
+    clearCurrentWordHighlight();
+    stopButton.disabled = true;
+    status.textContent = 'Reading stopped.';
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#read-controls,button,a,summary,input,textarea,select')) return;
+    if (!pageText) collectPageText();
+    const offset = positionAtPoint(event.clientX, event.clientY);
+    if (offset === null) return;
+    const wordStart = getWordStart(offset);
+    pendingStart = wordStart;
+    if (reading) speakFrom(wordStart);
+    else status.textContent = 'Starting word selected. Press “Read page aloud” to begin there.';
+  }, true);
 })();
 </script></body></html>

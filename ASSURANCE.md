@@ -24,3 +24,6 @@ Production node containment is a release gate: least privilege, restricted files
 Audit evidence must not include plaintext conversations, wallet private keys or recovery phrases. Assurance does not authorize backdoors, weakened encryption or unauthorized contract changes.
 
 Independent auditors and certification bodies determine formal outcomes; legal applicability requires qualified review. No automatic test suite substitutes for those assessments.
+
+## Endpoint confidentiality scope
+Browser-only messaging cannot guarantee confidentiality against full compromise of the browser that composes or displays plaintext. NULLADIT's proposed high-assurance mode separates sensitive message handling from the browser using an independently trusted endpoint. This is a design and assurance target, not a claim of implementation, deployment, independent review or immunity to endpoint compromise. Browser hardening remains required in all modes.

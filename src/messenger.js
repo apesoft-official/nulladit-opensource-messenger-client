@@ -1,4 +1,4 @@
-import { NulladitClient } from './api.js';
+import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
@@ -74,7 +74,7 @@ async function synchronize(api, active) {
       if (!active()) return;
       try {
         const item=JSON.parse(await api.decrypt(envelope));
-        if (typeof item.peer==='string' && typeof item.text==='string' && contacts.has(item.peer))
+        if (typeof item.peer==='string' && typeof item.text==='string' && Array.from(item.text).length <= MAX_MESSAGE_CHARACTERS && contacts.has(item.peer))
           saved.push({peer:item.peer,text:item.text,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
       } catch { /* corrupt local archive entry is not trusted */ }
     }
@@ -90,14 +90,14 @@ async function synchronize(api, active) {
   for (const [i,envelope] of result.messages.entries()) {
     if (!active()) return;
     if (!contacts.has(envelope.sender)) continue;
-    try { incoming.push({peer:envelope.sender,mine:false,text:await api.decrypt(envelope),sequence:hasSequence?sequences[i]:null}); }
+    try { const text=await api.decrypt(envelope); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,mine:false,text,sequence:hasSequence?sequences[i]:null}); }
     catch { /* individual corrupt envelopes must not block other messages */ }
   }
   if (!active()) return;
   const next=ordered([...history.filter(m=>m.mine),...incoming]);
   if (JSON.stringify(next)!==JSON.stringify(history)) {history=next;paintConversation();}
 }
-function startPolling(state) {
+function startPolling(state, validateSessionWallet) {
   if (pollSession===state.session) return;
   stopPolling();
   pollSession=state.session;
@@ -108,9 +108,12 @@ function startPolling(state) {
     try {
       if (!busy && !pollInFlight && navigator.onLine && !document.hidden && state.tab==='messages' && Date.now()>=retryAt) {
         pollInFlight=true;
+        if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+        if (!active()) return;
         const record=await loadIdentity(identity);
         if (!active() || !record?.keys || busy) return;
-        const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
+        const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
+        const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
         const version=activityVersion;
         await synchronize(api,()=>active()&&!busy&&version===activityVersion);
         if (active()) { lastSyncError=''; const el=document.querySelector('#auto-inbox-status'); if(el)el.textContent='Inbox updates automatically'; }
@@ -165,8 +168,8 @@ export function messengerView(state, esc) {
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
       <p>Your account: <strong>${esc(state.identity)}</strong></p>
-      <button id="show-key" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      ${publicKey ? `<p style="overflow-wrap:anywhere">${esc(publicKey)}</p>` : ''}
+      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
+      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
       <p>Exchange account IDs and encryption keys through an independently trusted channel. Both users must approve each other.</p>
       <form id="contact-form" class="contact-form">
         <input name="identity" aria-label="Contact account" placeholder="Permanent account ID" required maxlength="32">
@@ -187,11 +190,11 @@ export function messengerView(state, esc) {
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a saved contact or approve a new contact to begin.</p>' : ''}
       </div>
-      <form class="composer" id="composer"><input name="message" aria-label="Message" maxlength="2000" placeholder="Experimental encrypted message" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
+      <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render) {
-  startPolling(state);
+export function bindMessenger(state, render, validateSessionWallet) {
+  startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;
@@ -202,20 +205,69 @@ export function bindMessenger(state, render) {
     if(busy||!state.session)return;
     const token=state.session, identity=state.identity;
     const active=()=>state.session===token && state.sessionExpires*1000>Date.now();
+    const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
     activityVersion++; busy=true;feedback='';render();
     try {
+      if (verifyWallet && !(await verifyWallet())) return;
+      if (!active()) return;
       const record=await loadIdentity(identity);
       if(!active()||!record?.keys)throw new Error('Session or local device keys unavailable');
-      const api=new NulladitClient(nodeBase().origin,identity,record.keys,token);
+      const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
       await work(api,active);
     } catch(e){if(active())feedback=e.message||'Request failed';}
     finally{if(active()){busy=false;render();}}
   };
-  on('#show-key','click',()=>{
-    if(publicKey){ publicKey=''; render(); return; }
-    task(async(api,active)=>{
-      const keys=await exportPublicKeys(api.keys);if(active())publicKey=keys.encryption_public;
-    });
+  on('#show-key','click',async event => {
+    event.preventDefault();
+    const button = event.currentTarget;
+    const output = document.querySelector('#public-key-output');
+    const token = state.session;
+    const identity = state.identity;
+    const active = () => button.isConnected && state.session === token &&
+      state.identity === identity && state.sessionExpires * 1000 > Date.now();
+    if (!output || !token || !active()) return;
+    if (publicKey) {
+      publicKey = '';
+      output.textContent = '';
+      button.textContent = 'Show my public encryption key';
+      button.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    button.disabled = true;
+    output.textContent = 'Loading your public encryption key…';
+    try {
+      if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+      if (!active()) return;
+      const record = await loadIdentity(identity);
+      let encryptionKey;
+      if (record?.keys?.encryption?.publicKey) {
+        encryptionKey = (await exportPublicKeys(record.keys)).encryption_public;
+      } else {
+        const response = await fetch(new URL('/contacts', nodeBase()), {
+          method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_token: token }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) throw Error('Frankfurt could not load your registered public key. Try again.');
+        const account = await response.json();
+        if (account.identity !== identity) throw Error('Frankfurt returned a different account.');
+        encryptionKey = account.encryption_public;
+      }
+      if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
+          btoa(atob(encryptionKey)) !== encryptionKey) {
+        throw Error('Your registered public encryption key is unavailable from this browser and Frankfurt.');
+      }
+      if (!active()) return;
+      publicKey = encryptionKey;
+      output.textContent = publicKey;
+      button.textContent = 'Hide my public encryption key';
+      button.setAttribute('aria-expanded', 'true');
+    } catch (error) {
+      if (active()) output.textContent = error?.message || 'Could not read the public encryption key.';
+    } finally {
+      if (active()) button.disabled = false;
+    }
   });
   on('#contact-form','submit',event=>{
     event.preventDefault();
@@ -239,7 +291,8 @@ export function bindMessenger(state, render) {
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
-      if(!key||!message.trim()||message.length>2000)throw new Error('Valid message and approved contact required');
+      if(!key||!message.trim())throw new Error('Valid message and approved contact required');
+      if(Array.from(message).length>MAX_MESSAGE_CHARACTERS)throw new Error('Messages are limited to '+MAX_MESSAGE_CHARACTERS+' characters');
       if (!archiveLoaded) await synchronize(api,active);
       if (!active()) return;
       const scope=contactScope;

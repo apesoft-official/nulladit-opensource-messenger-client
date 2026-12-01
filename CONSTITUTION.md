@@ -43,3 +43,10 @@ Apesoft shall not market or describe NULL22 as legal tender, government-issued m
 Reward-eligible Proof-of-Service participation is voluntary. An operator choosing to participate must expressly accept the applicable NULL22-denominated reward terms. The intended service-for-token arrangement may be described as barter-like or non-cash consideration, but repository text and proof receipts do not determine legal or tax treatment. Agreed reward quantities do not displace legally required valuation, tax, securities, or other obligations. Electricity and bandwidth costs may inform an operator's decision whether to participate; they do not themselves establish token value, fair market value, or legal adequacy.
 
 See [TOKEN-REPRESENTATION-AND-NODE-REWARDS.md](TOKEN-REPRESENTATION-AND-NODE-REWARDS.md) for the full policy and official CRA/CSA references. This documentation does not amend deployed contracts or existing node agreements and does not prove operator assent.
+
+
+## Optional node upgrades and service-based rewards
+
+Node operators control whether and when they install compatible updates. The client must not silently force a node upgrade or imply that a published candidate is mandatory. Users are intended to choose nodes using accurate information about version, evidence, and service. Research-agent findings may inform an implementation proposal but do not authorize release or adoption.
+
+The intended Proof-of-Service reward design requires verifiable service supporting eligible genuine human-originated messages. Synthetic cover traffic, node-generated decoys, agent tests, and unverifiable claims do not establish that service. Availability challenges alone prove reachability only; any separately rewarded availability category needs a bounded, approved cap so it cannot become the primary basis for substantial rewards without eligible human-message service. These are design requirements until the relevant client and protocol enforcement is verified.

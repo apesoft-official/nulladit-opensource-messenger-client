@@ -99,16 +99,21 @@ export async function linkWallet({
   }
   const canonicalWallet = match[1];
 
+  const expiresUtc = new Date(challenge.expires * 1000).toISOString();
   const expectedMessage = [
-    'NULLADIT Experimental Preview',
-    'Action: Link wallet to messaging identity',
-    `Identity: ${identity}`,
+    'NULLADIT — Wallet Access Request',
+    'Action: Link this wallet to an existing NULLADIT messaging account',
+    'Purpose: Bind this wallet to the named account so it can approve future messaging sign-in challenges.',
+    'What this approves: A wallet-to-account link for the account shown below.',
+    'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or decrypt messages.',
+    'Review: Approve only if you chose Link wallet on https://nulladit.org and recognize this account.',
+    'Origin: https://nulladit.org',
+    `Account: ${identity}`,
     `Wallet: ${canonicalWallet}`,
-    `Chain ID: ${chainId}`,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${challenge.nonce}`,
-    `Expires: ${challenge.expires}`,
-    'No transaction or payment is requested.'
-  ].join('\\n');
+    `Expires (UTC): ${expiresUtc}`
+  ].join('\n');
 
   if (
     challenge.message !== expectedMessage ||

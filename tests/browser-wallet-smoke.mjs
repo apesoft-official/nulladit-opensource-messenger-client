@@ -14,6 +14,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let gatewayHealth='valid';
+let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 const unlockMessages=[];
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
@@ -21,13 +22,19 @@ await page.exposeFunction('testSign',async(message,address)=>{
   signed++; if(message.startsWith('NULLADIT Wallet Access\n')) unlockMessages.push(message); return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
-  const events={}; let account=address, chain='0x1';
+  const events={}; let account=other, chain='0x1';
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
+    if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
+    if(method==='eth_getCode') return '0x1234';
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
+      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':'0x1'};
+      return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
+    }
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
@@ -42,25 +49,34 @@ await page.route('https://node.nulladit.org/**',async route=>{
   requests.push(path);
   const expires=Math.floor(Date.now()/1000)+120;
   let result;
-  if(path==='/setup/challenge')result={nonce,expires,message:['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+expires,'No transaction or payment is requested.'].join('\n')};
-  else if(path==='/setup/authenticate'){assert.equal(verifyMessage(['NULLADIT Account Setup','Action: Authenticate wallet for account setup','Wallet: '+wallet.address,'Chain ID: 324','Nonce: '+nonce,'Expires: '+(globalThis.challengeExpires||expires),'No transaction or payment is requested.'].join('\n'),body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires};}
+  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+  else if(path==='/setup/authenticate'){assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};}
   else if(path==='/setup/name'){offers++;result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};}
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
-    const message=['NULLADIT Permanent Network Name','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Offer: '+body.offer_token,'Chain ID: 324','This name is permanent and cannot be transferred, renamed, or reused.'].join('\n');
+    const message=['NULLADIT — Permanent Account Name Request','Action: Permanently reserve the displayed NULLADIT name','Purpose: Attach this permanent public network name to your NULLADIT account.','What this approves: The exact account and name shown below become permanently bound to this wallet.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.','Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.','Origin: https://nulladit.org','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Network: ZKsync Era Mainnet (Chain ID: 324)','Offer token (one-time request ID; not a payment): '+body.offer_token].join('\n');
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
+    registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
+  }else if(path==='/wallet/login/challenge'){
+    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+    assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
+    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+    result=loginChallenge;
+  }else if(path==='/wallet/login'){
+    assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
+    assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
+    result={token:session,identity:registeredIdentity,expires};
   }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
-  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[],sequences:[]};}
-  else if(path==='/health'){
-    if(gatewayHealth==='unavailable'){await route.fulfill({status:404,json:{error:'test gateway unavailable'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173'}});return;}
+  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
+  else if(path==='/health') {
+    if (gatewayHealth==='unavailable') return route.fulfill({status:404,json:{error:'synthetic gateway unavailable'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173'}});
     result=gatewayHealth==='valid'?{service:'NULLADIT',status:'experimental-local-preview'}:{service:'unexpected',status:'ok'};
   }
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
-  if(path==='/setup/challenge')globalThis.challengeExpires=expires;
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
 });
 try{
@@ -75,6 +91,15 @@ try{
   await page.locator('[data-tab=contacts]').click();
   assert.equal(signed,2);
   assert.equal(unlockMessages.length,2);
+  for (const message of unlockMessages) {
+    assert.match(message, /Purpose: Prove control of this wallet/);
+    assert.match(message, /Origin: /);
+    assert.match(message, /Network: ZKsync Era Mainnet \(Chain ID: 324\)/);
+    assert.match(message, /Nonce: /);
+    assert.match(message, /Expires \(UTC\): /);
+    assert.match(message, /separate fresh gateway challenge/);
+    assert.match(message, /does not transfer funds or approve tokens/);
+  }
   assert.notEqual(unlockMessages[0],unlockMessages[1]);
   await page.getByLabel('Wallet to whitelist').fill(other.address);
   await page.getByRole('button',{name:'Add wallet'}).click();
@@ -89,17 +114,17 @@ try{
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes'){
+      const beforeHealthSignatures=signed;
       await page.getByRole('heading',{name:'Apesoft founding gateway',exact:true}).waitFor();
       await page.getByText('https://node.nulladit.org',{exact:true}).waitFor();
       await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
       await page.getByText('Identity verification pending',{exact:true}).waitFor();
       assert.equal(await page.getByText('Apesoft Relay 001',{exact:true}).count(),0);
       assert.equal(await page.getByText('Apesoft Relay 002',{exact:true}).count(),0);
+      assert.equal(await page.locator('#auto-select').isDisabled(),true);
       for(const mode of ['unavailable','unexpected']){
         gatewayHealth=mode;
-        const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/health'&&r.request().method()==='GET');
         await page.locator('#refresh-founding-health').click();
-        await response;
         await page.getByText('Gateway unreachable or health response unverified',{exact:true}).waitFor();
         await page.getByText('Identity verification pending',{exact:true}).waitFor();
         assert.equal(await page.getByText('Gateway reachable · preview service',{exact:true}).count(),0);
@@ -107,12 +132,17 @@ try{
       gatewayHealth='valid';
       await page.locator('#refresh-founding-health').click();
       await page.getByText('Gateway reachable · preview service',{exact:true}).waitFor();
-      assert.equal(signed,2,'health checks must not request wallet signatures');
+      assert.equal(signed,beforeHealthSignatures,'health checks must not request wallet signatures');
       console.log('Founding gateway health: reachable, HTTP failure, unexpected body and recovery passed; identity remains unverified');
     }
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
+  const beforeNewUser=requests.length, beforeNewSign=signed;
   await page.locator('#connect-node').click();
+  await page.getByText(/node did not accept wallet-address sign-in/).waitFor();
+  assert.deepEqual(requests.slice(beforeNewUser),['/wallet/login/challenge']);assert.equal(signed,beforeNewSign);
+  await page.getByText('New to NULLADIT?', {exact:true}).click();
+    await page.locator('#create-messaging-account').click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
@@ -129,17 +159,39 @@ try{
   assert.equal(await page.getByLabel('Verified public encryption key').inputValue(),key);
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
-  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.').waitFor();
-  await page.getByLabel('Message',{exact:true}).fill('private smoke message');
+  await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   await page.locator('#gateway-health').click();
   await page.getByText('Preview gateway reachable',{exact:true}).waitFor();
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,4);
+  const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('nulladit-preview-identity-v1',1);
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{const db=open.result;const tx=db.transaction('identities','readonly');
+      const req=tx.objectStore('identities').getAll();
+      req.onerror=()=>reject(req.error);
+      req.onsuccess=async()=>{try{assertSingle(req.result);const record=req.result[0];const raw=await crypto.subtle.exportKey('raw',record.keys.encryption.publicKey);resolve({identity:record.identity,key:btoa(String.fromCharCode(...new Uint8Array(raw)))});}catch(e){reject(e);}finally{db.close();}};
+    };
+    function assertSingle(records){if(records.length!==1)throw Error('Expected exactly one stored identity');}
+  }));
+  const original=await readDeviceKey(), beforeReturn=requests.length;
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await page.locator('#connect-and-authenticate').click();
+  await page.locator('#show-key').waitFor();
+  assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
+  assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
+  assert.equal(sent,1,'restoring history must not resubmit');
+  assert.equal(signed,6);
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
-  assert.equal(approved,false);assert.equal(sent,1);assert.equal(signed,4);
+  assert.equal(approved,false);
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
