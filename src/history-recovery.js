@@ -51,6 +51,14 @@ function unbase64(value, expectedLength) {
   return bytes;
 }
 
+export function base64DecodedLength(value) {
+  requireValue(typeof value === 'string' && value.length > 0 && value.length % 4 === 0 &&
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value),
+  'Invalid recovery encoding');
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return value.length / 4 * 3 - padding;
+}
+
 function validateAccount(account) {
   requireValue(typeof account === 'string' && /^[A-Za-z0-9_-]{3,32}$/.test(account),
     'Invalid recovery account');
