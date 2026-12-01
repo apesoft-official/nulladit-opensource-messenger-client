@@ -148,6 +148,8 @@ test('keeps explicitly shared audio local and active across view changes until s
   let closeCount = 0;
   const listeners = [];
   const logoVariables = new Map();
+  const strokeWidths = [];
+  const pillarHeights = [];
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class AudioContextMock {
@@ -186,8 +188,19 @@ test('keeps explicitly shared audio local and active across view changes until s
       setAttribute() {},
     };
     const status = { textContent: '' };
+    const drawingContext = {
+      clearRect() {},
+      setTransform() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() { strokeWidths.push(this.lineWidth); },
+      fillRect(x, y) {
+        if (y >= 110 && y < 154) pillarHeights.push(154 - y);
+      },
+    };
     const canvas = {
-      getContext: () => ({ clearRect() {}, setTransform() {} }),
+      getContext: () => drawingContext,
       getBoundingClientRect: () => ({ width: 300, height: 160 }),
     };
     const logoLink = { style: { setProperty(name, value) { logoVariables.set(name, value); } } };
@@ -209,6 +222,10 @@ test('keeps explicitly shared audio local and active across view changes until s
       'shared midrange audio should open the loon beak');
     assert.ok(Number.parseFloat(logoVariables.get('--loon-beak-offset')) > 0,
       'the lower beak should move while music response is active');
+    assert.ok(Math.max(...strokeWidths) > 1,
+      'detected beat hits should increase the drawn grid-line stroke');
+    assert.ok(Math.max(...pillarHeights) > 10,
+      'responsive spectrum pillars should rise several segments on shared audio');
     assert.equal(stopCount, 0);
 
     login.cleanup();
