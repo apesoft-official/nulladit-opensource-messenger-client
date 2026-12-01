@@ -239,12 +239,27 @@ export function bindMessenger(state, render, validateSessionWallet) {
       if (validateSessionWallet && !(await validateSessionWallet(token))) return;
       if (!active()) return;
       const record = await loadIdentity(identity);
-      if (!record?.keys?.encryption?.publicKey) {
-        throw Error('This browser does not have your messaging key. Open Whitelist in the browser where you registered to show your public encryption key.');
+      let encryptionKey;
+      if (record?.keys?.encryption?.publicKey) {
+        encryptionKey = (await exportPublicKeys(record.keys)).encryption_public;
+      } else {
+        const response = await fetch(new URL('/contacts', nodeBase()), {
+          method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_token: token }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) throw Error('Frankfurt could not load your registered public key. Try again.');
+        const account = await response.json();
+        if (account.identity !== identity) throw Error('Frankfurt returned a different account.');
+        encryptionKey = account.encryption_public;
       }
-      const keys = await exportPublicKeys(record.keys);
+      if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
+          btoa(atob(encryptionKey)) !== encryptionKey) {
+        throw Error('Your registered public encryption key is unavailable from this browser and Frankfurt.');
+      }
       if (!active()) return;
-      publicKey = keys.encryption_public;
+      publicKey = encryptionKey;
       output.textContent = publicKey;
       button.textContent = 'Hide my public encryption key';
       button.setAttribute('aria-expanded', 'true');
