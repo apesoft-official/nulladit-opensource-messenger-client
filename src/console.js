@@ -2,6 +2,7 @@ import { ensureEra, signOnEra } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
+import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import {
   authenticateWallet,
   generateNameOffer,
@@ -51,6 +52,9 @@ const state = {
   walletError: '',
   session: null,
   walletOnly: false,
+  accountSnapshot: null,
+  accountSnapshotBusy: false,
+  accountSnapshotError: '',
   sessionWallet: null,
   identity: null,
   sessionExpires: null,
@@ -110,7 +114,7 @@ function statusPill(text, tone = 'safe') {
 }
 
 function messagesView() {
-  if (state.session && state.walletOnly) return `<article class="card"><h3>Signed in as ${escapeHTML(state.identity)}</h3><p>Your wallet session is open. Encrypted messages still require the device keys from your original browser.</p></article>`;
+  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML);
   if (state.session) return messengerView(state, escapeHTML);
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
@@ -715,6 +719,7 @@ async function connectNodeSession(createAccount = false, accountName = '') {
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
     scheduleWalletContextCheck(result.token);
+    if (state.walletOnly) void loadAccountSnapshot(state).then(renderConsole);
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -761,6 +766,7 @@ function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   bindLocalTools(state, renderConsole);
   if (state.session && !state.walletOnly) bindMessenger(state, renderConsole, validateSessionWallet);
+  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false, document.querySelector('#existing-account-name')?.value || ''));
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
