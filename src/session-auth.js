@@ -347,49 +347,6 @@ export async function registerTesterAccount({
   return result;
 }
 
-async function restoreExistingAccount(provider, wallet, identity) {
-  const record = await loadIdentity(identity);
-  if (!record?.keys?.signing?.privateKey ||
-      !record?.keys?.encryption?.privateKey) {
-    throw new Error('Existing device keys unavailable for gateway recovery.');
-  }
-  const setup = await authenticateSetupWallet(provider, wallet);
-  const publicKeys = await exportPublicKeys(record.keys);
-  const payload = {
-    identity,
-    ...publicKeys,
-    nonce: randomNonce(),
-    expires: Math.floor(Date.now() / 1000) + 120,
-  };
-  const signedRegistration = await signPayload(
-    record.keys.signing.privateKey,
-    registrationDomain,
-    payload,
-  );
-  const result = await post('/setup/restore', {
-    setup_token: setup.setupToken,
-    identity,
-    signed_registration: signedRegistration,
-  });
-  if (result?.restored !== true || result.identity !== identity ||
-      !ADDRESS.test(result.wallet || '') ||
-      result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-      result.registration_verified !== true ||
-      !NONCE.test(result?.session?.token || '') ||
-      !Number.isInteger(result?.session?.expires) ||
-      result.session.expires <= Math.floor(Date.now() / 1000)) {
-    throw new Error('Replacement gateway did not confirm account recovery.');
-  }
-  return {
-    needsRegistration: false,
-    walletOnly: false,
-    restored: true,
-    token: result.session.token,
-    identity,
-    expires: result.session.expires,
-  };
-}
-
 // Some existing messaging accounts predate the on-chain registrar.
 export async function hasGatewayAccount(wallet) {
   const identities = await listIdentities();
@@ -427,7 +384,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   let selected = null;
   let challenge = null;
 
-  for (const candidate of createAccount ? identities : [...identities, null]) {
+  for (const candidate of [...identities, null]) {
     byWallet = candidate === null;
     const identity = candidate || 'Existing account linked to this wallet';
     try {
@@ -448,11 +405,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    // Recovery is limited to an identity already saved in this browser.
-    const recoverable = identities.length === 1 ? identities[0] : '';
-    if (recoverable) {
-      return restoreExistingAccount(provider, wallet, recoverable);
-    }
+    // Rejected authentication is not consent to restore an account.
     if (byWallet) {
       throw Object.assign(new Error('This wallet was not matched to a messaging account.'), {code: 'ACCOUNT_NOT_SET_UP'});
     }
@@ -462,9 +415,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('The gateway rejected the saved messaging identities for this wallet. Check the connected wallet and try again. No signing challenge was issued.');
   }
 
-  if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
+  if (createAccount) throw new Error('This wallet already has a messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const walletOnly = byWallet || !savedIdentities.includes(selected);
+  let walletOnly = byWallet || !savedIdentities.includes(selected);
   const record = walletOnly ? null : await loadIdentity(selected);
   if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
@@ -488,14 +441,16 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Invalid session response');
   }
 
-  if (byWallet && savedIdentities.includes(session.identity)) {
-    try {
+  try {
+    await assertWalletContext(provider, wallet);
+    if (byWallet && savedIdentities.includes(session.identity)) {
       const local = await loadIdentity(session.identity);
       walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
-    } catch { walletOnly = true; }
-  }
-  try { await assertWalletContext(provider, wallet); }
-  catch (error) { await revokeSession(session.token); throw error; }
+      await assertWalletContext(provider, wallet);
+    }
+    if (session.expires <= Math.floor(Date.now() / 1000))
+      throw new Error('Messaging session expired while finalizing authentication');
+  } catch (error) { await revokeSession(session.token); throw error; }
 
   return {
     needsRegistration: false,
