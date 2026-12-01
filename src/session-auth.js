@@ -220,6 +220,7 @@ async function authenticateSetupWallet(provider, wallet) {
 
   return {
     needsRegistration: true,
+    messagingRegistrar: result.messaging_registrar,
     setupToken: result.token,
     setupExpires: result.expires,
   };
@@ -336,7 +337,7 @@ export async function registerTesterAccount({
     result.identity !== identity ||
     result.network_name !== networkName ||
     !ADDRESS.test(result.wallet || '') || result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    result.fee_waived !== true ||
+    (result.fee_waived !== true && !(result.fee_waived === false && result.registration_verified === true)) ||
     !NONCE.test(result?.session?.token || '') ||
     (!Number.isInteger(result?.session?.expires) || result.session.expires <= Math.floor(Date.now()/1000))
   ) {
