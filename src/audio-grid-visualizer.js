@@ -29,6 +29,8 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
   let beatPeriod = 520;
   let lastBeat = performance.now() - beatPeriod;
   let beatStrength = 0.65;
+  let previousEnergy = 0;
+  let frequencyData = null;
 
   function clearCanvas() {
     if (!context2d) return;
@@ -73,10 +75,21 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     const size = resizeCanvas();
     if (!size) return;
     const now = performance.now();
-    let bins = null;
+    let energy = 0;
     if (analyser) {
-      bins = new Uint8Array(analyser.frequencyBinCount);
-      analyser.getByteFrequencyData(bins);
+      if (!frequencyData) frequencyData = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(frequencyData);
+      const limit = Math.min(10, frequencyData.length);
+      for (let i = 1; i < limit; i += 1) energy += frequencyData[i] / 255;
+      energy /= Math.max(1, limit - 1);
+      const rise = energy - previousEnergy;
+      if (now - lastBeat > 220 && energy > 0.075 && rise > 0.018) {
+        const interval = now - lastBeat;
+        lastBeat = now;
+        beatPeriod = Math.max(300, Math.min(900, interval));
+        beatStrength = Math.min(1, 0.62 + rise * 5.5 + energy * 0.6);
+      }
+      previousEnergy = energy;
     } else if (now - lastBeat >= beatPeriod) {
       lastBeat = now;
       beatPeriod = 360 + Math.random() * 480;
@@ -88,23 +101,94 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     const columns = Math.max(1, Math.ceil(size.width / cell));
     const rows = Math.max(1, Math.ceil(size.height / cell));
     const beatAge = (now - lastBeat) / beatPeriod;
-    const decay = Math.exp(-Math.max(0, beatAge) * 4.2);
+    const decay = Math.exp(-Math.max(0, beatAge) * 2.7);
+    const pulse = decay * beatStrength;
+
+    // Broad expanding teal rings make every beat read clearly across the page.
+    if (pulse > 0.015 && typeof context2d.save === 'function' &&
+        typeof context2d.createRadialGradient === 'function') {
+      const centerX = size.width * 0.5;
+      const centerY = size.height * 0.5;
+      const reach = Math.hypot(size.width, size.height) * 0.58;
+      context2d.save();
+      context2d.globalCompositeOperation = 'screen';
+      const wash = context2d.createRadialGradient(centerX, centerY, 0, centerX, centerY, reach * 0.82);
+      wash.addColorStop(0, `rgba(0, 184, 169, ${0.15 * pulse})`);
+      wash.addColorStop(0.48, `rgba(0, 184, 169, ${0.075 * pulse})`);
+      wash.addColorStop(1, 'rgba(0, 184, 169, 0)');
+      context2d.fillStyle = wash;
+      context2d.fillRect(0, 0, size.width, size.height);
+      for (let ring = 0; ring < 3; ring += 1) {
+        const progress = (beatAge * 0.9 + ring / 3) % 1;
+        const radius = progress * reach;
+        const fade = pulse * (1 - progress) * (0.34 - ring * 0.055);
+        context2d.beginPath();
+        context2d.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        context2d.lineWidth = 2 + pulse * 5 * (1 - progress);
+        context2d.strokeStyle = `rgba(0, 184, 169, ${fade})`;
+        context2d.shadowColor = '#00b8a9';
+        context2d.shadowBlur = 18 * pulse;
+        context2d.stroke();
+      }
+      context2d.shadowBlur = 0;
+      context2d.restore();
+    }
+
+    if (typeof context2d.beginPath === 'function' &&
+        typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
+      const sampleEnergy = (index, count, phase) => analyser
+        ? (frequencyData[Math.min(frequencyData.length - 1,
+            Math.floor(index / Math.max(1, count) * frequencyData.length))] || 0) / 255
+        : decay * beatStrength * (0.22 + 0.78 *
+            ((Math.sin(index * 0.47 + phase - beatAge * Math.PI * 2) + 1) / 2));
+      const displacement = 3 + pulse * 20;
+      const stride = Math.max(5, Math.floor(cell / 4));
+
+      // Each horizontal row ripples up and down while each vertical column
+      // sweeps left and right, both driven by the same local beat/audio data.
+      for (let row = 0; row <= rows; row += 1) {
+        const magnitude = sampleEnergy(row, rows, 0);
+        context2d.beginPath();
+        for (let x = 0; x <= size.width; x += stride) {
+          const ripple = Math.sin(x / cell * 0.58 - beatAge * 5 + row * 0.42);
+          const y = row * cell + ripple * displacement * magnitude;
+          if (x === 0) context2d.moveTo(x, y);
+          else context2d.lineTo(x, y);
+        }
+        context2d.strokeStyle = `rgba(0, 184, 169, ${0.12 + magnitude * 0.46})`;
+        context2d.lineWidth = 1 + pulse * 1.8;
+        context2d.stroke();
+      }
+      for (let column = 0; column <= columns; column += 1) {
+        const magnitude = sampleEnergy(column, columns, Math.PI / 2);
+        context2d.beginPath();
+        for (let y = 0; y <= size.height; y += stride) {
+          const ripple = Math.sin(y / cell * 0.58 - beatAge * 5 + column * 0.42);
+          const x = column * cell + ripple * displacement * magnitude;
+          if (y === 0) context2d.moveTo(x, y);
+          else context2d.lineTo(x, y);
+        }
+        context2d.strokeStyle = `rgba(0, 184, 169, ${0.12 + magnitude * 0.46})`;
+        context2d.lineWidth = 1 + pulse * 1.8;
+        context2d.stroke();
+      }
+    }
 
     for (let column = 0; column < columns; column += 1) {
       const wave = (Math.sin(column * 0.54 - beatAge * Math.PI * 2) + 1) / 2;
-      const magnitude = bins
-        ? (bins[Math.min(bins.length - 1,
-            Math.floor((column / columns) * bins.length))] || 0) / 255
+      const magnitude = analyser
+        ? Math.max(energy * 1.8, (frequencyData[Math.min(frequencyData.length - 1,
+            Math.floor((column / columns) * frequencyData.length))] || 0) / 255)
         : decay * beatStrength * (0.18 + wave * 0.82);
       if (magnitude < 0.018) continue;
-      const shift = Math.round(magnitude * 7);
-      const row = (column * 7 + Math.floor(wave * 13)) % rows;
+      const shift = Math.round(magnitude * (12 + pulse * 26));
+      const row = (column * 7 + Math.floor(wave * 13) + Math.floor(beatAge * 14)) % rows;
       const x = column * cell;
       const y = row * cell;
-      context2d.fillStyle = `rgba(196, 0, 0, ${0.04 + magnitude * 0.18})`;
-      context2d.fillRect(x + shift, y, cell - 2, 2);
-      context2d.fillStyle = `rgba(0, 184, 169, ${0.03 + magnitude * 0.13})`;
-      context2d.fillRect(x - shift, y + 4, cell - 2, 1);
+      context2d.fillStyle = `rgba(196, 0, 0, ${0.08 + magnitude * 0.25})`;
+      context2d.fillRect(x + shift, y, cell - 2, 3);
+      context2d.fillStyle = `rgba(0, 184, 169, ${0.09 + magnitude * 0.22})`;
+      context2d.fillRect(x - shift, y + 5, cell - 2, 2);
     }
     animationFrame = requestAnimationFrame(draw);
   }
