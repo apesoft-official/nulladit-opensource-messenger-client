@@ -78,7 +78,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     if (!body.signed) {
       assert.deepEqual(Object.keys(body),['session_token']);
       assert.ok(registeredIdentity);
-      result={identity:registeredIdentity,contacts:[]};
+      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:false}]:[]};
     } else {
       assert.ok(body.signed.signature);
       approved=body.signed.payload.action==='approve';result={accepted:true};
@@ -203,7 +203,7 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.locator('#approval-status').getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();
