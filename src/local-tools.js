@@ -4,8 +4,8 @@ const TOKEN = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
 const TOKEN_SYMBOL = 'NULL22';
 const TOKEN_DECIMALS = 18;
 let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
-let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='';
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; }
+let cadQuote=null, cadQuoteBusy=false, cadQuoteFeedback='', cadQuoteAttempted=false;
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; cadQuote=null; cadQuoteBusy=false; cadQuoteFeedback=''; cadQuoteAttempted=false; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -162,12 +162,12 @@ export function bindLocalTools(state,render){
   document.querySelector('#read-balances')?.addEventListener('click',()=>void readBalances());
   const refreshQuote=async()=>{
     if(cadQuoteBusy)return;
-    cadQuoteBusy=true;cadQuoteFeedback='';render();
+    cadQuoteAttempted=true;cadQuoteBusy=true;cadQuoteFeedback='';render();
     try{cadQuote=await readEthCadSpotQuote();}
     catch(error){cadQuoteFeedback=error?.message||'Live ETH-CAD quote unavailable';}
     finally{cadQuoteBusy=false;render();}
   };
   document.querySelector('#refresh-cad-quote')?.addEventListener('click',()=>void refreshQuote());
-  if(state.tab==='wallet'&&!cadQuote&&!cadQuoteBusy)void refreshQuote();
+  if(state.tab==='wallet'&&!cadQuoteAttempted&&!cadQuoteBusy)void refreshQuote();
   if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void readBalances();
 }
