@@ -55,10 +55,13 @@ test('empty phone signs in using only the connected wallet', async () => {
   assert.equal(f.signs(), 1);
   assert.deepEqual(f.calls, ['/wallet/login/challenge','/wallet/login']);
 });
-test('pasted address must match the selected wallet before a challenge', async () => {
+test('fresh wallet lookup needs no separately entered account name', async () => {
   const f = await fixture({identities: []});
-  await assert.rejects(f.auth(f.provider, A, {accountName:B}), /same wallet address/);
-  assert.deepEqual(f.calls, []);
+  const result = await f.auth(f.provider, A);
+  assert.equal(result.walletOnly, true);
+  assert.equal(result.identity, 'alice');
+  assert.deepEqual(f.calls, ['/wallet/login/challenge','/wallet/login']);
+  assert.equal(f.signs(), 1);
 });
 test('all 403 mismatches never enter setup',async()=>{const f=await fixture({identities:['bob','carol']});await assert.rejects(f.auth(f.provider,A),/gateway rejected the saved messaging identities/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);assert.equal(f.signs(),0);});
 test('wrong local identity is skipped, matching account selected',async()=>{const f=await fixture({identities:['bob','alice']});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.signs(),1);});
@@ -104,16 +107,23 @@ test('Coinbase unknown-chain response offers Era before requesting a login signa
 
 test('fresh phone requests and signs the existing account challenge without device keys', async () => {
   const f = await fixture({identities: [], missingKeys: true});
-  const result = await f.auth(f.provider, A, {accountName: ' Alice '});
+  const result = await f.auth(f.provider, A);
   assert.equal(result.walletOnly, true);
   assert.equal(result.identity, 'alice');
   assert.equal(f.signs(), 1);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
 });
 
-test('wrong account on a fresh phone never prompts or starts registration', async () => {
-  const f = await fixture({identities: []});
-  await assert.rejects(f.auth(f.provider, A, {accountName: 'other'}), /did not accept/);
+test('wallet lookup rejection never asks for an account name or signs', async () => {
+  const f = await fixture({identities: [], status: 403});
+  await assert.rejects(f.auth(f.provider, A), /not matched to a messaging account/);
   assert.equal(f.signs(), 0);
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+});
+
+test('wallet sign-in opens chat when the authenticated identity has local keys', async () => {
+  const f = await fixture();
+  const result = await f.auth(f.provider, A);
+  assert.equal(result.identity, 'alice');
+  assert.equal(result.walletOnly, false);
 });

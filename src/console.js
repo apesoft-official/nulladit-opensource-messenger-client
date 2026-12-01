@@ -1,3 +1,4 @@
+import { hasNetworkRegistration } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -238,25 +239,24 @@ function activeNodesView() {
   return `
     <div class="content-page">
       <div class="page-title">
-        <div><p class="eyebrow">Relay selection</p><h2>Active Nodes</h2></div>
-        ${statusPill('Identity verification pending', 'warning')}
+        <div>
+          <p class="eyebrow">Network directory</p>
+          <h2>Active Nodes</h2>
+        </div>
+        ${statusPill('Live discovery unavailable', 'warning')}
       </div>
-      <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
-          <span><strong>Choose the most reliable eligible node</strong>
-          <small>Unavailable until eligible nodes and service evidence are independently verified.</small></span>
-        </label>
+      <article class="card">
+        <h3>No nodes verified in this view</h3>
+        <p>NULLADIT is not connected to a live, independently verified node directory yet. No example relay names or health claims are shown here.</p>
+        <p>Your current messaging session does not prove the identity, availability, or payout configuration of any node.</p>
       </article>
-      <div class="node-list">
-        <article class="node-card">
-          <div><h3>Apesoft founding gateway</h3>
-          <p>${escapeHTML(origin)}</p>
-          <p id="founding-health-status" role="status">${escapeHTML(foundingHealth)}</p>
-          <small>Configured bootstrap endpoint. Health does not verify node identity, access flags or relay eligibility. Independent discovery is not connected to this screen.</small></div>
-          <button id="refresh-founding-health" ${foundingBusy ? 'disabled' : ''}>Refresh gateway health</button>
-        </article>
-      </div>
+      <article class="node-card">
+        <div><h3>Apesoft founding gateway</h3>
+        <p>${escapeHTML(origin)}</p>
+        <p id="founding-health-status" role="status">${escapeHTML(foundingHealth)}</p>
+        <small>Configured bootstrap endpoint only. Gateway health does not verify node identity, access flags or relay eligibility.</small></div>
+        <button id="refresh-founding-health" ${foundingBusy ? 'disabled' : ''}>Refresh gateway health</button>
+      </article>
     </div>
   `;
 }
@@ -288,7 +288,7 @@ function walletView() {
           ${state.wallet ? 'Wallet connected' : 'Connect wallet'}
         </button>
         <small>
-          Console access requires a fresh wallet signature; no payment or network authorization is implied.
+          A fresh gateway message signature opens your messaging session; no payment or transaction is requested.
         </small>
       </article>
 
@@ -441,17 +441,38 @@ let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
+  <p>Already have a permanent NULLADIT account? You can sign in and chat with your registered wallet even if its ZKsync Era ETH balance is zero.</p>
   <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
   <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge ↗</a>
   <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
 
 
-function confirmRegistrationQuote(message) {
+function confirmRegistrationQuote(quote) {
   const dialog = document.createElement('dialog');
   const form = document.createElement('form');
   form.method = 'dialog';
-  const quote = document.createElement('p');
-  quote.textContent = message;
+  const title = document.createElement('h2');
+  title.textContent = 'Review registration payment';
+  const details = document.createElement('dl');
+  details.className = 'registration-quote-details';
+  const rows = [
+    ['Purpose', 'Register one NULLADIT messaging account'],
+    ['Network', 'ZKsync Era Mainnet · Chain ID 324'],
+    ['Registration fee', quote.usd + ' (' + quote.eth + ' ETH)'],
+    ['Wallet transaction recipient', quote.registrar],
+    ['Final payout address', quote.treasury],
+    ['Network gas', 'Charged separately by your wallet'],
+    ['Fee handling', quote.exempt ? 'This wallet is fee-exempt.' : 'The fixed registration contract forwards the fee to the listed payout address.']
+  ];
+  for (const [label, value] of rows) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    details.append(term, description);
+  }
+  const note = document.createElement('p');
+  note.textContent = 'This page cannot change the recipient after you approve. Verify the transaction details shown by your wallet before signing. Cancel if any address, amount, or action differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.';
   const cancel = document.createElement('button');
   cancel.value = 'cancel';
   cancel.textContent = 'Cancel';
@@ -461,7 +482,7 @@ function confirmRegistrationQuote(message) {
   const actions = document.createElement('div');
   actions.className = 'registration-quote-actions';
   actions.append(cancel, approve);
-  form.append(quote, actions);
+  form.append(title, details, note, actions);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
@@ -541,9 +562,9 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          The installed controller asks your selected wallet for a one-time signature to unlock this browser.
-          You must approve it in your wallet. No transaction or payment is requested; messaging sign-in needs
-          a separate, fresh challenge from the live gateway.
+          Connect your wallet to open a messaging session. Your wallet will show one fresh sign-in message from
+          the live gateway. Signing opens a temporary session; it does not send a transaction or payment.
+          Creating a new account is a separate action and asks for payment only after you choose to register.
         </p>
         <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
@@ -737,36 +758,6 @@ async function connectBrowserWallet() {
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
-    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
-    const expires = Math.floor(Date.now() / 1000) + 300;
-    const message = [
-      'NULLADIT Wallet Access',
-      'Action: Unlock this browser console',
-      'Purpose: Prove control of this wallet so this browser can open the NULLADIT console at the origin below.',
-      'This signature unlocks only this browser console. It does not sign you in to a messaging account.',
-      'Messaging sign-in requires a separate fresh gateway challenge. Review that request separately before signing.',
-      'No transaction or payment is requested. This is not a blockchain transaction. It does not transfer funds or approve tokens.',
-      'Origin: ' + location.origin,
-      'Wallet: ' + wallet.toLowerCase(),
-      'Network: ZKsync Era Mainnet (Chain ID: 324)',
-      'Nonce: ' + nonce,
-      'Expires (UTC): ' + new Date(expires * 1000).toISOString(),
-      'Only approve if you initiated this action on the displayed origin.'
-    ].join('\n');
-    const signature = await signOnEra(provider,wallet,message,expires);
-    if (!/^0x[0-9a-fA-F]{130}$/.test(signature || '')) throw new Error('Wallet signature required');
-    const { secp256k1 } = await import('@noble/curves/secp256k1');
-    const { keccak_256 } = await import('@noble/hashes/sha3');
-    const encoder = new TextEncoder();
-    const bytes = encoder.encode(message);
-    const prefix = encoder.encode('\x19Ethereum Signed Message:\n'+bytes.length);
-    const payload = new Uint8Array(prefix.length+bytes.length);
-    payload.set(prefix); payload.set(bytes,prefix.length);
-    const recovery = Number.parseInt(signature.slice(-2),16)-27;
-    if (recovery !== 0 && recovery !== 1) throw new Error('Invalid signature recovery ID');
-    const recovered = secp256k1.Signature.fromCompact(signature.slice(2,-2)).addRecoveryBit(recovery).recoverPublicKey(keccak_256(payload)).toRawBytes(false);
-    const signer = '0x'+Array.from(keccak_256(recovered.slice(1)).slice(-20),b=>b.toString(16).padStart(2,'0')).join('');
-    if (signer !== wallet.toLowerCase()) throw new Error('Wallet signature mismatch');
     const currentAccounts = await provider.request({method:'eth_accounts'});
     const currentChain = await provider.request({method:'eth_chainId'});
     if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() || Number.parseInt(currentChain,16) !== 324) throw new Error('Wallet changed during authentication');
@@ -776,6 +767,8 @@ async function connectBrowserWallet() {
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
     bindProviderEvents(provider);
     state.walletError = '';
+    state.resumePaidSetup = false;
+    await checkRegistrationStatus();
 
 
   } catch (error) {
@@ -792,14 +785,34 @@ async function connectBrowserWallet() {
     if (attempt === authGeneration) {
       state.authBusy = false;
       renderConsole();
-      if (state.wallet && !state.session) {
-        void connectNodeSession();
-      }
     }
   }
 }
 
-async function connectNodeSession(createAccount = false, accountName = '') {
+async function checkRegistrationStatus() {
+  const wallet = state.wallet, generation = authGeneration;
+  state.networkRegistered = null;
+  state.registrationReadError = false;
+  try {
+    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
+    if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
+  } catch {
+    if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
+  }
+}
+
+function messagingAction() {
+  if (state.networkRegistered == null) return state.registrationReadError
+    ? '<button id="retry-registration">Retry registration check</button>'
+    : '<p role="status">Checking wallet registration…</p>';
+  if (!state.networkRegistered || state.resumePaidSetup) {
+    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
+    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
+  }
+  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+}
+
+async function connectNodeSession(createAccount = false) {
   if (!state.wallet || state.session || state.authBusy) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
@@ -808,7 +821,7 @@ async function connectNodeSession(createAccount = false, accountName = '') {
   state.walletError = '';
   renderConsole();
   try {
-    const result = await authenticateWallet(provider, wallet, { createAccount, accountName });
+    const result = await authenticateWallet(provider, wallet, { createAccount });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -845,6 +858,7 @@ async function connectNodeSession(createAccount = false, accountName = '') {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
+    if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
     state.walletError = (createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ') + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
     if (setupToken) void revokeSetupSession(setupToken);
   } finally {
@@ -935,8 +949,11 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
-  document.querySelector('#registration-details')?.addEventListener('toggle', event => {
-    if (event.currentTarget.open) void showRegistrationPrice(event.currentTarget.querySelector('#registration-quote'));
+  document.querySelector('#retry-registration')?.addEventListener('click', async () => {
+    const pending = checkRegistrationStatus();
+    renderConsole();
+    await pending;
+    renderConsole();
   });
   document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
@@ -1068,7 +1085,7 @@ export function renderConsole() {
             await ensureEra(state.walletProvider, state.wallet);
             if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(state.walletProvider, state.wallet, registrar, confirmRegistrationQuote);
+            await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
             if (attempt !== authGeneration) return;
           }
           const result = await registerTesterAccount({
@@ -1134,7 +1151,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p>${bridgeGuide}<p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>

@@ -19,6 +19,7 @@ async function post(path, sessionToken) {
 
 export async function loadAccountSnapshot(state) {
   if (!state.session || !state.walletOnly) return;
+  const token = state.session;
   state.accountSnapshot = null;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
@@ -33,45 +34,50 @@ export async function loadAccountSnapshot(state) {
         !Array.isArray(inboxResult.messages)) {
       throw new Error('Frankfurt returned an invalid account snapshot');
     }
+    if (state.session !== token) return;
     state.accountSnapshot = {
+      token,
       contacts: contactResult.contacts,
       encryptedMessages: inboxResult.messages,
     };
   } catch (error) {
+    if (state.session !== token) return;
     state.accountSnapshot = null;
     state.accountSnapshotError = error?.message || 'Account data could not be synchronized';
   } finally {
-    state.accountSnapshotBusy = false;
+    if (state.session === token) state.accountSnapshotBusy = false;
   }
 }
 
 export function accountSnapshotView(state, esc) {
-  const snapshot = state.accountSnapshot;
+  const snapshot = state.accountSnapshot?.token === state.session ? state.accountSnapshot : null;
   const contacts = snapshot?.contacts || [];
-  const messageCount = snapshot?.encryptedMessages?.length || 0;
-  return `<div class="content-page">
-    <h2>Messages</h2>
-    <article class="card">
-      <h3>Signed in as ${esc(state.identity)}</h3>
-      <p>Your wallet session is authenticated with Frankfurt.</p>
-      ${state.accountSnapshotBusy ? '<p role="status">Synchronizing encrypted account data…</p>' : ''}
+  const selected = contacts.find(contact => contact.identity === snapshot.selected)?.identity || contacts[0]?.identity;
+  const messages = selected ? snapshot.encryptedMessages.filter(message => message?.sender === selected) : [];
+  return `<div class="message-layout">
+    <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>
+      ${contacts.map(contact => `<button type="button" class="contact" data-snapshot-peer="${esc(contact.identity)}" aria-pressed="${contact.identity === selected}">${esc(contact.identity)}</button>`).join('')}
+      ${state.accountSnapshotBusy ? '<p role="status">Loading conversations…</p>' : ''}
       ${state.accountSnapshotError ? `<p role="alert">${esc(state.accountSnapshotError)}</p>` : ''}
-      ${snapshot ? `
-        <p><strong>${contacts.length}</strong> saved contact${contacts.length === 1 ? '' : 's'} ·
-        <strong>${messageCount}</strong> encrypted message${messageCount === 1 ? '' : 's'} held by the node.</p>
-        <h4>Contacts</h4>
-        ${contacts.length ? `<ul>${contacts.map(contact =>
-          `<li><strong>${esc(contact.identity)}</strong> · ${contact.mutual ? 'mutually approved' : 'awaiting their approval'}</li>`
-        ).join('')}</ul>` : '<p>No node-synchronized contacts are saved for this account.</p>'}
-      ` : ''}
-      <p><strong>Existing message text is still encrypted to the original device key.</strong>
-      Frankfurt can return the ciphertext, but it cannot decrypt it. The original browser must be used once to migrate that history into the new wallet-unlocked encrypted account vault. No private key will be stored in readable form on Frankfurt or in browser storage.</p>
-      <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>Refresh account data</button>
-    </article>
-  </div>`;
+      <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>Refresh inbox</button>
+    </aside>
+    <section class="chat-panel"><header class="chat-head"><h2>${esc(selected || 'Conversations')}</h2></header>
+      <div class="chat-body">
+        ${messages.map(() => '<div class="message"><div class="bubble">Encrypted message · device key required</div></div>').join('')}
+        ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
+      </div>
+      <p role="status">To read message text or send a reply, open the original browser profile at the same site address where you created your messaging keys.</p>
+    </section></div>`;
 }
 
 export function bindAccountSnapshot(state, render) {
+  for (const button of document.querySelectorAll('[data-snapshot-peer]')) {
+    button.addEventListener('click', () => {
+      if (state.accountSnapshot?.token !== state.session) return;
+      state.accountSnapshot.selected = button.dataset.snapshotPeer;
+      render();
+    });
+  }
   document.querySelector('#refresh-account-snapshot')?.addEventListener('click', async () => {
     await loadAccountSnapshot(state);
     render();
