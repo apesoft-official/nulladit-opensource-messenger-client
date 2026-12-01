@@ -885,11 +885,13 @@ function messagingAction() {
   if (state.networkRegistered == null) return state.registrationReadError
     ? '<button id="retry-registration">Retry registration check</button>'
     : '<p role="status">Checking wallet registration…</p>';
-  if (!state.networkRegistered || state.resumePaidSetup) {
-    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
-    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
-  }
-  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  const disabled = state.authBusy ? 'disabled' : '';
+  const signIn = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  if (!state.networkRegistered) return `<button id="create-messaging-account" ${disabled}>Create NULLADIT network account</button>`;
+  // A rejected lookup is not proof that a paid wallet has no messaging identity.
+  // Keep retry available; finishing an incomplete registration remains explicit.
+  if (state.resumePaidSetup) return `${signIn}<button id="create-messaging-account" ${disabled}>Finish account setup</button>`;
+  return signIn;
 }
 
 async function connectNodeSession(createAccount = false) {
