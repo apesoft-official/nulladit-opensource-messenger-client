@@ -12,6 +12,18 @@ async function runStartupFlow({ remembered }) {
   const errors = [];
   const localSignatures = [];
   const gatewayAttempts = [];
+  const consentDialogs = [];
+
+  // The synthetic provider deliberately returns 4200 for account permissions.
+  // Accept only the explicit address confirmation for this disposable wallet.
+  page.on('dialog', async dialog => {
+    consentDialogs.push({ type: dialog.type(), message: dialog.message() });
+    if (dialog.type() === 'confirm' && dialog.message().includes('Connect NULLADIT with this address?') && dialog.message().includes(wallet.address)) {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  });
 
   page.on('pageerror', error => errors.push(error.message));
 
@@ -96,7 +108,10 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
-    assert.equal(counters.permissions, 0, 'connection must not call Coinbase-unsupported wallet_requestPermissions');
+    assert.equal(counters.permissions, 1, 'unsupported account-picker permission must be attempted once');
+    assert.equal(consentDialogs.length, 1, 'unsupported picker requires one explicit address confirmation');
+    assert.equal(consentDialogs[0].type, 'confirm');
+    assert.ok(consentDialogs[0].message.includes(wallet.address), 'consent must name the selected synthetic wallet');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
     assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);
