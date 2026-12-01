@@ -26,7 +26,8 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_chainId')return chain;
     if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
-    if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
+    if(method==='eth_requestAccounts'){account=address;return [account];}
+    if(method==='eth_accounts')return [account];
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
