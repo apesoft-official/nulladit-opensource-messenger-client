@@ -44,7 +44,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   let smoothedFrequencyData = null;
   let smoothedEnergy = 0;
   let smoothedVoiceEnergy = 0;
-  const logoLink = root.querySelector('.brand-home');
+  const logoLink = root.querySelector?.('.brand-home') || null;
   let smoothedBass = 0;
   let visualPulse = 0;
   let lastDrawTime = performance.now();
