@@ -225,7 +225,7 @@ function activeNodesView() {
         <article class="node-card">
           <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
             <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
-            <small>No independent operator names or availability are claimed without a trusted directory or finalized registry response.</small></div>
+            <small>When a trusted directory is connected, independent operators will appear by permanent registered name only. Their encryption keys are never shown here. No names or availability are claimed without a verified directory response.</small></div>
         </article>
       </div>
     </div>
