@@ -819,10 +819,6 @@ async function connectBrowserWallet() {
       throw new Error('Wallet did not provide a valid address');
     }
 
-    if (!window.confirm(
-      'Connect NULLADIT with this wallet address?\n' + wallet +
-      '\nCheck that this is the intended address. Cancel to choose another account in your wallet.'
-    )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
