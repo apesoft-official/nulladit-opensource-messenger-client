@@ -110,7 +110,7 @@ try{
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
-    if(tab==='active-nodes') await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
+    if(tab==='active-nodes') await page.getByText('Frankfurt gateway responding; node unverified',{exact:true}).waitFor();
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();await page.getByText(/CAD value:/).first().waitFor();}
   }
   assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
