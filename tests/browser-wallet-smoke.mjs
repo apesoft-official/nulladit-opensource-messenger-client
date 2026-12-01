@@ -20,13 +20,14 @@ await page.exposeFunction('testSign',async(message,address)=>{
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
-  const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes";
+  const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes"; window.__permissionRequests=0;
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
-    if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
+    if(method==='wallet_requestPermissions'){window.__permissionRequests++;throw Object.assign(new Error('this request method is not supported'),{code:4200});}
     if(method==='eth_chainId')return chain;
     if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
-    if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
+    if(method==='eth_requestAccounts'){account=address;return [account];}
+    if(method==='eth_accounts')return [account];
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
@@ -90,6 +91,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
+  assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
