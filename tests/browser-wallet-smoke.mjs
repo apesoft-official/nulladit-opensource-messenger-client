@@ -25,6 +25,7 @@ await page.addInitScript(({address,other,kind})=>{
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){account=address;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_chainId')return chain;
+    if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(['eth_accounts','eth_requestAccounts'].includes(method))return [account];
     if(method==='personal_sign')return window.testSign(...params);
@@ -45,7 +46,7 @@ await page.addInitScript(({address,other,kind})=>{
   }};
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
-  window.testAccountChange=()=>{account=other;events.accountsChanged?.([other]);};
+  window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
 },{address:wallet.address,other:other.address,kind});
 await page.route('https://node.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
@@ -86,10 +87,14 @@ await page.route('https://node.nulladit.org/**',async route=>{
 });
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
+  assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  await page.evaluate(()=>window.testAccountChange(false));
+  await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
+  assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
@@ -135,7 +140,8 @@ try{
     if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText('Read from connected wallet RPC; unavailable values are not zero.').waitFor();}
   }
   assert.equal(await page.locator('#connect-node').count(),0);
-  assert.equal(requests.includes('/wallet/login/challenge'),false);
+  assert.equal(requests.includes('/wallet/login'),false);
+  assert.equal(signed,0);
   await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
@@ -155,6 +161,9 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.locator('#lock-setup-name').click();
+  await page.locator('.chat-panel').waitFor();
+  assert.equal(await page.locator('#show-key, #contact-form').count(),0);
+  await page.locator('[data-tab=contacts]').click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   await page.locator('#show-key').click();
@@ -169,13 +178,12 @@ try{
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
   await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  await page.locator('[data-tab=messages]').click();
   await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
-  await page.locator('#gateway-health').click();
-  await page.getByText('Preview gateway reachable',{exact:true}).waitFor();
   assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,2);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
@@ -193,11 +201,14 @@ try{
   await page.locator('#connect-and-authenticate').click();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
   await page.locator('#connect-node').click();
-  await page.locator('#show-key').waitFor();
+  await page.locator('.chat-panel').waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
+  await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
+  await page.getByText(/Era block 4660/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();

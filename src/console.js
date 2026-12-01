@@ -5,7 +5,7 @@ import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLoca
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import {
-  authenticateWallet,
+  authenticateWallet, hasGatewayAccount,
   generateNameOffer,
   registerTesterAccount,
   revokeSession, revokeSetupSession
@@ -136,13 +136,7 @@ function statusPill(text, tone = 'safe') {
 
 function contactWhitelistView() {
   if (!state.session) return whitelistView(state, escapeHTML);
-  const template = document.createElement('template');
-  template.innerHTML = messengerView(state, escapeHTML);
-  const panel = template.content.querySelector('.contact-panel');
-  panel.querySelector('h2').textContent = 'Whitelist';
-  panel.querySelector('#refresh-inbox')?.remove();
-  panel.querySelector('#gateway-health')?.remove();
-  return panel.outerHTML + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
 async function refreshApprovals() {
@@ -562,11 +556,8 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          Connect your wallet to open a messaging session. Your wallet will show one fresh sign-in message from
-          the live gateway. Signing opens a temporary session; it does not send a transaction or payment.
-          Creating a new account is a separate action and asks for payment only after you choose to register.
+          Connect your wallet to check your registration. If you already have an account, choose Open message session to sign in.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
@@ -616,6 +607,9 @@ async function clearSession(reason, revoke = true) {
 
   state.session = null; state.walletOnly = false;
   state.sessionWallet = null;
+  state.networkRegistered = null;
+  state.resumePaidSetup = false;
+  state.accountSnapshot = null;
   state.identity = null;
   state.sessionExpires = null;
   state.wallet = null;
@@ -669,9 +663,10 @@ function scheduleSessionExpiry(expires) {
 }
 
 async function validateSessionWallet(token = state.session) {
-  if (!token || state.session !== token) return false;
-  const wallet = state.sessionWallet;
+  if (state.session !== token || !state.wallet) return false;
+  const wallet = token ? state.sessionWallet : state.wallet;
   const provider = state.walletProvider;
+  const stillCurrent = () => state.session === token && state.wallet === wallet && state.walletProvider === provider;
   if (!wallet || !provider?.request) {
     await clearSession('Active wallet could not be verified. Sign in again.');
     return false;
@@ -682,7 +677,7 @@ async function validateSessionWallet(token = state.session) {
       provider.request({ method: 'eth_accounts' }),
       provider.request({ method: 'eth_chainId' }),
     ]);
-    if (state.session !== token) return false;
+    if (!stillCurrent()) return false;
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
         Number.parseInt(chainHex, 16) !== 324) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
@@ -690,7 +685,7 @@ async function validateSessionWallet(token = state.session) {
     }
     return true;
   } catch {
-    if (state.session === token) {
+    if (stillCurrent()) {
       await clearSession('Active wallet could not be verified. Session ended.');
     }
     return false;
@@ -709,10 +704,10 @@ function scheduleWalletContextCheck(token) {
 }
 
 window.addEventListener('focus', () => {
-  if (state.session) void validateSessionWallet(state.session);
+  if (state.wallet) void validateSessionWallet(state.session);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.session) {
+  if (!document.hidden && state.wallet) {
     void validateSessionWallet(state.session);
   }
 });
@@ -766,6 +761,7 @@ async function connectBrowserWallet() {
     state.walletProvider = provider;
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
     bindProviderEvents(provider);
+    scheduleWalletContextCheck(null);
     state.walletError = '';
     state.resumePaidSetup = false;
     await checkRegistrationStatus();
@@ -794,7 +790,7 @@ async function checkRegistrationStatus() {
   state.networkRegistered = null;
   state.registrationReadError = false;
   try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
+    const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
     if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
   } catch {
     if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
