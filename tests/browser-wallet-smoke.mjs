@@ -112,7 +112,7 @@ try{
   }
   const beforeNewUser=requests.length, beforeNewSign=signed;
   await page.locator('#connect-node').click();
-  await page.getByText(/node did not accept wallet-address sign-in/).waitFor();
+  await page.getByText(/not matched to a messaging account/).waitFor();
   assert.deepEqual(requests.slice(beforeNewUser),['/wallet/login/challenge']);assert.equal(signed,beforeNewSign);
   await page.getByText('New to NULLADIT?', {exact:true}).click();
     await page.locator('#create-messaging-account').click();
