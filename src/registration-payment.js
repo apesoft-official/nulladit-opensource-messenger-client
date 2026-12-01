@@ -1,11 +1,11 @@
 import { formatAmount } from './local-tools.js';
 
+const registrar = '0x18918563bf8876db7951321ee5ef7318d8685706';
 const pricing = '0xdebbc5932516c6fc083b2f2b8aad823402f148b5';
 const treasury = '0x36d65a0c504ff318be9ee6c04531d2ebc8217906';
 const word = value => BigInt(value).toString(16).padStart(64, '0');
 
-export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
-  if (!/^0x[0-9a-f]{40}$/i.test(registrar)) throw Error('Invalid registrar configuration.');
+export async function registerOnEra(provider, wallet, confirmQuote) {
   async function checkWallet() {
     const accounts = await provider.request({method:'eth_accounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
@@ -17,14 +17,22 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
     return BigInt(result);
   }
   await checkWallet();
+  const [registrarCode, pricingCode] = await Promise.all([
+    provider.request({method:'eth_getCode', params:[registrar,'latest']}),
+    provider.request({method:'eth_getCode', params:[pricing,'latest']}),
+  ]);
+  if (!registrarCode || registrarCode === '0x' || !pricingCode || pricingCode === '0x') {
+    throw Error('Pinned registration contracts are not deployed on this network.');
+  }
   if (await read(registrar,'0x7ce91411') !== BigInt(pricing) ||
-      await read(registrar,'0x61d027b3') !== BigInt(treasury)) throw Error('Registrar configuration mismatch.');
+      await read(registrar,'0x61d027b3') !== BigInt(treasury) ||
+      await read(pricing,'0x4ce27318') !== 10n) {
+    throw Error('Registration contract or payout address does not match the published configuration.');
+  }
   const lookup = '0x38463969' + word(wallet);
-  const pendingKey = ['nulladit-registration', 324, registrar.toLowerCase(), wallet.toLowerCase()].join(':');
+  const pendingKey = ['nulladit-registration', 324, registrar, wallet.toLowerCase()].join(':');
   if (await read(registrar,lookup)) {
-    // A finalized block may predate the registrar deployment.
-    const code = await provider.request({method:'eth_getCode', params:[registrar,'finalized']});
-    if (code === '0x' || !await read(registrar,lookup,'finalized')) {
+    if (!await read(registrar,lookup,'finalized')) {
       throw Error('Payment recorded. Wait for finality and retry without paying again.');
     }
     localStorage.removeItem(pendingKey);
@@ -40,9 +48,18 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
   if (exemption > 1n) throw Error('Invalid exemption response.');
   const fee = exemption ? 0n : await read(pricing,'0x5b9d2b61');
   if (!exemption && fee === 0n) throw Error('Invalid registration price.');
-  const quote = exemption ? 'US$0.00 (fee-exempt)' : 'US$10.00 (' + formatAmount(fee) + ' ETH)';
-  if (!await confirmQuote('Register this wallet for ' + quote + ', plus network gas?')) throw Error('Registration cancelled.');
+  const quote = {
+    usd: exemption ? 'US$0.00 · fee-exempt' : 'US$10.00',
+    eth: formatAmount(fee),
+    registrar,
+    treasury,
+    exempt: Boolean(exemption),
+  };
+  if (!await confirmQuote(quote)) throw Error('Registration cancelled.');
   await checkWallet();
+  if (await read(registrar,'0x7ce91411') !== BigInt(pricing) ||
+      await read(registrar,'0x61d027b3') !== BigInt(treasury) ||
+      await read(pricing,'0x4ce27318') !== 10n) throw Error('Registration configuration changed. No transaction sent.');
   const deadline = Math.floor(Date.now()/1000) + 300;
   const hash = await provider.request({method:'eth_sendTransaction',params:[{
     from:wallet, to:registrar, value:'0x' + fee.toString(16),
