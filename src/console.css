@@ -771,23 +771,6 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
     linear-gradient(90deg, rgba(196,0,0,.075) 1px, transparent 1px);
   background-size: 24px 24px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .auth-page::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background-image:
-      linear-gradient(rgba(196,0,0,.19) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0,184,169,.21) 1px, transparent 1px);
-    background-size: 24px 24px;
-    animation: auth-grid-pulse 4s ease-in-out infinite alternate;
-  }
-}
-@keyframes auth-grid-pulse {
-  from { opacity: .2; }
-  to { opacity: .85; }
-}
 .auth-card {
   width: min(500px, 100%);
   padding: 34px clamp(22px, 7vw, 46px);
