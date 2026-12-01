@@ -73,9 +73,28 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if (!body.signed) {
+      assert.deepEqual(Object.keys(body),['session_token']);
+      assert.ok(registeredIdentity);
+      result={identity:registeredIdentity,contacts:[]};
+    } else {
+      assert.ok(body.signed.signature);
+      approved=body.signed.payload.action==='approve';result={accepted:true};
+    }
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
-  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
+  else if(path==='/inbox'){
+    assert.equal(body.session_token,session);
+    if (!body.signed) {
+      assert.deepEqual(Object.keys(body),['session_token']);
+      assert.ok(registeredIdentity);
+      result={identity:registeredIdentity,messages:[]};
+    } else {
+      assert.ok(body.signed.signature);result={messages:[]};
+    }
+  }
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
