@@ -446,6 +446,30 @@ let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 
+function confirmRegistrationQuote(message) {
+  const dialog = document.createElement('dialog');
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const quote = document.createElement('p');
+  quote.textContent = message;
+  const cancel = document.createElement('button');
+  cancel.value = 'cancel';
+  cancel.textContent = 'Cancel';
+  const approve = document.createElement('button');
+  approve.value = 'approve';
+  approve.textContent = 'Continue to wallet';
+  form.append(quote, cancel, approve);
+  dialog.append(form);
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'approve');
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
 async function showRegistrationPrice(output) {
   const provider = state.walletProvider;
   const pricing = '0xdEbbc5932516c6FC083b2F2B8aAd823402f148B5';
@@ -485,10 +509,10 @@ function accountSetupGate() {
           Generate new name
         </button>
         <button id="lock-setup-name">
-          Lock name and create account
+          Review registration fee and lock name
         </button>
         <p class="auth-status">
-          Wallet verified · candidate not locked
+          ${escapeHTML(state.walletError || 'Wallet verified · candidate not locked')}
         </p>
         <small>
           Signing a name reservation does not pay the registration fee.
@@ -785,7 +809,7 @@ async function connectNodeSession(createAccount = false, accountName = '') {
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
-      if (registrar && result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
+      if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
       }
@@ -1034,9 +1058,11 @@ export function renderConsole() {
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
         try {
-          if (registrar) {
+          {
+            await ensureEra(state.walletProvider, state.wallet);
+            if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(state.walletProvider, state.wallet, registrar, message => window.confirm(message));
+            await registerOnEra(state.walletProvider, state.wallet, registrar, confirmRegistrationQuote);
             if (attempt !== authGeneration) return;
           }
           const result = await registerTesterAccount({
@@ -1063,10 +1089,8 @@ export function renderConsole() {
           if (attempt !== authGeneration) return;
           state.walletError =
             error?.code === 4001
-              ? 'Permanent-name signature cancelled.'
+              ? 'Wallet request cancelled. Your name is still available for this setup session.'
               : error?.message || 'Account setup failed.';
-          state.showAccountSetup = false;
-          state.needsRegistration = false;
           renderConsole();
         }
       });

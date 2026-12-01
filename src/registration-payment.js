@@ -37,7 +37,7 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
   const fee = exemption ? 0n : await read(pricing,'0x5b9d2b61');
   if (!exemption && fee === 0n) throw Error('Invalid registration price.');
   const quote = exemption ? 'US$0.00 (fee-exempt)' : 'US$10.00 (' + formatAmount(fee) + ' ETH)';
-  if (!confirmQuote('Register this wallet for ' + quote + ', plus network gas?')) throw Error('Registration cancelled.');
+  if (!await confirmQuote('Register this wallet for ' + quote + ', plus network gas?')) throw Error('Registration cancelled.');
   await checkWallet();
   const deadline = Math.floor(Date.now()/1000) + 300;
   const hash = await provider.request({method:'eth_sendTransaction',params:[{
