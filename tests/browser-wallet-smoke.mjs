@@ -74,7 +74,17 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if(Object.keys(body).length===1){
+      // The session-scoped approval snapshot is read-only; never treat it as a mutation.
+      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:false}]:[]};
+    }else{
+      assert.ok(body.signed?.signature,'contact mutation requires a signed device request');
+      assert.ok(['approve','withdraw'].includes(body.signed.payload.action));
+      approved=body.signed.payload.action==='approve';result={accepted:true};
+    }
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health') {
@@ -164,6 +174,7 @@ try{
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
+  await page.locator('#approval-status').getByText('No saved messaging contacts.',{exact:true}).waitFor();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   await page.locator('#show-key').click();
