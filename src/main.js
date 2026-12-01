@@ -1,10 +1,17 @@
+import { discoverGateways } from './gateway-discovery.js';
+
 async function selectGateway() {
   const config = window.NULLADIT_CONFIG;
-  if (!Array.isArray(config?.fallbackGateways) || !config.fallbackGateways.length) return;
+  const discovered = await discoverGateways(config);
+  const fallbacks = Array.isArray(config?.fallbackGateways) ? config.fallbackGateways : [];
+  if (!fallbacks.length && !discovered.length) return;
 
   // Only probe origins supplied by the distributed client configuration.
   // Keep the selected origin fixed for all challenges and tokens in this page.
-  for (const candidate of new Set([config.nodeUrl, ...config.fallbackGateways])) {
+  const nodeIds = new Map(discovered.map(peer => [peer.endpoint, peer.nodeId]));
+  for (const candidate of new Set([
+    config.nodeUrl, ...fallbacks, ...discovered.map(peer => peer.endpoint)
+  ])) {
     try {
       const url = new URL(candidate);
       if (url.protocol !== 'https:' || candidate !== url.origin) continue;
@@ -15,6 +22,7 @@ async function selectGateway() {
       if (!response.ok) continue;
       const health = await response.json();
       if (health.service !== 'NULLADIT' || health.status !== 'experimental-local-preview') continue;
+      if (nodeIds.has(url.origin) && health.node !== nodeIds.get(url.origin)) continue;
       window.NULLADIT_CONFIG = Object.freeze({ ...config, nodeUrl: url.origin });
       return;
     } catch {
