@@ -60,7 +60,7 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
 }
 await cp(path.join(root, "nulladit-loon.png"), path.join(output, "nulladit-loon.png"));
 
-const registrar = process.env.NULLADIT_MESSAGING_REGISTRAR || '';
+const registrar = process.env.NULLADIT_MESSAGING_REGISTRAR ?? '0x18918563bf8876db7951321ee5ef7318d8685706';
 if (registrar && !/^0x[0-9a-fA-F]{40}$/.test(registrar)) throw Error('Invalid messaging registrar');
 const configValue = JSON.stringify(nodeURL).replaceAll("<", "\\u003c");
 await writeFile(
