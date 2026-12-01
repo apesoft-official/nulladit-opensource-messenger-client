@@ -432,8 +432,8 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    const recoverable = requested && !addressInput
-      ? requested : identities.length === 1 ? identities[0] : '';
+    const recoverable = requested && !addressInput && identities.includes(requested)
+      ? requested : !requested && identities.length === 1 ? identities[0] : '';
     if (recoverable) {
       return restoreExistingAccount(provider, wallet, recoverable);
     }
