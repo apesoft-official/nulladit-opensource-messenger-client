@@ -100,12 +100,12 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         const interval = now - lastBeat;
         lastBeat = now;
         beatPeriod = Math.max(300, Math.min(900, interval));
-        beatStrength = Math.min(1, 0.62 + rise * 5.5 + energy * 0.6);
+        beatStrength = Math.min(0.72, 0.38 + rise * 2.8 + energy * 0.3);
       }
       previousEnergy = energy;
       let smoothEnergy = 0;
-      const attack = 1 - Math.exp(-deltaMs / 48);
-      const release = 1 - Math.exp(-deltaMs / 145);
+      const attack = 1 - Math.exp(-deltaMs / 85);
+      const release = 1 - Math.exp(-deltaMs / 260);
       for (let i = 0; i < frequencyData.length; i += 1) {
         const value = frequencyData[i] / 255;
         const easing = value > smoothedFrequencyData[i] ? attack : release;
@@ -116,59 +116,26 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
     } else if (now - lastBeat >= beatPeriod) {
       lastBeat = now;
       beatPeriod = 360 + Math.random() * 480;
-      beatStrength = 0.35 + Math.random() * 0.65;
+      beatStrength = 0.22 + Math.random() * 0.3;
     }
 
     context2d.clearRect(0, 0, size.width, size.height);
     const cell = 24;
     const columns = Math.max(1, Math.ceil(size.width / cell));
     const rows = Math.max(1, Math.ceil(size.height / cell));
-    const beatAge = (now - lastBeat) / beatPeriod;
-    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / 250) * beatStrength;
-    const pulseTime = pulseTarget > visualPulse ? 72 : 220;
+    const pulseTarget = Math.exp(-Math.max(0, now - lastBeat) / 650) * beatStrength * 0.65;
+    const pulseTime = pulseTarget > visualPulse ? 170 : 480;
     visualPulse += (pulseTarget - visualPulse) * (1 - Math.exp(-deltaMs / pulseTime));
     const pulse = Math.max(0, visualPulse);
-    const decay = Math.exp(-Math.max(0, now - lastBeat) / 300);
     const animationTime = now / 1000;
-
-    // Broad expanding teal rings make every beat read clearly across the page.
-    if (pulse > 0.015 && typeof context2d.save === 'function' &&
-        typeof context2d.createRadialGradient === 'function') {
-      const centerX = size.width * 0.5;
-      const centerY = size.height * 0.5;
-      const reach = Math.hypot(size.width, size.height) * 0.58;
-      context2d.save();
-      context2d.globalCompositeOperation = 'screen';
-      const wash = context2d.createRadialGradient(centerX, centerY, 0, centerX, centerY, reach * 0.82);
-      wash.addColorStop(0, `rgba(0, 184, 169, ${0.15 * pulse})`);
-      wash.addColorStop(0.48, `rgba(0, 184, 169, ${0.075 * pulse})`);
-      wash.addColorStop(1, 'rgba(0, 184, 169, 0)');
-      context2d.fillStyle = wash;
-      context2d.fillRect(0, 0, size.width, size.height);
-      for (let ring = 0; ring < 3; ring += 1) {
-        const progress = (beatAge * 0.9 + ring / 3) % 1;
-        const radius = progress * reach;
-        const fade = pulse * (1 - progress) * (0.34 - ring * 0.055);
-        context2d.beginPath();
-        context2d.arc(centerX, centerY, radius, 0, Math.PI * 2);
-        context2d.lineWidth = 2 + pulse * 5 * (1 - progress);
-        context2d.strokeStyle = `rgba(0, 184, 169, ${fade})`;
-        context2d.shadowColor = '#00b8a9';
-        context2d.shadowBlur = 18 * pulse;
-        context2d.stroke();
-      }
-      context2d.shadowBlur = 0;
-      context2d.restore();
-    }
 
     if (typeof context2d.beginPath === 'function' &&
         typeof context2d.lineTo === 'function' && typeof context2d.stroke === 'function') {
       const sampleEnergy = (index, count, phase) => analyser
-        ? smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
-            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0
-        : decay * beatStrength * (0.22 + 0.78 *
-            ((Math.sin(index * 0.47 + phase - animationTime * 2.4) + 1) / 2));
-      const displacement = 3 + pulse * 20;
+        ? 0.12 + (smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+            Math.floor(index / Math.max(1, count) * smoothedFrequencyData.length))] || 0) * 0.42
+        : 0.18 + 0.12 * ((Math.sin(index * 0.47 + phase - animationTime * 0.7) + 1) / 2);
+      const displacement = 0.8 + pulse * 4.5 + (analyser ? smoothedEnergy * 1.5 : 0.45);
       const stride = Math.max(5, Math.floor(cell / 4));
 
       // Each horizontal row ripples up and down while each vertical column
@@ -177,45 +144,43 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status })
         const magnitude = sampleEnergy(row, rows, 0);
         context2d.beginPath();
         for (let x = 0; x <= size.width; x += stride) {
-          const ripple = Math.sin(x / cell * 0.58 - animationTime * 4.5 + row * 0.42);
+          const ripple = Math.sin(x / cell * 0.38 - animationTime * 1.2 + row * 0.28);
           const y = row * cell + ripple * displacement * magnitude;
           if (x === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
-        context2d.strokeStyle = `rgba(0, 184, 169, ${0.12 + magnitude * 0.46})`;
-        context2d.lineWidth = 1 + pulse * 1.8;
+        context2d.strokeStyle = `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.lineWidth = 0.8 + pulse * 0.35;
         context2d.stroke();
       }
       for (let column = 0; column <= columns; column += 1) {
         const magnitude = sampleEnergy(column, columns, Math.PI / 2);
         context2d.beginPath();
         for (let y = 0; y <= size.height; y += stride) {
-          const ripple = Math.sin(y / cell * 0.58 - animationTime * 4.5 + column * 0.42);
+          const ripple = Math.sin(y / cell * 0.38 - animationTime * 1.2 + column * 0.28);
           const x = column * cell + ripple * displacement * magnitude;
           if (y === 0) context2d.moveTo(x, y);
           else context2d.lineTo(x, y);
         }
-        context2d.strokeStyle = `rgba(0, 184, 169, ${0.12 + magnitude * 0.46})`;
-        context2d.lineWidth = 1 + pulse * 1.8;
+        context2d.strokeStyle = `rgba(0, 184, 169, ${0.045 + magnitude * 0.25})`;
+        context2d.lineWidth = 0.8 + pulse * 0.35;
         context2d.stroke();
       }
     }
 
     for (let column = 0; column < columns; column += 1) {
-      const wave = (Math.sin(column * 0.54 - animationTime * 3) + 1) / 2;
+      const wave = (Math.sin(column * 0.54 - animationTime * 1.15) + 1) / 2;
       const magnitude = analyser
-        ? Math.max(smoothedEnergy * 1.8, smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
+        ? Math.max(smoothedEnergy * 0.8, smoothedFrequencyData[Math.min(smoothedFrequencyData.length - 1,
             Math.floor((column / columns) * smoothedFrequencyData.length))] || 0)
-        : decay * beatStrength * (0.18 + wave * 0.82);
-      if (magnitude < 0.018) continue;
-      const shift = Math.round(magnitude * (12 + pulse * 26));
-      const row = (column * 7 + Math.floor(wave * 13) + Math.floor(beatAge * 14)) % rows;
+        : 0.08 + wave * 0.12;
+      const shift = magnitude * (2 + pulse * 5);
+      const y = ((column * 7) % rows) * cell + wave * (cell - 3);
       const x = column * cell;
-      const y = row * cell;
-      context2d.fillStyle = `rgba(196, 0, 0, ${0.08 + magnitude * 0.25})`;
-      context2d.fillRect(x + shift, y, cell - 2, 3);
-      context2d.fillStyle = `rgba(0, 184, 169, ${0.09 + magnitude * 0.22})`;
-      context2d.fillRect(x - shift, y + 5, cell - 2, 2);
+      context2d.fillStyle = `rgba(196, 0, 0, ${0.025 + magnitude * 0.09})`;
+      context2d.fillRect(x + shift, y, cell - 2, 2);
+      context2d.fillStyle = `rgba(0, 184, 169, ${0.04 + magnitude * 0.12})`;
+      context2d.fillRect(x - shift, y + 4, cell - 2, 1);
     }
     animationFrame = requestAnimationFrame(draw);
   }
