@@ -574,6 +574,9 @@ async function clearSession(reason, revoke = true) {
 
   state.session = null; state.walletOnly = false;
   state.sessionWallet = null;
+  state.networkRegistered = null;
+  state.resumePaidSetup = false;
+  state.accountSnapshot = null;
   state.identity = null;
   state.sessionExpires = null;
   state.wallet = null;
@@ -627,9 +630,10 @@ function scheduleSessionExpiry(expires) {
 }
 
 async function validateSessionWallet(token = state.session) {
-  if (!token || state.session !== token) return false;
-  const wallet = state.sessionWallet;
+  if (state.session !== token || !state.wallet) return false;
+  const wallet = token ? state.sessionWallet : state.wallet;
   const provider = state.walletProvider;
+  const stillCurrent = () => state.session === token && state.wallet === wallet && state.walletProvider === provider;
   if (!wallet || !provider?.request) {
     await clearSession('Active wallet could not be verified. Sign in again.');
     return false;
@@ -640,7 +644,7 @@ async function validateSessionWallet(token = state.session) {
       provider.request({ method: 'eth_accounts' }),
       provider.request({ method: 'eth_chainId' }),
     ]);
-    if (state.session !== token) return false;
+    if (!stillCurrent()) return false;
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
         Number.parseInt(chainHex, 16) !== 324) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
@@ -648,7 +652,7 @@ async function validateSessionWallet(token = state.session) {
     }
     return true;
   } catch {
-    if (state.session === token) {
+    if (stillCurrent()) {
       await clearSession('Active wallet could not be verified. Session ended.');
     }
     return false;
@@ -667,10 +671,10 @@ function scheduleWalletContextCheck(token) {
 }
 
 window.addEventListener('focus', () => {
-  if (state.session) void validateSessionWallet(state.session);
+  if (state.wallet) void validateSessionWallet(state.session);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.session) {
+  if (!document.hidden && state.wallet) {
     void validateSessionWallet(state.session);
   }
 });
@@ -724,6 +728,7 @@ async function connectBrowserWallet() {
     state.walletProvider = provider;
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
     bindProviderEvents(provider);
+    scheduleWalletContextCheck(null);
     state.walletError = '';
     state.resumePaidSetup = false;
     await checkRegistrationStatus();

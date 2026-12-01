@@ -44,7 +44,7 @@ await page.addInitScript(({address,other,kind})=>{
   }};
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
-  window.testAccountChange=()=>{account=other;events.accountsChanged?.([other]);};
+  window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
 },{address:wallet.address,other:other.address,kind});
 await page.route('https://node.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
@@ -86,6 +86,9 @@ try{
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  await page.evaluate(()=>window.testAccountChange(false));
+  await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
+  assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#connect-and-authenticate').click();
