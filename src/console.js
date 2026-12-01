@@ -101,8 +101,24 @@ function escapeHTML(value) {
   })[char]);
 }
 
+const SUPPORT_UNLOCK_KEY = 'nulladit.support-unlocked';
+
+function supportUnlocked() {
+  try { return localStorage.getItem(SUPPORT_UNLOCK_KEY) === '1'; } catch { return false; }
+}
+
+function rememberSignedTransaction() {
+  try { localStorage.setItem(SUPPORT_UNLOCK_KEY, '1'); } catch {}
+}
+
+function technicalSupportLink() {
+  return supportUnlocked()
+    ? '<a class="persistent-support-link" href="mailto:nulladit@proton.me?subject=NULLADIT%20technical%20assistance%20or%20complaint" aria-label="Email NULLADIT technical assistance or complaints">Technical help or complaint</a>'
+    : '';
+}
+
 function logo() {
-  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"><span class="logo-beak" aria-hidden="true"></span></a>';
+  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
 }
 
 function statusPill(text, tone = 'safe') {
@@ -585,6 +601,7 @@ function accountSetupGate() {
         </small>
       </section>
       ${audioGridControls()}
+      ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
@@ -650,6 +667,7 @@ function authenticationGate() {
         </small>
       </section>
       ${audioGridControls()}
+      ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
@@ -854,7 +872,10 @@ async function checkRegistrationStatus() {
   state.registrationReadError = false;
   try {
     const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
-    if (wallet === state.wallet && generation === authGeneration) state.networkRegistered = registered;
+    if (wallet === state.wallet && generation === authGeneration) {
+      state.networkRegistered = registered;
+      if (registered) rememberSignedTransaction();
+    }
   } catch {
     if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
   }
@@ -1044,6 +1065,7 @@ async function enrollLocalNode() {
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
       throw Error('Wallet did not return a transaction hash');
     }
+    rememberSignedTransaction();
     state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
   } catch (error) {
     state.localNodeMessage = error?.code === 4001
@@ -1216,6 +1238,7 @@ export function renderConsole() {
             if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
             await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
+            rememberSignedTransaction(state.wallet);
             if (attempt !== authGeneration) return;
           }
           const result = await registerTesterAccount({
@@ -1274,6 +1297,7 @@ export function renderConsole() {
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
+          ${technicalSupportLink()}
         </div>
       </aside>
 

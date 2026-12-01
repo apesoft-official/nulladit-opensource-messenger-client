@@ -1037,31 +1037,18 @@ body:has(.auth-page) {
 }
 
 
-/* Local music-response beak: approximate singing motion from shared audio levels. */
-.brand-home { position: relative; }
-.logo-beak {
-  position: absolute;
-  z-index: 1;
-  left: 82%;
-  top: 33%;
-  width: 21%;
-  height: 10%;
-  pointer-events: none;
+
+.persistent-support-link {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  color: #53616a;
+  font-size: .78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: #c40000;
+  text-underline-offset: 2px;
 }
-.logo-beak::before,
-.logo-beak::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  width: 100%;
-  height: 60%;
-  background: #243b68;
-  image-rendering: pixelated;
-  clip-path: polygon(0 0, 100% 35%, 0 100%);
-}
-.logo-beak::before { top: 0; }
-.logo-beak::after {
-  top: 42%;
-  transform: translateY(var(--loon-beak-offset, 0px));
-  transform-origin: top left;
-}
+.persistent-support-link:hover,
+.persistent-support-link:focus-visible { color: #c40000; }

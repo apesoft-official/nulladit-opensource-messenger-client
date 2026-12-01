@@ -146,11 +146,14 @@ test('keeps explicitly shared audio local and active across view changes until s
   let clock = 500;
   let stopCount = 0;
   let closeCount = 0;
+  let audioLevel = 96;
   const listeners = [];
-  const logoVariables = new Map();
   const strokeWidths = [];
   const pillarHeights = [];
+  const pillarTops = [];
   const gridCoordinates = [];
+  const horizontalWobbles = [];
+  let pathStart = null;
   const track = { readyState: 'live', stop() { stopCount += 1; this.readyState = 'ended'; }, onended: null };
   const stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class AudioContextMock {
@@ -158,7 +161,7 @@ test('keeps explicitly shared audio local and active across view changes until s
     sampleRate = 48000;
     async resume() {}
     createAnalyser() {
-      return { frequencyBinCount: 64, fftSize: 0, getByteFrequencyData(data) { data.fill(96); } };
+      return { frequencyBinCount: 64, fftSize: 0, getByteFrequencyData(data) { data.fill(audioLevel); } };
     }
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
     async close() { closeCount += 1; this.state = 'closed'; }
@@ -193,19 +196,23 @@ test('keeps explicitly shared audio local and active across view changes until s
       clearRect() {},
       setTransform() {},
       beginPath() {},
-      moveTo(x, y) { gridCoordinates.push([x, y]); },
-      lineTo(x, y) { gridCoordinates.push([x, y]); },
+      moveTo(x, y) { pathStart = [x, y]; gridCoordinates.push([x, y]); },
+      lineTo(x, y) {
+        gridCoordinates.push([x, y]);
+        if (pathStart?.[0] === 0 && x > 0) {
+          horizontalWobbles.push(Math.abs(y - pathStart[1]));
+        }
+      },
       stroke() { strokeWidths.push(this.lineWidth); },
-      fillRect(x, y) {
-        if (y >= 110 && y < 154) pillarHeights.push(154 - y);
+      fillRect(x, y, width, height) {
+        if (height === 5) { pillarHeights.push(154 - y); pillarTops.push(y); }
       },
     };
     const canvas = {
       getContext: () => drawingContext,
       getBoundingClientRect: () => ({ width: 300, height: 160 }),
     };
-    const logoLink = { style: { setProperty(name, value) { logoVariables.set(name, value); } } };
-    const root = { querySelector(selector) { return selector === '.brand-home' ? logoLink : null; } };
+    const root = {};
     const cleanup = attachLocalAudioGridVisualizer({
       root, canvas, button, status, simulateWhenIdle: false,
     });
@@ -219,18 +226,31 @@ test('keeps explicitly shared audio local and active across view changes until s
     assert.match(login.status.textContent, /Responding to shared audio locally/);
     clock += 100;
     frameCallback?.();
-    assert.ok(Number(logoVariables.get('--loon-beak-open')) > 0,
-      'shared midrange audio should open the loon beak');
-    assert.ok(Number.parseFloat(logoVariables.get('--loon-beak-offset')) > 0,
-      'the lower beak should move while music response is active');
+    assert.match(login.status.textContent, /settle during quiet pauses/);
     assert.ok(Math.max(...strokeWidths) > 1,
       'detected beat hits should increase the drawn grid-line stroke');
-    const horizontalLineWobble = Math.max(...gridCoordinates.map(([, y]) =>
-      Math.abs(y - Math.round(y / 24) * 24)));
+    const horizontalLineWobble = Math.max(...horizontalWobbles);
     assert.ok(horizontalLineWobble > 8,
       'beat vibration should visibly displace the drawn grid lines');
     assert.ok(Math.max(...pillarHeights) > 10,
       'responsive spectrum pillars should rise several segments on shared audio');
+    assert.ok(Math.min(...pillarTops) <= 8,
+      'intense music should be able to drive spectrum pillars to the top of the canvas');
+    assert.equal(stopCount, 0);
+    audioLevel = 0;
+    for (let quietFrame = 0; quietFrame < 10; quietFrame += 1) {
+      clock += 100;
+      gridCoordinates.length = 0;
+      horizontalWobbles.length = 0;
+      pillarHeights.length = 0;
+      pillarTops.length = 0;
+      frameCallback?.();
+    }
+    const quietGridWobble = Math.max(...horizontalWobbles);
+    assert.ok(quietGridWobble < 1,
+      'grid lines should settle into a calm, straight grid during an audio pause');
+    assert.equal(pillarHeights.length, 0,
+      'spectrum pillars should drop out during an audio pause');
     assert.equal(stopCount, 0);
 
     login.cleanup();
