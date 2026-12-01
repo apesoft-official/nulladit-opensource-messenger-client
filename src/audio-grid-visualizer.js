@@ -46,6 +46,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   let audioActivity = 0;
   let smoothedBass = 0;
   let visualPulse = 0;
+  let visualTime = 0;
   let lastDrawTime = performance.now();
 
   function clearCanvas() {
@@ -160,7 +161,11 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     const pulseTime = pulseTarget > visualPulse ? 55 : (analyser ? 135 : 480);
     visualPulse += (pulseTarget - visualPulse) * (1 - Math.exp(-deltaMs / pulseTime));
     const pulse = Math.max(0, visualPulse);
-    const animationTime = now / 1000;
+    const distortionIntensity = analyser
+      ? Math.max(audioActivity, Math.min(1, smoothedBass * 0.7 + pulse * 0.8))
+      : 0;
+    visualTime += deltaMs / 1000 * (1 - distortionIntensity * 0.72);
+    const animationTime = analyser ? visualTime : now / 1000;
 
     let graphGradient = null;
     if (typeof context2d.createLinearGradient === 'function') {
@@ -245,7 +250,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     const barCount = Math.max(12, Math.min(64, Math.ceil(size.width / 20)));
     const barSlot = size.width / barCount;
     const barWidth = Math.max(2, barSlot * 0.42);
-    const barMaxHeight = Math.min(110, size.height * 0.28);
+    const barMaxHeight = Math.max(0, size.height - 6);
     const baseline = size.height - 6;
     for (let bar = 0; bar < barCount; bar += 1) {
       const ratio = bar / Math.max(1, barCount - 1);
