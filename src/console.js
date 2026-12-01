@@ -68,6 +68,8 @@ const state = {
   showAccountSetup: false,
   localHealth: null,
   localHealthBusy: false,
+  localNodeInfo: null,
+  localNodeMessage: '',
 };
 
 
@@ -177,9 +179,11 @@ function myNodeView() {
           <h3>Node status</h3>
           <div class="metric">${state.localHealth ? "Online locally" : "Not checked"}</div>
           <p>
-            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher. It does not start another process. Peer enrollment and mining are unavailable in this preview.'}
+            ${state.localHealth ? 'Local node: ' + escapeHTML(state.localHealth) : 'This dashboard checks the local node started by the NULLADIT launcher.'}
           </p>
           <button id="local-health" ${state.localHealthBusy?'disabled':''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh node status'}</button>
+          ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
+          <p role="status">${escapeHTML(state.localNodeMessage)}</p>
           <small>Mining is unavailable and remains paused.</small>
         </article>
 
@@ -830,6 +834,7 @@ async function refreshLocalNodeHealth() {
   if (state.localHealthBusy || !LOCAL_OPERATOR_MODE) return;
   state.localHealthBusy = true;
   state.localHealth = null;
+  state.localNodeInfo = null;
   const attempt = authGeneration;
   renderConsole();
   try {
@@ -837,9 +842,11 @@ async function refreshLocalNodeHealth() {
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(3000)
     });
     const data = await response.json();
-    if (response.ok && data.service === 'NULLADIT' && data.status === 'local' &&
-        /^[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
+    if (response.ok && data.service === 'NULLADIT' &&
+        ['local','experimental-local-preview'].includes(data.status) &&
+        /^nd-[0-9a-f]{64}$/.test(data.node) && attempt === authGeneration) {
       state.localHealth = data.node;
+      state.localNodeInfo = data;
     }
   } catch {}
   finally {
@@ -848,8 +855,50 @@ async function refreshLocalNodeHealth() {
   }
 }
 
+async function enrollLocalNode() {
+  const info = state.localNodeInfo;
+  if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
+      !info?.contract_enforcement ||
+      !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
+  try {
+    state.localHealthBusy = true;
+    state.localNodeMessage = 'Preparing permissionless node enrollment…';
+    renderConsole();
+    await ensureEra(state.walletProvider, state.wallet);
+    const raw = Uint8Array.from(
+      atob(info.public_key), character => character.charCodeAt(0)
+    );
+    if (raw.length !== 32) throw Error('Invalid local node public key');
+    const { keccak_256 } = await import('@noble/hashes/sha3');
+    const selector = [...keccak_256(new TextEncoder().encode('enroll(bytes32)')).slice(0,4)]
+      .map(byte => byte.toString(16).padStart(2,'0')).join('');
+    const key = [...raw].map(byte => byte.toString(16).padStart(2,'0')).join('');
+    const hash = await state.walletProvider.request({
+      method: 'eth_sendTransaction',
+      params: [{
+        from: state.wallet,
+        to: info.peer_registry,
+        data: '0x' + selector + key,
+        value: '0x0',
+      }],
+    });
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
+      throw Error('Wallet did not return a transaction hash');
+    }
+    state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
+  } catch (error) {
+    state.localNodeMessage = error?.code === 4001
+      ? 'Node enrollment cancelled.'
+      : error?.message || 'Node enrollment failed.';
+  } finally {
+    state.localHealthBusy = false;
+    renderConsole();
+  }
+}
+
 function bind() {
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
+  document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
     document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
