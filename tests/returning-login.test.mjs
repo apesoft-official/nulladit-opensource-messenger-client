@@ -120,3 +120,10 @@ test('wallet lookup rejection never asks for an account name or signs', async ()
   assert.equal(f.signs(), 0);
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
 });
+
+test('wallet sign-in opens chat when the authenticated identity has local keys', async () => {
+  const f = await fixture();
+  const result = await f.auth(f.provider, A);
+  assert.equal(result.identity, 'alice');
+  assert.equal(result.walletOnly, false);
+});

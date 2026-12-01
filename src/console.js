@@ -1,3 +1,5 @@
+import { bindMusicGrid } from './music-grid.js';
+let stopMusicGrid = () => {};
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -397,6 +399,12 @@ let sessionExpiryTimer = null;
 let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
+const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
+  <p>Already have a permanent NULLADIT account? You can sign in and chat with your registered wallet even if its ZKsync Era ETH balance is zero.</p>
+  <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
+  <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge ↗</a>
+  <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
+
 
 function confirmRegistrationQuote(quote) {
   const dialog = document.createElement('dialog');
@@ -423,7 +431,7 @@ function confirmRegistrationQuote(quote) {
     details.append(term, description);
   }
   const note = document.createElement('p');
-  note.textContent = 'This page cannot change the recipient after you approve. Verify the transaction details shown by your wallet before signing. Cancel if any address, amount, or action differs.';
+  note.textContent = 'This page cannot change the recipient after you approve. Verify the transaction details shown by your wallet before signing. Cancel if any address, amount, or action differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.';
   const cancel = document.createElement('button');
   cancel.value = 'cancel';
   cancel.textContent = 'Cancel';
@@ -478,7 +486,7 @@ function accountSetupGate() {
           Generate another name until you find one you like.
           Once locked, it is permanent and globally reserved.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <p id="registration-quote" role="status">Reading the registration contract…</p>
         <button id="generate-setup-name" class="secondary">
           Generate new name
@@ -517,7 +525,7 @@ function authenticationGate() {
           the live gateway. Signing opens a temporary session; it does not send a transaction or payment.
           Creating a new account is a separate action and asks for payment only after you choose to register.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>
+        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
@@ -946,8 +954,10 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
+  stopMusicGrid();
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    stopMusicGrid = bindMusicGrid(document.querySelector(".auth-page"));
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1073,7 +1083,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
-        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p><p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
+        ${!state.session ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3>${state.walletError ? '' : '<p>Your wallet will ask for a signature when your messaging account and signing challenge are ready.</p>'}<p role="status">${escapeHTML(state.walletError)}</p><button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open messaging session'}</button>${state.authBusy ? '' : `<details id="registration-details"><summary>New to NULLADIT?</summary><p>${registrationFeeNotice}</p>${bridgeGuide}<p id="registration-quote" role="status">Reading the registration contract…</p><button id="create-messaging-account" class="secondary">${registrar ? 'Start account setup' : 'Start fee-exempt account setup'}</button></details>`}</article></section>` : ''}
         ${view()}
       </main>
     </div>
