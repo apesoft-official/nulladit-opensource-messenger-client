@@ -8,6 +8,8 @@ test('shows simulated beat motion without requesting audio permission; denial ke
   let permissionRequests = 0;
   let nextFrameId = 0;
   let fillCount = 0;
+  let strokeCount = 0;
+  let pathPointCount = 0;
   const descriptors = new Map();
   for (const key of ['window', 'navigator', 'ResizeObserver', 'requestAnimationFrame',
     'cancelAnimationFrame', 'performance', 'MediaStream']) {
@@ -53,6 +55,10 @@ test('shows simulated beat motion without requesting audio permission; denial ke
     clearRect() {},
     setTransform() {},
     fillRect() { fillCount += 1; },
+    beginPath() {},
+    moveTo() {},
+    lineTo() { pathPointCount += 1; },
+    stroke() { strokeCount += 1; },
   };
   const canvas = {
     width: 0,
@@ -80,6 +86,8 @@ test('shows simulated beat motion without requesting audio permission; denial ke
     clock = 520;
     frame();
     assert.ok(fillCount > 0, 'the default simulated beat should draw grid waves');
+    assert.ok(strokeCount >= 15, 'horizontal rows and vertical columns should both be redrawn');
+    assert.ok(pathPointCount > strokeCount, 'both grid directions should bend into multi-point waves');
 
     handlers.click();
     await new Promise(resolve => setImmediate(resolve));
