@@ -1036,3 +1036,19 @@ body:has(.auth-page) {
   .audio-grid-visualizer { display: none; }
 }
 
+
+
+.persistent-support-link {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  color: #53616a;
+  font-size: .78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: #c40000;
+  text-underline-offset: 2px;
+}
+.persistent-support-link:hover,
+.persistent-support-link:focus-visible { color: #c40000; }
