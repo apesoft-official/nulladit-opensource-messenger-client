@@ -450,7 +450,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const walletOnly = Boolean(requested) || byWallet;
+  let walletOnly = byWallet || !savedIdentities.includes(selected);
   const record = walletOnly ? null : await loadIdentity(selected);
   if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
@@ -474,6 +474,12 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Invalid session response');
   }
 
+  if (byWallet && savedIdentities.includes(session.identity)) {
+    try {
+      const local = await loadIdentity(session.identity);
+      walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
+    } catch { walletOnly = true; }
+  }
   try { await assertWalletContext(provider, wallet); }
   catch (error) { await revokeSession(session.token); throw error; }
 

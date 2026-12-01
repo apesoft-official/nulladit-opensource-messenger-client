@@ -117,3 +117,10 @@ test('wrong account on a fresh phone never prompts or starts registration', asyn
   assert.equal(f.signs(), 0);
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
 });
+
+test('address-based login opens chat when the authenticated identity has local keys', async () => {
+  const f = await fixture();
+  const result = await f.auth(f.provider, A, {accountName: A});
+  assert.equal(result.identity, 'alice');
+  assert.equal(result.walletOnly, false);
+});

@@ -40,8 +40,16 @@ export async function registerOnEra(provider, wallet, registrar, confirmQuote) {
   if (exemption > 1n) throw Error('Invalid exemption response.');
   const fee = exemption ? 0n : await read(pricing,'0x5b9d2b61');
   if (!exemption && fee === 0n) throw Error('Invalid registration price.');
-  const quote = exemption ? 'US$0.00 (fee-exempt)' : 'US$10.00 (' + formatAmount(fee) + ' ETH)';
-  if (!await confirmQuote('Register this wallet for ' + quote + ', plus network gas?')) throw Error('Registration cancelled.');
+  const quote = [
+    'One-time NULLADIT messaging account registration',
+    'Registration fee: ' + (exemption ? 'US$0.00 (fee-exempt)' : 'US$10.00') + ' · ' + formatAmount(fee) + ' ETH',
+    ...(exemption ? [] : ['Fee recipient: Apesoft Canada (apesoft.eth)', 'Treasury address: ' + treasury]),
+    'Registration is valid across the NULLADIT network. Use this same wallet to chat through any third-party NULLADIT client without paying another network registration fee.',
+    'If you report this wallet as compromised, you will need to pay Apesoft Canada a new registration fee to register a replacement wallet.',
+    'Network: ZKsync Era. Network gas is additional.',
+    'Your wallet will show the registration contract as the transaction destination: ' + registrar
+  ].join('\n\n');
+  if (!await confirmQuote(quote)) throw Error('Registration cancelled.');
   await checkWallet();
   const deadline = Math.floor(Date.now()/1000) + 300;
   const hash = await provider.request({method:'eth_sendTransaction',params:[{

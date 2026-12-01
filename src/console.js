@@ -1,3 +1,5 @@
+import { bindMusicGrid } from './music-grid.js';
+let stopMusicGrid = () => {};
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -446,6 +448,7 @@ let walletContextTimer = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
+  <p>Already have a permanent NULLADIT account? You can sign in and chat with your registered wallet even if its ZKsync Era ETH balance is zero.</p>
   <p>For one-time setup, we recommend bridging about US$15 worth of ETH to your own wallet on ZKsync Era. The registration fee is US$10. Keep extra ETH on Ethereum mainnet for the bridge transaction fee.</p>
   <a href="https://portal.zksync.io/" target="_blank" rel="noopener noreferrer">Open the official ZKsync bridge ↗</a>
   <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
@@ -456,6 +459,7 @@ function confirmRegistrationQuote(message) {
   const form = document.createElement('form');
   form.method = 'dialog';
   const quote = document.createElement('p');
+  quote.className = 'payment-review-text';
   quote.textContent = message;
   const cancel = document.createElement('button');
   cancel.value = 'cancel';
@@ -1009,8 +1013,10 @@ function startLocalWalletAuth() {
 }
 
 export function renderConsole() {
+  stopMusicGrid();
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    stopMusicGrid = bindMusicGrid(document.querySelector(".auth-page"));
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
