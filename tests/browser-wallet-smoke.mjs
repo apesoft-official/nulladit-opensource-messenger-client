@@ -168,7 +168,7 @@ try{
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
   assert.equal(sent,1,'restoring history must not resubmit');
-  assert.equal(signed,4);
+  assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
