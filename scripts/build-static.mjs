@@ -47,6 +47,18 @@ if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.passwo
     parsedNode.search || parsedNode.hash) {
   throw new Error("NULLADIT_NODE_URL must be a clean HTTPS URL.");
 }
+const bootstrapOrigins = (process.env.NULLADIT_BOOTSTRAP_ORIGINS || nodeURL)
+  .split(',').map(value => value.trim()).filter(Boolean);
+if (!bootstrapOrigins.length || bootstrapOrigins.length > 4) {
+  throw new Error("Expected one to four bootstrap origins.");
+}
+for (const origin of bootstrapOrigins) {
+  const parsed = new URL(origin);
+  if (parsed.protocol !== "https:" || parsed.origin !== origin ||
+      parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("Bootstrap origins must be clean HTTPS origins.");
+  }
+}
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
@@ -65,7 +77,9 @@ if (registrar && !/^0x[0-9a-fA-F]{40}$/.test(registrar)) throw Error('Invalid me
 const configValue = JSON.stringify(nodeURL).replaceAll("<", "\\u003c");
 await writeFile(
   path.join(output, "nulladit-config.js"),
-  "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue + ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
+  "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue +
+  ", bootstrapOrigins: " + JSON.stringify(bootstrapOrigins) +
+  ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
 );
 
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
