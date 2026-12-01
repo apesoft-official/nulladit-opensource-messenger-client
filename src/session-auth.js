@@ -390,7 +390,7 @@ async function restoreExistingAccount(provider, wallet, identity) {
   };
 }
 
-export async function authenticateWallet(provider, wallet, { createAccount = false, accountName = '' } = {}) {
+export async function authenticateWallet(provider, wallet, { createAccount = false } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -400,16 +400,12 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   await ensureEra(provider, wallet);
 
-  const requested = accountName.trim().toLowerCase().replace(/\s+/g, '-');
-  const addressInput = ADDRESS.test(requested);
-  if (addressInput && requested !== wallet.toLowerCase()) throw new Error('Select the same wallet address in your wallet app.');
-  if (requested && !addressInput && (createAccount || !/^[a-z0-9_-]{3,32}$/.test(requested))) {
-    throw new Error('Enter your existing NULLADIT account name');
-  }
   const savedIdentities = await listIdentities();
   if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
-  const identities = addressInput ? [] : requested ? [requested] : savedIdentities;
+  const identities = savedIdentities;
 
+  // On a fresh browser, the gateway locates an existing account from the
+  // connected wallet. The user never has to type a public account name.
   const byWallet = !createAccount && identities.length === 0;
   let selected = null;
   let challenge = null;
@@ -433,24 +429,23 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    // A typed account name is not proof that this browser owns its device keys.
-    // Recovery is allowed only for an identity actually present in local storage.
-    const recoverable = requested && !addressInput && savedIdentities.includes(requested)
-      ? requested : !requested && identities.length === 1 ? identities[0] : '';
+    // Recovery is limited to an identity already saved in this browser.
+    const recoverable = identities.length === 1 ? identities[0] : '';
     if (recoverable) {
       return restoreExistingAccount(provider, wallet, recoverable);
     }
-    if (byWallet) throw new Error('The node did not accept wallet-address sign-in. You can also enter your existing NULLADIT account name.');
-    if (requested) throw new Error('The node did not accept this account name and wallet. Check both and try again.');
-    if (!identities.length) {
-      throw new Error('No messaging identity is saved in this browser. Enter your existing account name below to request a wallet signature.');
+    if (byWallet) {
+      throw new Error('This wallet was not matched to a messaging account. Check that you connected the wallet used at registration and try again. No sign-in challenge was issued.');
     }
-    throw new Error('The gateway rejected the saved messaging identities for this wallet. Select the wallet address used at registration. No signing challenge was issued.');
+    if (!identities.length) {
+      throw new Error('No messaging account was found for this wallet. Choose Create account only if you want to register a new account.');
+    }
+    throw new Error('The gateway rejected the saved messaging identities for this wallet. Check the connected wallet and try again. No signing challenge was issued.');
   }
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  let walletOnly = byWallet || !savedIdentities.includes(selected);
+  const walletOnly = byWallet || !savedIdentities.includes(selected);
   const record = walletOnly ? null : await loadIdentity(selected);
   if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerOnEra} from '../src/registration-payment.js';
-const wallet = '0x'+'1'.repeat(40), registrar='0x'+'2'.repeat(40);
+const wallet = '0x'+'1'.repeat(40), registrar='0x18918563bf8876db7951321ee5ef7318d8685706';
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0');
 for(const exempt of [false,true]) test('registration and retry, exemption '+exempt, async()=>{
   const storage=new Map();
   globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   let sends=0,finalized=false;
   const provider={request:async({method,params})=>{
-    if(method==='eth_getCode') return '0x1234';
+    if(method==='eth_getCode') return '0x6000';
     if(method==='eth_accounts') return [wallet];
     if(method==='eth_chainId') return '0x144';
     if(method==='eth_getTransactionReceipt') return null;
@@ -19,11 +19,13 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
     }
     assert.equal(method,'eth_call');
     if (!finalized && params[1] === 'finalized') return '0x';
-    const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':Number(finalized),'0x398daa85':Number(exempt),'0x5b9d2b61':500};
+    const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x4ce27318':10,'0x38463969':Number(finalized),'0x398daa85':Number(exempt),'0x5b9d2b61':500};
     return encode(values[params[0].data.slice(0,10)]);
   }};
-  const start=()=>registerOnEra(provider,wallet,registrar,()=>true);
+  let quote; const start=()=>registerOnEra(provider,wallet,value=>{quote=value;return true;});
   await assert.rejects(start(),/submitted/);
+  assert.equal(quote.registrar,registrar);assert.equal(quote.treasury,'0x36d65a0c504ff318be9ee6c04531d2ebc8217906');
+  assert.equal(quote.usd,exempt?'US$0.00 · fee-exempt':'US$10.00');
   await assert.rejects(start(),/awaiting confirmation/);
   finalized=true;await start();assert.equal(sends,1);
 });

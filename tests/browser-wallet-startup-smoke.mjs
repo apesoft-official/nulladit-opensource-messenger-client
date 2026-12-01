@@ -85,10 +85,7 @@ async function runStartupFlow({ remembered }) {
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
 
     for (const tab of ['messages','contacts','my-node']) assert.equal(await page.locator('[data-tab="'+tab+'"]').count(), 1);
-    assert.equal(localSignatures.length, 1, 'startup must request exactly one local wallet signature');
-    assert.match(localSignatures[0].message, /Action: Unlock this browser console/);
-    assert.match(localSignatures[0].message, /No transaction or payment is requested/);
-    assert.equal(verifyMessage(localSignatures[0].message, localSignatures[0].signature).toLowerCase(), wallet.address.toLowerCase());
+    assert.equal(localSignatures.length, 0, 'gateway outage must not trigger a local-only signature');
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
@@ -97,9 +94,9 @@ async function runStartupFlow({ remembered }) {
     await page.locator('#create-messaging-account').click();
     await page.getByText(/Account creation incomplete:/).waitFor();
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge','/setup/challenge'], 'only explicit account creation requests a setup challenge');
-    assert.equal(localSignatures.length, 1, 'unavailable challenge must not trigger another signature');
+    assert.equal(localSignatures.length, 0, 'unavailable setup challenge must not trigger a signature');
     assert.deepEqual(errors, []);
-    console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, local signature verified, gateway failure stayed fail-closed`);
+    console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, no signature without a gateway challenge, gateway failure stayed fail-closed`);
   } catch (error) {
     console.error('UI state:', await page.locator('body').innerText());
     console.error('Errors:', errors);
