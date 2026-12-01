@@ -200,8 +200,7 @@ test('keeps explicitly shared audio local and active across view changes until s
       lineTo(x, y) {
         gridCoordinates.push([x, y]);
         if (pathStart?.[0] === 0 && x > 0) {
-          const rowBase = Math.round(pathStart[1] / 24) * 24;
-          horizontalWobbles.push(Math.abs(y - rowBase));
+          horizontalWobbles.push(Math.abs(y - pathStart[1]));
         }
       },
       stroke() { strokeWidths.push(this.lineWidth); },
