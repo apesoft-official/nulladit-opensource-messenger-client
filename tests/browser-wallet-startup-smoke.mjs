@@ -94,7 +94,7 @@ async function runStartupFlow({ remembered }) {
     await page.locator('#create-messaging-account').click();
     await page.getByText(/Account creation incomplete:/).waitFor();
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge','/setup/challenge'], 'only explicit account creation requests a setup challenge');
-    assert.equal(localSignatures.length, 1, 'unavailable challenge must not trigger another signature');
+    assert.equal(localSignatures.length, 0, 'unavailable setup challenge must not trigger a signature');
     assert.deepEqual(errors, []);
     console.log(`PASS startup wallet flow: wallet=${kind}, remembered=${remembered}, no signature without a gateway challenge, gateway failure stayed fail-closed`);
   } catch (error) {
