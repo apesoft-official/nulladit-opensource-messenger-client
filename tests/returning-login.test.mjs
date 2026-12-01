@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], rejectNamed=false, status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
@@ -21,6 +21,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, exp
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
       if(status!==200)return response({},status);
+      if(rejectNamed && body.identity!==undefined)return response({},403);
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
@@ -84,7 +85,7 @@ test('wallet switch during signature blocks login',async()=>{const f=await fixtu
 test('wallet switch during login revokes returned session',async()=>{const f=await fixture({changeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
 test('network switch to Era preserves existing login',async()=>{const f=await fixture({initialChain:'0x1'});assert.equal((await f.auth(f.provider,A)).identity,'alice');});
 test('explicit creation cannot replace matched account',async()=>{const f=await fixture();await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.equal(f.signs(),0);});
-test('only explicit creation reaches setup for missing identities',async()=>{const f=await fixture({identities:[]});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/setup\/challenge/);assert.deepEqual(f.calls,['/setup/challenge']);});
+test('only explicit creation reaches setup for missing identities',async()=>{const f=await fixture({identities:[],status:403});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/setup\/challenge/);assert.deepEqual(f.calls,['/wallet/login/challenge','/setup/challenge']);});
 test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
 test('session for different account is rejected without setup',async()=>{const f=await fixture({wrongSessionIdentity:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
 
@@ -133,8 +134,19 @@ test('wallet lookup rejection never asks for an account name or signs', async ()
 });
 
 test('wallet sign-in opens chat when the authenticated identity has local keys', async () => {
-  const f = await fixture();
+  const f = await fixture({rejectNamed:true});
   const result = await f.auth(f.provider, A);
   assert.equal(result.identity, 'alice');
   assert.equal(result.walletOnly, false);
+});
+
+test('fresh browser explicit creation rejects existing wallet binding without signing',async()=>{
+  const f=await fixture({identities:[]});
+  await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);
+});
+test('rejected saved identity cannot initiate setup recovery',async()=>{
+  const f=await fixture({status:403});
+  await assert.rejects(f.auth(f.provider,A),/not matched/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);assert.equal(f.signs(),0);
 });
