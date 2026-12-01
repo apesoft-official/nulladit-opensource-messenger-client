@@ -143,7 +143,7 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.locator('#lock-setup-name').click();
-  await page.locator('.chat-panel').waitFor();
+  await page.getByRole('heading',{name:'Messaging is temporarily disabled'}).waitFor();
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
   await page.locator('#show-key').click();
@@ -158,12 +158,11 @@ try{
   await page.getByRole('button',{name:'Approve contact'}).click();
   await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
   await page.locator('[data-tab=messages]').click();
-  await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
-  await page.getByRole('button',{name:'Send',exact:true}).click();
-  await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
-  await page.locator('#refresh-inbox').click();
-  await page.getByText('Inbox refreshed',{exact:true}).waitFor();
-  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,2);
+  await page.getByRole('heading',{name:'Messaging is temporarily disabled'}).waitFor();
+  assert.equal(await page.locator('#composer, #refresh-inbox').count(),0);
+  assert.equal(requests.includes('/submit'),false);
+  assert.equal(requests.includes('/inbox'),false);
+  assert.equal(approved,true);assert.equal(sent,0);assert.equal(signed,2);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -180,15 +179,14 @@ try{
   await page.locator('#connect-and-authenticate').click();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
   await page.locator('#connect-node').click();
-  await page.locator('.chat-panel').waitFor();
+  await page.getByRole('heading',{name:'Messaging is temporarily disabled'}).waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
-  await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
-  assert.equal(sent,1,'restoring history must not resubmit');
+  assert.equal(await page.locator('#composer, #refresh-inbox').count(),0);
+  assert.equal(sent,0,'messaging gate must not submit or restore an insecure message');
   assert.equal(signed,3,'one login challenge signature is added on return');
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
@@ -196,5 +194,5 @@ try{
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('Browser wallet signatures, local whitelist, tabs, balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
+  console.log('Browser wallet authentication, local whitelist, balances, setup, fail-closed messaging, withdrawal and account invalidation passed');
 }catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
