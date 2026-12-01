@@ -781,15 +781,9 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
+    // Use the standard EIP-1193 account request. Coinbase Wallet does not
+    // implement MetaMask's optional wallet_requestPermissions method; the
+    // standard request itself handles wallet consent and account selection.
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -798,11 +792,6 @@ async function connectBrowserWallet() {
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
       throw new Error('Wallet did not provide a valid address');
     }
-
-    if (!accountPickerAvailable && !window.confirm(
-      'Connect NULLADIT with this address?\n' + wallet +
-      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
-    )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
