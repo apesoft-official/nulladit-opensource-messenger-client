@@ -132,17 +132,14 @@ try{
   await page.locator('[data-tab=contacts]').click();
   await page.getByRole('button',{name:'Check my contacts'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
-  assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  await page.getByText('Wallet added locally',{exact:true}).waitFor();
-  await page.locator('[data-remove-wallet]').click();
-  await page.getByText('Local approval removed',{exact:true}).waitFor();
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  page.once('dialog',d=>d.accept());await page.locator('#clear-local-whitelist').click();
-  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Wallet to whitelist').count(),0,'local preferences must remain gated until the contact session is authenticated');
+  assert.equal(await page.locator('#contact-form, #refresh-inbox').count(),0);
+  await page.getByRole('button',{name:'Check my contacts'}).click();
+  await page.getByText(/Contact check incomplete:/).waitFor();
+  assert.equal(signed,0,'a rejected contact-session challenge must not request a signature');
+  assert.equal(requests.includes('/contacts'),false,'no contact reads before authentication');
+  assert.equal(requests.includes('/inbox'),false,'no inbox reads from an unauthenticated contact check');
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
@@ -200,6 +197,38 @@ try{
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
   await page.locator('#approval-status').getByText('No saved messaging contacts.',{exact:true}).waitFor();
+  // Local preferences now live in a collapsed section after authentication.
+  // Each local-tool mutation rerenders the page and may collapse that section.
+  const openLocalPreferences=async()=>{
+    const summary=page.getByText('Local wallet preferences',{exact:true});
+    await summary.waitFor();
+    if(!await summary.evaluate(el=>el.parentElement.open)) await summary.click();
+    await page.getByLabel('Wallet to whitelist').waitFor();
+  };
+  const beforeLocalSignatures=signed;
+  await openLocalPreferences();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  await page.getByText('Wallet added locally',{exact:true}).waitFor();
+  await page.locator('[data-remove-wallet]').click();
+  await openLocalPreferences();
+  await page.getByText('Local approval removed',{exact:true}).waitFor();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  const pendingClear=page.waitForEvent('dialog');
+  const clearClick=page.locator('#clear-local-whitelist').click();
+  const clearDialog=await pendingClear;
+  assert.match(clearDialog.message(),/Delete all locally saved wallet approvals/);
+  await clearDialog.accept();
+  await clearClick;
+  await openLocalPreferences();
+  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
+  assert.equal(signed,beforeLocalSignatures,'local preferences must not request a wallet signature');
+  assert.equal(approved,false,'local preferences must not authorize network contacts');
+  assert.equal(sent,0,'local preferences must not submit messages');
+  assert.equal(withdrawals,0,'local preferences must not withdraw network approvals');
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   await page.locator('#show-key').click();
