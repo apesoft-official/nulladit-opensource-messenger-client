@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { requirePinnedRegistry } from '../src/registry-pin.js';
+import { NulladitClient, MESSAGING_SECURITY_READY } from '../src/api.js';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
@@ -147,4 +148,13 @@ test('local enrollment registry address must match the independent pin', () => {
   assert.throws(() => requirePinnedRegistry(pinned, '0x2234567890123456789012345678901234567890'));
   assert.throws(() => requirePinnedRegistry(undefined, pinned));
   assert.throws(() => requirePinnedRegistry(pinned, 'malformed'));
+});
+
+
+test('unreviewed messaging fails closed before network or crypto operations', async () => {
+  assert.equal(MESSAGING_SECURITY_READY, false);
+  const client = new NulladitClient('https://node.example', 'alice', {});
+  await assert.rejects(client.send('bob', 'key', 'private message'), /Messaging is disabled/);
+  await assert.rejects(client.inbox(), /Messaging is disabled/);
+  await assert.rejects(client.decrypt({}), /Messaging is disabled/);
 });
