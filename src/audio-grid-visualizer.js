@@ -43,6 +43,8 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
   let frequencyData = null;
   let smoothedFrequencyData = null;
   let smoothedEnergy = 0;
+  let smoothedVoiceEnergy = 0;
+  const logoLink = root.querySelector('.brand-home');
   let smoothedBass = 0;
   let visualPulse = 0;
   let lastDrawTime = performance.now();
@@ -85,6 +87,8 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     frequencyData = null;
     smoothedFrequencyData = null;
     smoothedEnergy = 0;
+    smoothedVoiceEnergy = 0;
+    logoLink?.style.setProperty('--loon-beak-open', '0');
     smoothedBass = 0;
     previousEnergy = 0;
     if (activeAudioUI) {
@@ -113,6 +117,18 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
         smoothedFrequencyData = new Float32Array(analyser.frequencyBinCount);
       }
       analyser.getByteFrequencyData(frequencyData);
+      // Approximate a singing beak from local midrange energy. This is not
+      // speech recognition and never extracts, stores, or sends lyrics.
+      const binWidth = audioContext.sampleRate / analyser.fftSize;
+      const firstVoiceBin = Math.max(1, Math.floor(300 / binWidth));
+      const lastVoiceBin = Math.min(frequencyData.length - 1, Math.ceil(3000 / binWidth));
+      let voiceEnergy = 0;
+      for (let i = firstVoiceBin; i <= lastVoiceBin; i += 1) voiceEnergy += frequencyData[i] / 255;
+      voiceEnergy /= Math.max(1, lastVoiceBin - firstVoiceBin + 1);
+      const voiceEasing = 1 - Math.exp(-deltaMs / (voiceEnergy > smoothedVoiceEnergy ? 55 : 130));
+      smoothedVoiceEnergy += (voiceEnergy - smoothedVoiceEnergy) * voiceEasing;
+      const beakOpen = Math.max(0, Math.min(1, (smoothedVoiceEnergy - 0.06) * 3.2));
+      logoLink?.style.setProperty('--loon-beak-open', beakOpen.toFixed(3));
       const bassLimit = Math.min(9, frequencyData.length);
       for (let i = 1; i < bassLimit; i += 1) energy += frequencyData[i] / 255;
       energy /= Math.max(1, bassLimit - 1);
@@ -295,7 +311,7 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
       );
       button.textContent = 'Stop music response';
       button.setAttribute('aria-pressed', 'true');
-      status.textContent = 'Responding to shared audio locally. Audio is not recorded or sent.';
+      status.textContent = 'Responding to shared audio locally; the loon’s beak follows midrange sound. Lyrics are not transcribed. Audio is not recorded or sent.';
       if (!animationFrame) animationFrame = requestAnimationFrame(draw);
     } catch (error) {
       stopAudio(error?.name === 'NotAllowedError'
