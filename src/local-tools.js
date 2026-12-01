@@ -1,8 +1,10 @@
 // Local-only wallet contact preferences. Never used as network authorization.
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const TOKEN = '0x332a8e2CeE5398D52616fCABd87966010C5A7a82';
-let feedback='', busy=false, balances=null, generation=0;
-export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; }
+const TOKEN_SYMBOL = 'NULL22';
+const TOKEN_DECIMALS = 18;
+let feedback='', busy=false, balances=null, balanceWallet='', generation=0;
+export function resetLocalTools(){ generation++; feedback=''; busy=false; balances=null; balanceWallet=''; }
 export function normalizeWallet(value){ if(typeof value!=='string'||!ADDRESS.test(value.trim()))throw Error('Enter a valid EVM wallet address');return value.trim().toLowerCase(); }
 const storageKey=wallet=>'nulladit:local-whitelist:v1:324:'+normalizeWallet(wallet);
 function read(wallet){
@@ -23,9 +25,78 @@ export function whitelistView(state,esc){
   ${list.length?'<button id="clear-local-whitelist" class="secondary">Clear all local approvals</button>':'<p>No locally whitelisted wallets yet.</p>'}
   </article><article class="card"><h3>Mutual approval</h3><p>Automatic added-you-back status requires an authenticated shared contact service. Until that service is available, reciprocal approval stays unknown. Local additions never unlock messaging.</p></article></div>`;
 }
-export function formatAmount(value){const n=BigInt(value);if(n<0n)throw Error('Invalid balance');const base=10n**18n;return String(n/base)+'.'+String(n%base).padStart(18,'0').replace(/0+$/,'').padEnd(1,'0');}
+export function formatAmount(value, decimals=18){
+  const n=BigInt(value);
+  if(n<0n||!Number.isInteger(decimals)||decimals<0||decimals>36)throw Error('Invalid balance');
+  const base=10n**BigInt(decimals), whole=n/base;
+  if(decimals===0)return String(whole);
+  const fraction=String(n%base).padStart(decimals,'0').replace(/0+$/,'');
+  return fraction?String(whole)+'.'+fraction:String(whole);
+}
+
+function decodeAbiString(value){
+  if(typeof value!=='string'||!/^0x[0-9a-fA-F]+$/.test(value)||value.length%2!==0)throw Error('Token metadata unavailable');
+  const bytes=Uint8Array.from(value.slice(2).match(/.{2}/g)||[],part=>parseInt(part,16));
+  if(bytes.length===32)return new TextDecoder().decode(bytes).replace(/\0+$/,'');
+  if(bytes.length<64)throw Error('Token metadata unavailable');
+  const offset=Number(BigInt('0x'+Array.from(bytes.slice(0,32),b=>b.toString(16).padStart(2,'0')).join('')));
+  if(!Number.isSafeInteger(offset)||offset+32>bytes.length)throw Error('Token metadata unavailable');
+  const length=Number(BigInt('0x'+Array.from(bytes.slice(offset,offset+32),b=>b.toString(16).padStart(2,'0')).join('')));
+  if(!Number.isSafeInteger(length)||length<0||offset+32+length>bytes.length)throw Error('Token metadata unavailable');
+  return new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(offset+32,offset+32+length));
+}
+
+function resultHex(value){
+  if(typeof value!=='string'||!/^0x[0-9a-fA-F]+$/.test(value))throw Error('Wallet RPC returned invalid data');
+  return value;
+}
+
+export async function readWalletBalances(provider,wallet){
+  const address=normalizeWallet(wallet);
+  const chain=await provider.request({method:'eth_chainId'});
+  if(typeof chain!=='string'||Number.parseInt(chain,16)!==324)throw Error('ZKsync Era wallet required');
+  const accounts=await provider.request({method:'eth_accounts'});
+  if(!Array.isArray(accounts)||!accounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Connected account changed');
+  const block=resultHex(await provider.request({method:'eth_blockNumber'}));
+  const blockNumber=BigInt(block);
+  if(blockNumber<=0n)throw Error('Wallet RPC returned an invalid block');
+  const blockTag='0x'+blockNumber.toString(16);
+  const [code,ethRaw,symbolRaw,decimalsRaw]=await Promise.all([
+    provider.request({method:'eth_getCode',params:[TOKEN,blockTag]}),
+    provider.request({method:'eth_getBalance',params:[address,blockTag]}),
+    provider.request({method:'eth_call',params:[{to:TOKEN,data:'0x95d89b41'},blockTag]}),
+    provider.request({method:'eth_call',params:[{to:TOKEN,data:'0x313ce567'},blockTag]})
+  ]);
+  if(typeof code!=='string'||!/^0x[0-9a-fA-F]+$/.test(code)||code==='0x')throw Error('NULL22 contract is unavailable on this network');
+  const symbol=decodeAbiString(resultHex(symbolRaw));
+  const decimalsValue=BigInt(resultHex(decimalsRaw));
+  if(symbol!==TOKEN_SYMBOL||decimalsValue!==BigInt(TOKEN_DECIMALS))throw Error('NULL22 contract identity could not be verified');
+  const tokenRaw=resultHex(await provider.request({method:'eth_call',params:[{to:TOKEN,data:'0x70a08231'+address.slice(2).padStart(64,'0')},blockTag]}));
+  if(tokenRaw.length!==66)throw Error('NULL22 contract returned invalid balance data');
+  const [finalChain,finalAccounts]=await Promise.all([
+    provider.request({method:'eth_chainId'}),provider.request({method:'eth_accounts'})
+  ]);
+  if(Number.parseInt(finalChain,16)!==324||!Array.isArray(finalAccounts)||!finalAccounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Wallet changed during balance lookup');
+  return {
+    eth:formatAmount(BigInt(resultHex(ethRaw))),
+    token:formatAmount(BigInt(tokenRaw),TOKEN_DECIMALS),
+    block:blockNumber.toString(),
+    checkedAt:new Date().toISOString(),
+    contract:TOKEN
+  };
+}
+
 export function walletReadsView(state,esc){
-  return `<article class="card local-tools"><h3>Live ZKsync Era balances</h3><p>Read-only wallet RPC. No transaction or signature required.</p><p>ETH: <strong>${esc(balances?.eth??'Not checked')}</strong></p><p>NULL22: <strong>${esc(balances?.token??'Not checked')}</strong></p><button id="read-balances" ${busy?'disabled':''}>${busy?'Reading…':'Refresh balances'}</button><p role="status">${esc(feedback)}</p></article>`;
+  const value=balances&&balanceWallet===state.wallet?.toLowerCase()?balances:null;
+  return `<div class="card-grid two wallet-balance-grid">
+    <article class="card balance"><span>ETH · ZKsync Era</span><strong>${esc(value?.eth??'Not checked')}</strong><small>Native balance · chain 324</small></article>
+    <article class="card balance"><span>NULL22</span><strong>${esc(value?.token??'Not checked')}</strong><small>ERC-20 balance · verified symbol and decimals</small></article>
+  </div><article class="card local-tools"><h3>Live wallet balances</h3>
+    <p>Read-only values from the connected wallet RPC, sampled at one ZKsync Era block. No signature or transaction is requested.</p>
+    <button id="read-balances" ${busy?'disabled':''}>${busy?'Reading…':'Refresh balances'}</button>
+    <p role="status">${esc(feedback|| (value?`Block ${value.block} · checked ${value.checkedAt}`:'Balances have not been checked.'))}</p>
+    <small>NULL22 contract: ${esc(TOKEN)}. If the provider cannot verify the network and contract metadata, the balance remains unavailable rather than showing zero.</small>
+  </article>`;
 }
 export function bindLocalTools(state,render){
   document.querySelector('#wallet-whitelist-form')?.addEventListener('submit',event=>{
@@ -39,21 +110,19 @@ export function bindLocalTools(state,render){
   document.querySelectorAll('[data-remove-wallet]').forEach(button=>button.addEventListener('click',()=>{
     try{const wallet=normalizeWallet(state.wallet);write(wallet,read(wallet).filter(x=>x!==button.dataset.removeWallet));feedback='Local approval removed';}catch(e){feedback=e.message;}render();
   }));
-  document.querySelector('#read-balances')?.addEventListener('click',async()=>{
-    if(busy)return;const wallet=normalizeWallet(state.wallet), attempt=++generation, provider=state.walletProvider;
+  const read=async()=>{
+    if(busy||!state.wallet)return;let wallet;
+    try{wallet=normalizeWallet(state.wallet);}catch(e){feedback=e.message;render();return;}
+    const attempt=++generation,provider=state.walletProvider;
     const active=()=>attempt===generation&&state.wallet?.toLowerCase()===wallet;
     busy=true;feedback='';balances=null;render();
     try{
-      if(!provider?.request||Number.parseInt(await provider.request({method:'eth_chainId'}),16)!==324)throw Error('ZKsync Era wallet required');
-      const accounts=await provider.request({method:'eth_accounts'});if(!accounts.some(x=>x.toLowerCase()===wallet))throw Error('Connected account changed');
-      const [eth,token]=await Promise.allSettled([
-        provider.request({method:'eth_getBalance',params:[wallet,'latest']}),
-        provider.request({method:'eth_call',params:[{to:TOKEN,data:'0x70a08231'+wallet.slice(2).padStart(64,'0')},'latest']})
-      ]);
-      if(Number.parseInt(await provider.request({method:'eth_chainId'}),16)!==324)throw Error('Wallet network changed');
-      const decode=(r,strict)=>r.status==='fulfilled'&&(strict?/^0x[0-9a-fA-F]{64}$/:/^0x[0-9a-fA-F]+$/).test(r.value)?formatAmount(r.value):'Unavailable';
-      if(active()){balances={eth:decode(eth,false),token:decode(token,true)};feedback='Read from connected wallet RPC; unavailable values are not zero.';}
-    }catch(e){if(active())feedback=e.message||'Balance lookup failed';}
+      if(!provider?.request)throw Error('Connected wallet provider unavailable');
+      const value=await readWalletBalances(provider,wallet);
+      if(active()){balances=value;balanceWallet=wallet;feedback='Both values were read at the same verified ZKsync Era block.';}
+    }catch(e){if(active()){balances=null;balanceWallet='';feedback=e.message||'Balance lookup failed';}}
     finally{if(active()){busy=false;render();}}
-  });
+  };
+  document.querySelector('#read-balances')?.addEventListener('click',()=>void read());
+  if(state.tab==='wallet'&&state.wallet&&!balances&&!busy)void read();
 }
