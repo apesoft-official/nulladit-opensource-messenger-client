@@ -30,9 +30,7 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
     if(method==='eth_sendTransaction') {
-      assert.equal(params[0].to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
-      assert.equal(BigInt(params[0].value),0n);
-      assert.ok(params[0].data.startsWith('0xd66d6c10'));
+      window.__registrationTransaction=params[0];
       window.__registrationPaid=true;
       return '0x'+'e'.repeat(64);
     }
@@ -125,7 +123,11 @@ try{
   await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration submitted/).waitFor();
-  assert.equal(await page.evaluate(()=>window.__registrationPaid),true);
+  const registrationTransaction=await page.evaluate(()=>({paid:window.__registrationPaid,transaction:window.__registrationTransaction}));
+  assert.equal(registrationTransaction.paid,true);
+  assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
+  assert.equal(BigInt(registrationTransaction.transaction.value),0n);
+  assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.locator('#lock-setup-name').click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
