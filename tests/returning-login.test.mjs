@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -15,7 +15,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     if(method==='eth_accounts')return [wallet];
     if(method==='wallet_requestPermissions'){permissionRequests++;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_requestAccounts'){authorizationRequests++;return [wallet];}
-    if(method==='personal_sign'){signs++;if(unauthorizedFirstSign&&signs===1)throw Object.assign(new Error('not authorized'),{code:4100});if(changeAfterSign)wallet=B;if(expireDuringSign)offset=121000;return 'synthetic-signature';}
+    if(method==='personal_sign'){signs++;if(unauthorizedFirstSign&&signs===1){if(unauthorizedShape==='nested')throw Object.assign(new Error('Internal JSON-RPC error.'),{code:-32603,data:{originalError:{code:4100,message:'The requested account and/or method has not been authorized by the user.'}}});if(unauthorizedShape==='message')throw new Error('The requested account and/or method has not been authorized by the user.');throw Object.assign(new Error('not authorized'),{code:4100});}if(changeAfterSign)wallet=B;if(expireDuringSign)offset=121000;return 'synthetic-signature';}
     throw Error(method);
   }};
   const fetch=async(url, options)=>{
@@ -85,6 +85,8 @@ test('wrong connected wallet fails before challenge',async()=>{const f=await fix
 test('wallet switch during signature blocks login',async()=>{const f=await fixture({changeAfterSign:true});await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,['/wallet/login/challenge']);});
 test('MetaMask authorization error refreshes account permission and retries once',async()=>{const f=await fixture({unauthorizedFirstSign:true});const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(f.signs(),2);assert.equal(f.permissionRequests(),1);assert.equal(f.authorizationRequests(),1);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
 test('Coinbase authorization recovery avoids unsupported permission method',async()=>{const f=await fixture({unauthorizedFirstSign:true,isMetaMask:false});const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(f.signs(),2);assert.equal(f.permissionRequests(),0);assert.equal(f.authorizationRequests(),1);});
+test('nested MetaMask 4100 error refreshes permission',async()=>{const f=await fixture({unauthorizedFirstSign:true,unauthorizedShape:'nested'});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.permissionRequests(),1);assert.equal(f.signs(),2);});
+test('MetaMask authorization message without a code refreshes permission',async()=>{const f=await fixture({unauthorizedFirstSign:true,unauthorizedShape:'message'});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.permissionRequests(),1);assert.equal(f.signs(),2);});
 test('wallet switch during login revokes returned session',async()=>{const f=await fixture({changeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
 test('network switch to Era preserves existing login',async()=>{const f=await fixture({initialChain:'0x1'});assert.equal((await f.auth(f.provider,A)).identity,'alice');});
 test('explicit creation cannot replace matched account',async()=>{const f=await fixture();await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.equal(f.signs(),0);});
