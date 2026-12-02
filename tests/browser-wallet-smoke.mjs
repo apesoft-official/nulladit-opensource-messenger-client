@@ -220,9 +220,40 @@ try{
 
   await page.locator('#lock-setup-name').click();
   await readButton.click();
+  const invalidatedReview = await page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open][aria-labelledby="registration-payment-title"]');
+    const utterance = window.testPlayback.spoken.at(-1);
+    utterance.onboundary({ name: 'word', charIndex: 0 });
+    window.testAccountChange();
+    return {
+      open: dialog.open,
+      cancelled: window.testPlayback.cancelled,
+      highlighted: CSS.highlights.has('nulladit-registration-word'),
+      requestedPayment: Boolean(window.__registrationTransaction),
+    };
+  });
+  assert.deepEqual(invalidatedReview, { open: false, cancelled: 3, highlighted: false, requestedPayment: false });
+  await page.getByText('Wallet account changed. Sign in again.', { exact: true }).waitFor();
+  assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByRole('button',{name:'Register this wallet'}).click();
+  await page.locator('#lock-setup-name').click();
+  await readButton.click();
+  await page.evaluate(() => window.testAccountChange(false));
+  await page.getByText('Wallet changed or disconnected. Sign in again.', { exact: true }).waitFor({ timeout: 6000 });
+  assert.equal(await paymentReview.count(), 0);
+  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 4);
+  assert.equal(await page.evaluate(() => Boolean(window.__registrationTransaction)), false);
+
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByRole('button',{name:'Register this wallet'}).click();
+  await page.locator('#lock-setup-name').click();
+  await readButton.click();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration submitted/).waitFor();
-  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 3);
+  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 5);
   const registrationTransaction=await page.evaluate(()=>({paid:window.__registrationPaid,transaction:window.__registrationTransaction}));
   assert.equal(registrationTransaction.paid,true);
   assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
@@ -249,7 +280,7 @@ try{
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
-  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,2);
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,4);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -267,7 +298,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('.chat-panel').waitFor();
-  assert.equal(signed,3,'connecting a registered wallet immediately requests its challenge signature');
+  assert.equal(signed,5,'connecting a registered wallet immediately requests its challenge signature');
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
@@ -277,7 +308,7 @@ try{
   await page.locator('[data-tab=wallet]').evaluate(button => button.click());
   await page.getByText(/Era block 4660|NULL22 contract identity could not be verified/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
-  assert.equal(signed,3,'one login challenge signature is added on return');
+  assert.equal(signed,5,'one login challenge signature is added on return');
   await page.locator('[data-tab=contacts]').evaluate(button => button.click());
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#withdraw-contact').click();

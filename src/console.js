@@ -499,6 +499,7 @@ const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
+let registrationAttempt = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
@@ -508,7 +509,8 @@ const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync E
   <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
 
 
-function confirmRegistrationQuote(quote) {
+function confirmRegistrationQuote(quote, signal) {
+  signal.throwIfAborted();
   const dialog = document.createElement('dialog');
   const form = document.createElement('form');
   form.method = 'dialog';
@@ -655,10 +657,16 @@ function confirmRegistrationQuote(quote) {
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
+    const cancelReview = () => {
+      dialog.close('cancel');
+      stopReading();
+    };
+    signal.addEventListener('abort', cancelReview, { once: true });
     dialog.addEventListener('close', () => {
+      signal.removeEventListener('abort', cancelReview);
       stopReading();
       dialog.remove();
-      resolve(dialog.returnValue === 'approve');
+      resolve(!signal.aborted && dialog.returnValue === 'approve');
     }, { once: true });
     dialog.showModal();
   });
@@ -796,6 +804,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   const token = state.session;
   const setupToken = state.setupToken;
   authGeneration++;
+  registrationAttempt?.abort();
   resetMessenger();
   resetLocalTools();
   state.setupToken = null;
@@ -1089,6 +1098,7 @@ async function connectNodeSession(createAccount = false) {
 }
 
 window.addEventListener('offline', () => {
+  registrationAttempt?.abort();
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
@@ -1349,14 +1359,17 @@ export function renderConsole() {
 
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
+        const { walletProvider: provider, wallet } = state;
+        const controller = new AbortController();
+        registrationAttempt = controller;
         try {
           {
-            await ensureEra(state.walletProvider, state.wallet);
+            await ensureEra(provider, wallet);
             if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
-            rememberSignedTransaction(state.wallet);
+            await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
             if (attempt !== authGeneration) return;
+            rememberSignedTransaction(wallet);
           }
           const result = await registerTesterAccount({
             provider: state.walletProvider,
@@ -1385,6 +1398,8 @@ export function renderConsole() {
               ? 'Wallet request cancelled. Your name is still available for this setup session.'
               : error?.message || 'Account setup failed.';
           renderConsole();
+        } finally {
+          if (registrationAttempt === controller) registrationAttempt = null;
         }
       });
     return;

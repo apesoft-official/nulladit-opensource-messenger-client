@@ -7,6 +7,8 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   const storage=new Map();
   globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   let sends=0,finalized=false;
+  const controller = new AbortController();
+  let invalidateBeforePayment = false;
   const provider={request:async({method,params})=>{
     if(method==='eth_getCode') return '0x6000';
     if(method==='eth_accounts') return [wallet];
@@ -18,10 +20,19 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
       sends++;return '0x'+'a'.repeat(64);
     }
     assert.equal(method,'eth_call');
+    if (invalidateBeforePayment && params[0].data === '0x7ce91411') controller.abort();
     if (!finalized && params[1] === 'finalized') return '0x';
     const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x4ce27318':10,'0x38463969':Number(finalized),'0x398daa85':Number(exempt),'0x5b9d2b61':500};
     return encode(values[params[0].data.slice(0,10)]);
   }};
+  await assert.rejects(registerOnEra(provider, wallet, () => {
+    invalidateBeforePayment = true;
+    return true;
+  }, controller.signal), { name: 'AbortError' });
+  assert.equal(sends, 0);
+  assert.equal(storage.size, 0);
+  invalidateBeforePayment = false;
+
   let quote; const start=()=>registerOnEra(provider,wallet,value=>{quote=value;return true;});
   await assert.rejects(start(),/submitted/);
   assert.equal(quote.registrar,registrar);assert.equal(quote.treasury,'0x36d65a0c504ff318be9ee6c04531d2ebc8217906');
