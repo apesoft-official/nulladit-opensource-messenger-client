@@ -6,6 +6,13 @@ review adapter whose gate exactly identifies the reviewed Aurora Passage
 candidate. The gate rejects signing or production authorization and rejects a
 different source revision. No runtime configuration enables it automatically.
 
+Each entry-point request must bind the manifest, passage session, both device
+IDs, direction, epoch, 64-slot schedule, 4,097-byte inner frame size, 4,113-byte
+outer frame size, a 32-byte hybrid key-confirmation value, and a confirmed
+`NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1` outer envelope with the correct source
+or recipient role. Missing confirmation, downgrade-sized frames, unexpected
+fields, and unconfirmed or wrong-role outer envelopes fail before delegation.
+
 The public seam delegates `sendHistoryTransfer` and `receiveHistoryTransfer` to
 an independently supplied implementation. It does not copy a private protocol
 implementation, invent a node endpoint, or grant node, governance, mining, or
