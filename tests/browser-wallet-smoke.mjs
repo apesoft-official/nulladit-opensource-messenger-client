@@ -182,6 +182,11 @@ try{
       healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:true,network_mode:'public'};
       await page.locator('#refresh-active-nodes').click();
       await page.getByText(/Identity, enrollment and eligibility remain unverified/).waitFor();
+      await page.getByText('Reports public mode; identity unverified',{exact:true}).waitFor();
+      healthResponse={service:'NULLADIT',status:'experimental-local-preview',node:'a'.repeat(64),node_enabled:true,network_mode:'public'};
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
+      assert.equal(await page.getByText('Reports public mode; identity unverified',{exact:true}).count(),0);
       healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:false,network_mode:'public'};
       await page.locator('#refresh-active-nodes').click();
       await page.getByText(/node runtime reports stopped/).waitFor();
