@@ -89,6 +89,8 @@ try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
+  assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+  await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
@@ -98,6 +100,8 @@ try{
   assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
+  assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+  await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').click();
   await page.getByRole('button',{name:'Check my contacts'}).waitFor();
@@ -176,6 +180,8 @@ try{
   const original=await readDeviceKey(), beforeReturn=requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
+  assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+  await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
   await page.locator('#connect-node').click();
