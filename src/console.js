@@ -132,11 +132,13 @@ function statusPill(text, tone = 'safe') {
 }
 
 function contactWhitelistView() {
-  if (!state.session && state.registrationReceipt && state.registrationReceipt.status !== 'failed') {
+  if (!state.session && (state.networkRegistered !== true || state.resumePaidSetup ||
+      (state.registrationReceipt && state.registrationReceipt.status !== 'failed'))) {
     return `<div class="content-page"><h2>My contacts</h2><article class="card">
-      <h3>Finish setting up Whitelist</h3>
+      <h3>${state.registrationReceipt ? 'Finish setting up Whitelist' : 'Set up contact access'}</h3>
       <p>Once your account is active, you can check approvals, add contacts, and share your public encryption key here.</p>
-      ${awaitingRegistrationReceipt() ? '' : messagingAction()}
+      <p role="status">${escapeHTML(state.walletError)}</p>
+      ${messagingAction()}
     </article></div>`;
   }
   if (!state.session) return `<div class="content-page"><h2>My contacts</h2>
@@ -1238,7 +1240,7 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
-        (state.registrationReceipt?.status === 'confirmed' && error?.walletOnlyLoginRejected))) {
+        error?.walletOnlyLoginRejected)) {
       state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
