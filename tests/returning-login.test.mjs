@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144', setupMode=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -31,7 +31,17 @@ async function fixture({identities=['alice'], failList=false, status=200, malfor
     }
     if(path==='/wallet/login'){if(loginStatusOnce!==200){const rejected=loginStatusOnce;loginStatusOnce=200;return response({},rejected);}if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token:invalidSessionToken?'invalid':token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return logoutFails?response({},503):response({revoked:true});
-    if(path==='/setup/challenge')return response({},403);
+    if(path==='/setup/challenge'){
+      if(!setupMode)return response({},403);
+      return response({nonce:setupMode==='arrayNonce'?[nonce]:nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+    }
+    if(path==='/setup/authenticate' && setupMode){
+      if(setupMode==='expired')offset=121000;
+      if(setupMode==='walletChange')wallet=B;
+      if(setupMode==='chainChange')chain='0x1';
+      return response({token:setupMode==='arrayToken'?[token]:token,wallet:setupMode==='wrongWallet'?B:A,expires});
+    }
+    if(path==='/setup/logout' && setupMode)return response({revoked:true});
     throw Error('Unexpected request '+path);
   };
   const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
@@ -310,5 +320,29 @@ for (const identities of [['alice'], []]) {
     await assert.rejects(f.lookup(A), /Invalid login challenge/);
     assert.equal(f.signs(), 0);
     assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+  });
+}
+
+test('explicit new-account setup accepts a valid current session',async()=>{
+  const f=await fixture({identities:[],setupMode:'valid'});
+  const result=await f.auth(f.provider,A,{createAccount:true});
+  assert.equal(result.needsRegistration,true);
+  assert.equal(result.setupToken,token);
+  assert.equal(f.signs(),1);
+  assert.deepEqual(f.calls,['/setup/challenge','/setup/authenticate']);
+});
+for(const [setupMode,pattern,signs,logout] of [
+  ['arrayNonce',/Invalid account-setup challenge/,0,false],
+  ['arrayToken',/Invalid account-setup session/,1,false],
+  ['expired',/Invalid account-setup session/,1,true],
+  ['walletChange',/Connected wallet changed/,1,true],
+  ['chainChange',/Switch to ZKsync Era/,1,true],
+  ['wrongWallet',/Invalid account-setup session/,1,true],
+]){
+  test('explicit setup rejects '+setupMode+' without proceeding to name selection',async()=>{
+    const f=await fixture({identities:[],setupMode});
+    await assert.rejects(f.auth(f.provider,A,{createAccount:true}),pattern);
+    assert.equal(f.signs(),signs);
+    assert.deepEqual(f.calls,['/setup/challenge',...(signs?['/setup/authenticate']:[]),...(logout?['/setup/logout']:[])]);
   });
 }
