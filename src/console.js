@@ -814,15 +814,6 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
@@ -832,10 +823,6 @@ async function connectBrowserWallet() {
       throw new Error('Wallet did not provide a valid address');
     }
 
-    if (!accountPickerAvailable && !window.confirm(
-      'Connect NULLADIT with this address?\n' + wallet +
-      '\nIf you intended another address, cancel and change the account connected to nulladit.org in your wallet.'
-    )) throw new Error('Wallet connection cancelled.');
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
@@ -890,13 +877,15 @@ function messagingAction() {
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
+  if (state.registrationReadError) {
+    return '<button id="retry-registration">Retry registration check</button>';
+  }
   const disabled = state.authBusy ? 'disabled' : '';
   const open = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
   if (state.networkRegistered && !state.resumePaidSetup) return open;
-  const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
+  const label = state.resumePaidSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  const retry = state.registrationReadError ? '<button id="retry-registration">Retry registration check</button>' : '';
-  return create + (state.resumePaidSetup ? '' : open) + retry;
+  return create;
 }
 
 async function connectNodeSession(createAccount = false) {
