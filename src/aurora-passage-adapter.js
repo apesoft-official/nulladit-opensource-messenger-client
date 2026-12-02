@@ -2,7 +2,7 @@ import { NulladitClient } from './api.js';
 
 export const AURORA_PASSAGE_REVIEW_PROFILE = Object.freeze({
   protocol: 'nulladit-aurora-passage-v1',
-  sourceRevision: '3f60d29c26af572068f763b0ad4e37f95eee975f',
+  sourceRevision: 'cc2c1d37492a66868873b63db0750f002e9ea646',
   mode: 'review-only',
 });
 
@@ -15,10 +15,10 @@ function exactObject(value, fields, label) {
 }
 
 const REQUEST_FIELDS = Object.freeze([
-  'protocol', 'manifestDigest', 'sessionId', 'sourceDevice',
+  'protocol', 'manifestDigest', 'freshnessDigest', 'archiveHead', 'sessionId', 'sourceDevice',
   'recipientDevice', 'direction', 'epoch', 'slots', 'innerFrameBytes',
-  'outerFrameBytes', 'expiresAt', 'hybridConfirmation', 'outerEnvelope',
-  'durableEpoch', 'payload',
+  'outerFrameBytes', 'expiresAt', 'stateObservedAt', 'freshnessChallenge',
+  'deviceApprovals', 'hybridConfirmation', 'outerEnvelope', 'durableEpoch', 'payload',
 ]);
 const OUTER_FIELDS = Object.freeze(['suite', 'version', 'role', 'confirmed']);
 const EPOCH_FIELDS = Object.freeze([
@@ -26,10 +26,42 @@ const EPOCH_FIELDS = Object.freeze([
   'consumeReservationOnFailure', 'tombstoneRequired',
 ]);
 const CHECKPOINT_FIELDS = Object.freeze(['id', 'next', 'slots', 'expiresAt']);
+const CHALLENGE_FIELDS = Object.freeze([
+  'version', 'nonce', 'issuedAt', 'expiresAt', 'passage', 'head',
+  'epochId', 'checkpoint', 'sourceDevice', 'recipientDevice',
+]);
+const APPROVALS_FIELDS = Object.freeze(['source', 'recipient']);
+const APPROVAL_FIELDS = Object.freeze(['role', 'manifestDigest', 'challenge', 'signature']);
+const HYBRID_FIELDS = Object.freeze([
+  'sourceIdentity', 'recipientIdentity', 'challenge', 'contextDigest',
+  'sourceConfirmation', 'recipientConfirmation',
+]);
 
 function hex(value, minimum, maximum = minimum) {
   return typeof value === 'string' && value.length >= minimum &&
     value.length <= maximum && /^[a-f0-9]+$/.test(value);
+}
+
+function sameChallenge(left, right) {
+  return CHALLENGE_FIELDS.every(name => left[name] === right[name]);
+}
+
+function validateChallenge(challenge, request) {
+  exactObject(challenge, CHALLENGE_FIELDS, 'Aurora freshness challenge');
+  if (challenge.version !== 1 || !hex(challenge.nonce, 64) ||
+      !Number.isSafeInteger(challenge.issuedAt) ||
+      !Number.isSafeInteger(challenge.expiresAt) ||
+      challenge.expiresAt <= challenge.issuedAt ||
+      challenge.expiresAt - challenge.issuedAt > 90 ||
+      challenge.passage !== request.sessionId || challenge.head !== request.archiveHead ||
+      challenge.epochId !== request.durableEpoch.checkpoint.id ||
+      challenge.checkpoint !== request.durableEpoch.checkpoint.next ||
+      challenge.sourceDevice !== request.sourceDevice ||
+      challenge.recipientDevice !== request.recipientDevice ||
+      challenge.expiresAt !== request.expiresAt ||
+      request.stateObservedAt < challenge.issuedAt) {
+    throw new Error('Invalid Aurora freshness challenge');
+  }
 }
 
 function validateRequest(request, role) {
@@ -38,8 +70,17 @@ function validateRequest(request, role) {
   exactObject(request.durableEpoch, EPOCH_FIELDS, 'Aurora durable epoch');
   exactObject(request.durableEpoch.checkpoint, CHECKPOINT_FIELDS,
     'Aurora durable epoch checkpoint');
+  exactObject(request.deviceApprovals, APPROVALS_FIELDS, 'Aurora device approvals');
+  exactObject(request.deviceApprovals.source, APPROVAL_FIELDS, 'Aurora source approval');
+  exactObject(request.deviceApprovals.recipient, APPROVAL_FIELDS, 'Aurora recipient approval');
+  exactObject(request.hybridConfirmation, HYBRID_FIELDS, 'Aurora hybrid confirmation');
+  validateChallenge(request.freshnessChallenge, request);
+  validateChallenge(request.deviceApprovals.source.challenge, request);
+  validateChallenge(request.deviceApprovals.recipient.challenge, request);
+  validateChallenge(request.hybridConfirmation.challenge, request);
   if (request.protocol !== AURORA_PASSAGE_REVIEW_PROFILE.protocol ||
-      !hex(request.manifestDigest, 64) || !hex(request.sessionId, 32, 64) ||
+      !hex(request.manifestDigest, 64) || !hex(request.freshnessDigest, 64) ||
+      !hex(request.archiveHead, 64) || !hex(request.sessionId, 32, 64) ||
       !hex(request.sourceDevice, 32, 64) || !hex(request.recipientDevice, 32, 64) ||
       request.sourceDevice === request.recipientDevice ||
       request.direction !== 'source-to-recipient' ||
@@ -47,8 +88,25 @@ function validateRequest(request, role) {
       request.epoch > 0xffffffff || request.slots !== 64 ||
       request.innerFrameBytes !== 4097 || request.outerFrameBytes !== 4113 ||
       !Number.isSafeInteger(request.expiresAt) || request.expiresAt < 1 ||
-      !(request.hybridConfirmation instanceof Uint8Array) ||
-      request.hybridConfirmation.length !== 32 ||
+      !Number.isSafeInteger(request.stateObservedAt) ||
+      request.deviceApprovals.source.role !== 'source' ||
+      request.deviceApprovals.recipient.role !== 'recipient' ||
+      request.deviceApprovals.source.manifestDigest !== request.manifestDigest ||
+      request.deviceApprovals.recipient.manifestDigest !== request.manifestDigest ||
+      !(request.deviceApprovals.source.signature instanceof Uint8Array) ||
+      request.deviceApprovals.source.signature.length !== 64 ||
+      !(request.deviceApprovals.recipient.signature instanceof Uint8Array) ||
+      request.deviceApprovals.recipient.signature.length !== 64 ||
+      !sameChallenge(request.freshnessChallenge, request.deviceApprovals.source.challenge) ||
+      !sameChallenge(request.freshnessChallenge, request.deviceApprovals.recipient.challenge) ||
+      !sameChallenge(request.freshnessChallenge, request.hybridConfirmation.challenge) ||
+      request.hybridConfirmation.sourceIdentity !== request.sourceDevice ||
+      request.hybridConfirmation.recipientIdentity !== request.recipientDevice ||
+      !hex(request.hybridConfirmation.contextDigest, 64) ||
+      !(request.hybridConfirmation.sourceConfirmation instanceof Uint8Array) ||
+      request.hybridConfirmation.sourceConfirmation.length !== 32 ||
+      !(request.hybridConfirmation.recipientConfirmation instanceof Uint8Array) ||
+      request.hybridConfirmation.recipientConfirmation.length !== 32 ||
       request.outerEnvelope.suite !== 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1' ||
       request.outerEnvelope.version !== 1 ||
       request.outerEnvelope.role !== role || request.outerEnvelope.confirmed !== true ||
@@ -71,8 +129,8 @@ function validateRequest(request, role) {
 
 // This adapter is an explicit review seam, not a protocol implementation.
 // It delegates only after exact release, hybrid-confirmation and outer-envelope
-// checks, including durable serialized epoch reservations and exact restart
-// checkpoints. It does not add a network endpoint or alter the ordinary message path.
+// checks, including the complete single-use freshness challenge in both device
+// approvals and hybrid confirmation, durable reservations and exact checkpoints. It does not add a network endpoint or alter the ordinary message path.
 export function createAuroraPassageReviewAdapter(gate, implementation) {
   exactObject(gate, [
     'enabled',
