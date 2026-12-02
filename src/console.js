@@ -542,7 +542,7 @@ function confirmRegistrationQuote(quote) {
     'PELAVIUM status: its synthetic-traffic shield is experimental research and is not currently deployed. The proposed design would send randomly generated synthetic bot envelopes to and from accounts to make public traffic analysis less able to distinguish genuine messages to friends from synthetic traffic. This is a design goal, not a guarantee of anonymity or a feature active in this client.',
     '',
     'Verify the recipient, amount, network, and requested action in your wallet before signing. Cancel if any detail differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.'
-  ].join('\\n');
+  ].join('\n');
   const cancel = document.createElement('button');
   cancel.value = 'cancel';
   cancel.textContent = 'Cancel';
