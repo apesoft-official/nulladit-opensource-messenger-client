@@ -1104,9 +1104,6 @@ function messagingAction() {
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
-  if (state.registrationReadError) {
-    return '<button id="retry-registration">Retry registration check</button>';
-  }
   const disabled = state.authBusy ? 'disabled' : '';
   const sessionAction = state.authBusy
     ? 'Signing in…'
@@ -1114,11 +1111,16 @@ function messagingAction() {
       ? 'Retry message sign-in'
       : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
+  // A failed registration read cannot establish that this wallet is new.
+  if (state.registrationReadError) {
+    return open + `<button id="retry-registration" ${disabled}>Retry registration check</button>`;
+  }
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   if (state.networkRegistered && !resumeSetup) return open;
   const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return create;
+  // A rejected login is not proof of account absence. Keep explicit retry available.
+  return open + create;
 }
 
 async function connectNodeSession(createAccount = false) {
