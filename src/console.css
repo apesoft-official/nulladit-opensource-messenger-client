@@ -907,6 +907,11 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
   gap: 1rem;
 }
 
+.registration-receipt code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .registration-speech-controls {
   position: sticky;
   top: 0;

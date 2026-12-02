@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerOnEra} from '../src/registration-payment.js';
+import {registerOnEra, registrationReceiptStatus} from '../src/registration-payment.js';
 const wallet = '0x'+'1'.repeat(40), registrar='0x18918563bf8876db7951321ee5ef7318d8685706';
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0');
+const hash = '0x' + 'a'.repeat(64);
 for(const exempt of [false,true]) test('registration and retry, exemption '+exempt, async()=>{
   const storage=new Map();
   globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
@@ -34,9 +35,36 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   invalidateBeforePayment = false;
 
   let quote; const start=()=>registerOnEra(provider,wallet,value=>{quote=value;return true;});
-  await assert.rejects(start(),/submitted/);
+  assert.deepEqual(await start(), { hash });
   assert.equal(quote.registrar,registrar);assert.equal(quote.treasury,'0x36d65a0c504ff318be9ee6c04531d2ebc8217906');
   assert.equal(quote.usd,exempt?'US$0.00 · fee-exempt':'US$10.00');
-  await assert.rejects(start(),/awaiting confirmation/);
+  assert.deepEqual(await start(), { hash });
   finalized=true;await start();assert.equal(sends,1);
+});
+
+test('registration receipt requires a matching transaction and finalized registration', async () => {
+  let receipt = null;
+  let finalizedBlock = '0x10';
+  let registryReady = false;
+  const provider = { request: async ({ method, params }) => {
+    if (method === 'eth_chainId') return '0x144';
+    if (method === 'eth_getTransactionReceipt') return receipt;
+    if (method === 'eth_getBlockByNumber') return { number: finalizedBlock };
+    assert.equal(method, 'eth_call');
+    assert.equal(params[0].to, registrar);
+    assert.equal(params[1], finalizedBlock);
+    return encode(Number(registryReady));
+  } };
+  const read = () => registrationReceiptStatus(provider, wallet, hash);
+  assert.equal(await read(), 'pending');
+  receipt = { transactionHash: hash, from: wallet, to: registrar, status: '0x1', blockNumber: '0x11' };
+  assert.equal(await read(), 'included');
+  finalizedBlock = '0x12';
+  await assert.rejects(read(), /Finalized registration record unavailable/);
+  registryReady = true;
+  assert.equal(await read(), 'confirmed');
+  receipt.status = '0x0';
+  assert.equal(await read(), 'failed');
+  receipt.to = wallet;
+  await assert.rejects(read(), /receipt could not be verified/);
 });
