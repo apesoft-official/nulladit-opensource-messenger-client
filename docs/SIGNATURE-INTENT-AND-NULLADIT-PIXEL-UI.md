@@ -13,6 +13,12 @@ Use action-specific meaning:
 
 Keep the message's actual authorization accurate. Never claim "read-only" or "no authorization" when a signature creates a session, links an account, or reserves a name. The client must reject malformed, expired, mismatched, wrong-origin, wrong-wallet, or wrong-chain challenges before prompting. Nonces must be one-use and server-verified. Wallet/network changes during approval must fail closed. Do not place secrets, message contents, private keys, or recovery phrases in prompts.
 
+## Sign-in and cross-tab wallet changes
+
+After a user selects and connects a wallet, the client immediately requests the gateway's wallet-bound login challenge for an existing account. It prompts for a signature only after validating that challenge. If the wallet has no messaging account, the client explains that and offers a separate account-creation action; connection by itself never creates an account or requests payment.
+
+When a connected wallet changes, the client clears the active session and any pending registration in every open same-origin NULLADIT client tab. Tabs coordinate with a fixed invalidation event over `BroadcastChannel`, with a random-marker `storage` event fallback. The event carries no wallet address, session token, name, or key material. Each tab also checks the selected wallet on focus and while active. A wallet or network mismatch ends the session and revokes the associated short-lived server capability where possible.
+
 ## Appearance
 
 Follow NULLADIT's loon-led identity and actual site palette: warm paper/cream, dark ink/navy, lake blue, loon red, and teal. Use square geometry, clean pixel-style edges, clear spacing, and restrained offset shadows. Use red with a teal perimeter to mark selected navigation and the word being read aloud; keep status colors consistent and accessible. Use serif body copy and compact monospaced labels. Keep keyboard focus visible and honor reduced-motion settings. Avoid generic rounded cards, glass effects, and decorative substitutes for the loon mark. Use local system fonts or bundled same-origin font files only; define colors as local CSS values. Do not request fonts, stylesheets, images, color themes, analytics, or trackers from third-party hosts: those requests disclose a visitor IP address and request metadata to that provider. Do not add remote font imports, CDN theme resources, or external asset URLs. Any separate infrastructure or hosting provider that receives connection metadata must be assessed and disclosed independently.
