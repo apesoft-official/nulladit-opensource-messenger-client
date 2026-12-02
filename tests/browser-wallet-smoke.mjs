@@ -95,6 +95,8 @@ try{
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  assert.equal(await page.locator('#create-messaging-account').count(),1,'new wallet gets one account-creation action');
+  assert.equal(await page.locator('#connect-node').count(),0,'new wallet is not offered an inapplicable message-session action');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
   assert.equal(await page.locator('#create-messaging-account').count(),0);
