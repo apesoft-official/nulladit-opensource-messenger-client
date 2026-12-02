@@ -741,7 +741,7 @@ function registrationReceiptView() {
   if (!receipt) return '';
   const receiptStatus = {
     pending: 'Registration transaction submitted. Checking for confirmation…',
-    included: 'Transaction confirmed on ZKsync Era. Waiting for finality before you can lock your name.',
+    included: 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet before you can lock your name.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
     confirmed: 'Registration transaction finalized on ZKsync Era. You can now finish account setup.',
     failed: 'The registration transaction failed. You can review the fee and try again.',

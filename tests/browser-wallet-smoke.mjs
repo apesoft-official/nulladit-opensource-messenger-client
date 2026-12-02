@@ -283,7 +283,7 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.evaluate(() => window.testSetReceiptStage('included'));
-  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
+  await page.getByText('Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet before you can lock your name.', { exact: true }).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
   assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
   const signaturesBeforeReconnect = signed;
@@ -291,7 +291,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
+  await page.getByText('Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet before you can lock your name.', { exact: true }).waitFor();
   assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.getByRole('button', { name: 'Waiting for transaction' }).isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
