@@ -13,12 +13,17 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
+  if (message.startsWith('NULLADIT — View saved registration\n')) {
+    receiptSignatures++;
+    return (wrongReceiptSigner ? other : wallet).signMessage(message);
+  }
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
@@ -303,8 +308,16 @@ try{
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#age-confirmation').check();
+  wrongReceiptSigner = true;
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText('Signature belongs to a different wallet. Connect the wallet that paid and try again.', { exact: true }).waitFor();
+  assert.equal(receiptSignatures, 1);
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
+  wrongReceiptSigner = false;
   await page.locator('#connect-and-authenticate').click();
   await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  assert.equal(receiptSignatures, 2);
   assert.equal(signed, signaturesBeforeReconnect);
   assert.ok(!requests.slice(requestsBeforeReconnect).some(path => path.startsWith('/wallet/login')));
   await page.evaluate(() => window.testAccountChange());
@@ -318,10 +331,7 @@ try{
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   if (kind === 'metamask') {
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event('blur'));
-      window.dispatchEvent(new Event('focus'));
-    });
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await page.getByText('Reconnect MetaMask to verify the account for this transaction.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
     await page.locator('#age-confirmation').check();

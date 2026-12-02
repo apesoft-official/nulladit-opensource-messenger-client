@@ -1,4 +1,4 @@
-import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash } from './registration-payment.js';
+import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -502,13 +502,11 @@ let sessionExpiryTimer = null;
 let walletContextTimer = null;
 let registrationAttempt = null;
 let registrationReceiptTimer = null;
-let blurredReceipt = null;
 
 function stopRegistrationReceiptWatch() {
   clearTimeout(registrationReceiptTimer);
   registrationReceiptTimer = null;
   state.registrationReceipt = null;
-  blurredReceipt = null;
 }
 
 function watchRegistrationReceipt(hash) {
@@ -1001,25 +999,21 @@ function scheduleWalletContextCheck(token) {
   walletContextTimer = setTimeout(check, 1000);
 }
 
-window.addEventListener('blur', () => {
-  if (state.walletKind === 'metamask' && !state.session) {
-    blurredReceipt = state.registrationReceipt;
-  }
-});
+function clearIdleMetaMaskReceipt() {
+  if (state.walletKind !== 'metamask' || !state.registrationReceipt || state.session ||
+      state.authBusy || registrationAttempt) return;
+  void clearSession('Reconnect MetaMask to verify the account for this transaction.', true, false);
+}
+
+window.addEventListener('blur', clearIdleMetaMaskReceipt);
 
 window.addEventListener('focus', () => {
-  const previousReceipt = blurredReceipt;
-  blurredReceipt = null;
-  if (previousReceipt && previousReceipt === state.registrationReceipt && !document.hidden) {
-    // MetaMask may keep exposing the old site account after an unconnected
-    // account is selected in the extension. Reconnect before showing the receipt again.
-    void clearSession('Reconnect MetaMask to verify the account for this transaction.', true, false);
-    return;
-  }
   if (state.wallet) void validateSessionWallet(state.session);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.wallet) {
+  if (document.hidden) {
+    clearIdleMetaMaskReceipt();
+  } else if (state.wallet) {
     void validateSessionWallet(state.session);
   }
 });
@@ -1081,6 +1075,9 @@ async function connectBrowserWallet() {
     if (attempt !== authGeneration) return;
     const savedHash = savedRegistrationHash(wallet);
     if (savedHash) {
+      if (!await validateSessionWallet() || attempt !== authGeneration) return;
+      await verifySavedRegistrationWallet(provider, wallet);
+      if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
       watchRegistrationReceipt(savedHash);
       return;
     }
