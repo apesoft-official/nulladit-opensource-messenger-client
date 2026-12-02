@@ -15,6 +15,7 @@ page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.tex
 let offers=0, signed=0, approved=false, sent=0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
+let healthResponse={service:'NULLADIT',status:'experimental-local-preview'};
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
@@ -135,7 +136,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
-  else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
+  else if(path==='/health')result=healthResponse;
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
@@ -174,6 +175,18 @@ try{
     if(tab==='active-nodes') {
       await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
       await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
+      healthResponse={service:'NULLADIT',status:'unexpected'};
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText('Frankfurt returned an unrecognized health response.',{exact:true}).waitFor();
+      healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:true,network_mode:'public'};
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText(/Identity, enrollment and eligibility remain unverified/).waitFor();
+      healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:false,network_mode:'public'};
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText(/node runtime reports stopped/).waitFor();
+      healthResponse={service:'NULLADIT',status:'experimental-local-preview'};
+      await page.locator('#refresh-active-nodes').click();
+      await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
     }
     if(tab==='wallet'){
       await page.locator('#read-balances').evaluate(button => button.click());
