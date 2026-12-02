@@ -45,7 +45,10 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(method==='eth_requestAccounts'){account=address;return [account];}
-    if(method==='eth_accounts')return [account];
+    if(method==='eth_accounts'){
+      if (window.testTemporaryWalletReadFailure) throw Error('Temporary provider error');
+      return [account];
+    }
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
@@ -82,6 +85,7 @@ await page.addInitScript(({address,other,kind})=>{
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
+  window.testReannounceAccount=()=>events.accountsChanged?.([account]);
   const remoteVoice = { lang: 'en-US', localService: false, default: true };
   const localVoice = { lang: 'en-US', localService: true };
   const playback = window.testPlayback = { localVoiceAvailable: false, spoken: [], cancelled: 0 };
@@ -409,13 +413,21 @@ try{
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
   if (kind === 'metamask') {
-    await page.evaluate(() => document.documentElement.dispatchEvent(
-      new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null })));
-    await page.getByText('Reconnect MetaMask to verify your wallet account.', { exact: true }).waitFor();
-    assert.equal(await page.locator('[data-tab=contacts]').count(), 0);
-  } else {
-    await page.evaluate(()=>window.testAccountChange());
+    await page.evaluate(() => {
+      window.testTemporaryWalletReadFailure = true;
+      window.testReannounceAccount();
+      document.documentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null }));
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('offline'));
+    });
+    await page.getByText('Network session active', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      window.testTemporaryWalletReadFailure = false;
+      window.dispatchEvent(new Event('online'));
+    });
   }
+  await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Browser wallet signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
