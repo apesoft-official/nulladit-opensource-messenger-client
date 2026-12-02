@@ -1,4 +1,7 @@
 import { formatAmount } from './local-tools.js';
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { keccak_256 } from '@noble/hashes/sha3';
+import { bytesToHex } from '@noble/hashes/utils';
 
 const registrar = '0x18918563bf8876db7951321ee5ef7318d8685706';
 const pricing = '0xdebbc5932516c6fc083b2f2b8aad823402f148b5';
@@ -20,6 +23,29 @@ export function savedRegistrationHash(wallet) {
 
 export function clearSavedRegistrationHash(wallet) {
   try { localStorage.removeItem(pendingKey(wallet)); } catch {}
+}
+
+export async function verifySavedRegistrationWallet(provider, wallet) {
+  const message = [
+    'NULLADIT — View saved registration',
+    'Sign to show this wallet’s saved registration in this tab.',
+    'This signature does not submit a transaction or authorize a payment.',
+    `Site: ${location.origin}`,
+    `Wallet: ${wallet}`,
+    `Request ID: ${bytesToHex(crypto.getRandomValues(new Uint8Array(32)))}`,
+  ].join('\n');
+  const signature = await provider.request({ method: 'personal_sign', params: [message, wallet] });
+  if (!/^0x[\da-f]{128}(?:1b|1c|00|01)$/i.test(signature ?? '')) {
+    throw Error('MetaMask or your wallet did not return a valid registration-view signature.');
+  }
+  const encoder = new TextEncoder();
+  const length = encoder.encode(message).length;
+  const hash = keccak_256(encoder.encode(`\x19Ethereum Signed Message:\n${length}${message}`));
+  const v = Number.parseInt(signature.slice(-2), 16);
+  const publicKey = secp256k1.Signature.fromCompact(signature.slice(2, -2))
+    .addRecoveryBit(v >= 27 ? v - 27 : v).recoverPublicKey(hash).toRawBytes(false);
+  const signer = '0x' + bytesToHex(keccak_256(publicKey.slice(1)).slice(-20));
+  if (signer !== wallet.toLowerCase()) throw Error('Signature belongs to a different wallet. Connect the wallet that paid and try again.');
 }
 
 export async function hasNetworkRegistration(provider, wallet, block = 'latest') {
