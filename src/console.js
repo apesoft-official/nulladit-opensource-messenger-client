@@ -499,6 +499,7 @@ const boundProviders = new WeakSet();
 let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
+let registrationAttempt = null;
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
@@ -508,7 +509,8 @@ const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync E
   <p>Choose ETH from Ethereum to ZKsync Era, enter the amount, and review the recipient and fees in your wallet.</p></details>`;
 
 
-function confirmRegistrationQuote(quote) {
+function confirmRegistrationQuote(quote, signal) {
+  signal.throwIfAborted();
   const dialog = document.createElement('dialog');
   const form = document.createElement('form');
   form.method = 'dialog';
@@ -555,11 +557,17 @@ function confirmRegistrationQuote(quote) {
   const speechStatus = document.createElement('small');
   speechStatus.className = 'registration-speech-status';
   speechStatus.setAttribute('role', 'status');
+  const speechControls = document.createElement('div');
+  speechControls.className = 'registration-speech-controls';
+  speechControls.append(readAloud, speechStatus);
   const speech = window.speechSynthesis;
+  const highlights = window.CSS?.highlights;
+  const highlightName = 'nulladit-registration-word';
   let activeSpeech = null;
 
   function finishReading(message = '') {
     activeSpeech = null;
+    highlights?.delete(highlightName);
     readAloud.textContent = 'Read aloud on this device';
     speechStatus.textContent = message;
   }
@@ -583,20 +591,44 @@ function confirmRegistrationQuote(quote) {
     }
 
     // Short utterances avoid browser limits on continuous speech.
-    const parts = [
-      title.textContent,
-      ...rows.map(([label, value]) => label + '. ' + value),
-      ...note.textContent.split(/\n+|(?<=[.!?])\s+/),
-    ][Symbol.iterator]();
+    const parts = [title, ...details.children].map(element => ({
+      node: element.firstChild, offset: 0, text: element.textContent,
+    }));
+    let noteOffset = 0;
+    for (const text of note.textContent.split(/(\n+|(?<=[.!?])\s+)/)) {
+      if (text.trim()) parts.push({ node: note.firstChild, offset: noteOffset, text });
+      noteOffset += text.length;
+    }
+    const pendingParts = parts[Symbol.iterator]();
+
     function readNext() {
-      const { value, done } = parts.next();
-      if (done || !dialog.open) {
+      highlights?.delete(highlightName);
+      const part = pendingParts.next().value;
+      if (!part || !dialog.open) {
         finishReading();
         return;
       }
-      const utterance = new window.SpeechSynthesisUtterance(value);
+      const utterance = new window.SpeechSynthesisUtterance(part.text);
       utterance.voice = voice;
       utterance.lang = voice.lang;
+      if (highlights && typeof window.Highlight === 'function') {
+        const words = [...part.text.matchAll(/\S+/g)];
+        utterance.onboundary = ({ name, charIndex }) => {
+          if (activeSpeech !== utterance || !dialog.open || (name && name !== 'word')) return;
+          const word = words.find(match => charIndex >= match.index && charIndex < match.index + match[0].length);
+          if (!word) return;
+          const start = part.offset + word.index;
+          const range = document.createRange();
+          range.setStart(part.node, start);
+          range.setEnd(part.node, start + word[0].length);
+          highlights.set(highlightName, new window.Highlight(range));
+
+          const wordBounds = range.getBoundingClientRect();
+          const dialogBounds = dialog.getBoundingClientRect();
+          const top = part.node === title.firstChild ? dialogBounds.top : speechControls.getBoundingClientRect().bottom;
+          dialog.scrollTop += Math.min(0, wordBounds.top - top) + Math.max(0, wordBounds.bottom - dialogBounds.bottom);
+        };
+      }
       utterance.onend = () => {
         if (activeSpeech === utterance) readNext();
       };
@@ -621,14 +653,20 @@ function confirmRegistrationQuote(quote) {
   const actions = document.createElement('div');
   actions.className = 'registration-quote-actions';
   actions.append(cancel, approve);
-  form.append(title, readAloud, speechStatus, details, note, actions);
+  form.append(title, speechControls, details, note, actions);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
+    const cancelReview = () => {
+      dialog.close('cancel');
+      stopReading();
+    };
+    signal.addEventListener('abort', cancelReview, { once: true });
     dialog.addEventListener('close', () => {
+      signal.removeEventListener('abort', cancelReview);
       stopReading();
       dialog.remove();
-      resolve(dialog.returnValue === 'approve');
+      resolve(!signal.aborted && dialog.returnValue === 'approve');
     }, { once: true });
     dialog.showModal();
   });
@@ -766,6 +804,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   const token = state.session;
   const setupToken = state.setupToken;
   authGeneration++;
+  registrationAttempt?.abort();
   resetMessenger();
   resetLocalTools();
   state.setupToken = null;
@@ -1059,6 +1098,7 @@ async function connectNodeSession(createAccount = false) {
 }
 
 window.addEventListener('offline', () => {
+  registrationAttempt?.abort();
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
@@ -1319,14 +1359,17 @@ export function renderConsole() {
 
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
+        const { walletProvider: provider, wallet } = state;
+        const controller = new AbortController();
+        registrationAttempt = controller;
         try {
           {
-            await ensureEra(state.walletProvider, state.wallet);
+            await ensureEra(provider, wallet);
             if (attempt !== authGeneration) return;
             const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(state.walletProvider, state.wallet, confirmRegistrationQuote);
-            rememberSignedTransaction(state.wallet);
+            await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
             if (attempt !== authGeneration) return;
+            rememberSignedTransaction(wallet);
           }
           const result = await registerTesterAccount({
             provider: state.walletProvider,
@@ -1355,6 +1398,8 @@ export function renderConsole() {
               ? 'Wallet request cancelled. Your name is still available for this setup session.'
               : error?.message || 'Account setup failed.';
           renderConsole();
+        } finally {
+          if (registrationAttempt === controller) registrationAttempt = null;
         }
       });
     return;

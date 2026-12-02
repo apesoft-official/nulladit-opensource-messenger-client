@@ -16,11 +16,13 @@ export async function hasNetworkRegistration(provider, wallet) {
   return BigInt(value) !== 0n;
 }
 
-export async function registerOnEra(provider, wallet, confirmQuote) {
+export async function registerOnEra(provider, wallet, confirmQuote, signal) {
   async function checkWallet() {
+    signal?.throwIfAborted();
     const accounts = await provider.request({method:'eth_accounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
         Number(await provider.request({method:'eth_chainId'})) !== 324) throw Error('Wallet or network changed.');
+    signal?.throwIfAborted();
   }
   async function read(to, data, block = 'latest') {
     const result = await provider.request({method:'eth_call', params:[{to, data}, block]});
@@ -66,11 +68,14 @@ export async function registerOnEra(provider, wallet, confirmQuote) {
     treasury,
     exempt: Boolean(exemption),
   };
-  if (!await confirmQuote(quote)) throw Error('Registration cancelled.');
-  await checkWallet();
+  signal?.throwIfAborted();
+  if (!await confirmQuote(quote, signal)) throw Error('Registration cancelled.');
+  signal?.throwIfAborted();
   if (await read(registrar,'0x7ce91411') !== BigInt(pricing) ||
       await read(registrar,'0x61d027b3') !== BigInt(treasury) ||
       await read(pricing,'0x4ce27318') !== 10n) throw Error('Registration configuration changed. No transaction sent.');
+  await checkWallet();
+  signal?.throwIfAborted();
   const deadline = Math.floor(Date.now()/1000) + 300;
   const hash = await provider.request({method:'eth_sendTransaction',params:[{
     from:wallet, to:registrar, value:'0x' + fee.toString(16),

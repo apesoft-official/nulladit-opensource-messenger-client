@@ -907,8 +907,20 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
   gap: 1rem;
 }
 
+.registration-speech-controls {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: Canvas;
+}
+
 .registration-speech-status:not(:empty) {
   display: block;
+}
+
+::highlight(nulladit-registration-word) {
+  background-color: #c40000;
+  color: #fff;
 }
 
 .registration-quote-actions button[value="approve"] {
