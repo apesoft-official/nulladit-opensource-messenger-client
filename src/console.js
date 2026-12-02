@@ -8,6 +8,7 @@ import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './au
 import {
   authenticateWallet,
   generateNameOffer,
+  hasGatewayAccount,
   registerTesterAccount,
   revokeSession, revokeSetupSession
 } from './session-auth.js';
@@ -862,14 +863,33 @@ async function checkRegistrationStatus() {
   const wallet = state.wallet, generation = authGeneration;
   state.networkRegistered = null;
   state.registrationReadError = false;
+  let chainRegistered = false;
+  let chainReadFailed = false;
   try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
-    if (wallet === state.wallet && generation === authGeneration) {
-      state.networkRegistered = registered;
-      if (registered) rememberSignedTransaction();
+    chainRegistered = await hasNetworkRegistration(state.walletProvider, wallet);
+  } catch {
+    chainReadFailed = true;
+  }
+  if (wallet !== state.wallet || generation !== authGeneration) return;
+  if (chainRegistered) {
+    state.networkRegistered = true;
+    rememberSignedTransaction();
+    return;
+  }
+  try {
+    const gatewayRegistered = await hasGatewayAccount(wallet);
+    if (wallet !== state.wallet || generation !== authGeneration) return;
+    if (gatewayRegistered) {
+      state.networkRegistered = true;
+    } else if (chainReadFailed) {
+      state.registrationReadError = true;
+    } else {
+      state.networkRegistered = false;
     }
   } catch {
-    if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
+    if (wallet === state.wallet && generation === authGeneration) {
+      state.registrationReadError = true;
+    }
   }
 }
 
