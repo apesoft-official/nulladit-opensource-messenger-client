@@ -22,14 +22,32 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
-      - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs
-      - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
+      - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs tests/history-recovery.test.mjs
+      # Test-only override: ethers 6.17.0 pins ws 8.21.0, which is affected by CVE-2026-140009.
+      # https://github.com/advisories/GHSA-37g9-w4hg-h9qr fixes the 8.x line in 8.23.0.
+      # Save the exact test dependency tree only in the disposable runner checkout.
+      # dist was already built from the committed production lockfile.
+      - run: npm pkg set 'overrides.ethers.ws=8.23.0'
+      - run: npm install --save-dev --save-exact --package-lock=true playwright@1.56.1 ethers@6.17.0
+      - name: Audit resolved test dependencies before executing browser tests
+        run: |
+          audit_file="$(mktemp)"
+          trap 'rm -f "$audit_file"' EXIT
+          audit_status=0
+          npm audit --include=dev --audit-level=high --json > "$audit_file" || audit_status=$?
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; const a=JSON.parse(readFileSync(process.argv[1],"utf8")); if(a.error || !a.metadata?.vulnerabilities || !a.vulnerabilities) throw new Error("Dependency audit did not return a valid report"); console.log("Audit counts:",JSON.stringify(a.metadata.vulnerabilities)); for(const [name,v] of Object.entries(a.vulnerabilities)){ console.log(name,v.severity,JSON.stringify(v.via.map(x=>typeof x==="string"?x:{source:x.source,url:x.url}))); } if(a.metadata.vulnerabilities.high || a.metadata.vulnerabilities.critical) process.exitCode=1;' "$audit_file"
+          exit "$audit_status"
+      - name: Verify patched test-only WebSocket dependency
+        run: |
+          npm ls ws --all
+          node --input-type=module -e 'import { createRequire } from "node:module"; const fromEthers = createRequire(import.meta.resolve("ethers")); const version = fromEthers("ws/package.json").version; if (version !== "8.23.0") throw new Error("Unexpected ethers ws version: " + version); console.log("Verified ethers ws " + version);'
       - name: Verify preinstalled Chromium
         run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
           python3 -m http.server 4173 --directory dist > /tmp/nulladit-static-check.log 2>&1 &
           python3 -m http.server 8765 --directory dist > /tmp/nulladit-local-static-check.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          node tests/browser-history-recovery.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs

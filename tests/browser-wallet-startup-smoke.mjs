@@ -5,15 +5,21 @@ import assert from 'node:assert/strict';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase'].includes(kind));
 
-async function runStartupFlow({ remembered }) {
+async function runStartupFlow({ remembered, acceptAddress = true }) {
   const wallet = Wallet.createRandom();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
   const localSignatures = [];
   const gatewayAttempts = [];
+  const bootstrapAttempts = [];
 
   page.on('pageerror', error => errors.push(error.message));
+  const addressPrompts = [];
+  page.on('dialog', async dialog => {
+    addressPrompts.push({ type: dialog.type(), message: dialog.message() });
+    if (acceptAddress) await dialog.accept(); else await dialog.dismiss();
+  });
 
   await page.exposeFunction('testSign', async (message, address) => {
     assert.equal(address.toLowerCase(), wallet.address.toLowerCase());
@@ -71,7 +77,16 @@ async function runStartupFlow({ remembered }) {
       await route.fulfill({ status: 204, headers });
       return;
     }
-    gatewayAttempts.push(new URL(request.url()).pathname);
+    const url = new URL(request.url());
+    gatewayAttempts.push(url.pathname);
+    if (['/bootstrap/v1/key', '/bootstrap/v1/catalog'].includes(url.pathname)) {
+      bootstrapAttempts.push({
+        path: url.pathname, method: request.method(),
+        query: url.search, body: request.postData(),
+        cookie: request.headers()['cookie'] ?? null,
+        authorization: request.headers()['authorization'] ?? null,
+      });
+    }
     await route.fulfill({
       status: 503,
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -85,7 +100,34 @@ async function runStartupFlow({ remembered }) {
       await page.getByText(/More than one wallet is available/).waitFor();
       await page.locator('#wallet-choice').selectOption(kind);
     }
+    if (!acceptAddress) {
+      await page.getByText('Wallet connection cancelled.', { exact: true }).waitFor();
+      assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
+      // Public discovery runs before wallet consent; it must not carry wallet
+      // data or initiate any authentication, setup, or other gateway call.
+      const publicPaths = ['/bootstrap/v1/key', '/bootstrap/v1/catalog'];
+      assert.ok(gatewayAttempts.every(path => publicPaths.includes(path)),
+        'declining wallet consent must not initiate authentication or setup');
+      for (const request of bootstrapAttempts) {
+        assert.equal(request.method, 'GET');
+        assert.equal(request.query, '');
+        assert.equal(request.body, null);
+        assert.equal(request.cookie, null);
+        assert.equal(request.authorization, null);
+      }
+      assert.deepEqual(localSignatures, []);
+      assert.equal(addressPrompts.length, 1);
+      assert.equal(addressPrompts[0].type, 'confirm');
+      assert.ok(addressPrompts[0].message.includes(wallet.address));
+      assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
+      assert.deepEqual(errors, []);
+      console.log(`PASS startup wallet cancellation: wallet=${kind}, no gateway authentication or signature`);
+      return;
+    }
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
+    assert.equal(addressPrompts.length, 1);
+    assert.equal(addressPrompts[0].type, 'confirm');
+    assert.ok(addressPrompts[0].message.includes(wallet.address));
     assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), false);
     assert.equal(localSignatures.length, 0);
     await page.locator('#connect-node').click();
@@ -96,7 +138,7 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
-    assert.equal(counters.permissions, 0, 'connection must not call Coinbase-unsupported wallet_requestPermissions');
+    assert.equal(counters.permissions, 1, 'unsupported account picker must be tried once before explicit address confirmation');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
     assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);
@@ -112,3 +154,4 @@ async function runStartupFlow({ remembered }) {
 
 await runStartupFlow({ remembered: true });
 await runStartupFlow({ remembered: false });
+await runStartupFlow({ remembered: true, acceptAddress: false });
