@@ -924,7 +924,12 @@ function messagingAction() {
     return '<button id="retry-registration">Retry registration check</button>';
   }
   const disabled = state.authBusy ? 'disabled' : '';
-  const open = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  const sessionAction = state.authBusy
+    ? 'Signing in…'
+    : state.walletError.startsWith('Messaging sign-in incomplete:')
+      ? 'Retry message sign-in'
+      : 'Open message session';
+  const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   if (state.networkRegistered && !state.resumePaidSetup) return open;
   const label = state.resumePaidSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
