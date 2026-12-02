@@ -108,15 +108,8 @@ try{
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  await page.getByText('Wallet added locally',{exact:true}).waitFor();
-  await page.locator('[data-remove-wallet]').click();
-  await page.getByText('Local approval removed',{exact:true}).waitFor();
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  page.once('dialog',d=>d.accept());await page.locator('#clear-local-whitelist').click();
-  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Wallet to whitelist').count(),0,
+    'local whitelist controls stay hidden before messaging authentication');
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
@@ -127,7 +120,7 @@ try{
   assert.equal(await page.locator('#connect-node').count(),0);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
-  await page.getByRole('button',{name:'Create NULLADIT network account'}).click();
+  await page.getByRole('button',{name:'Register this wallet'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
