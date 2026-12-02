@@ -877,7 +877,7 @@ async function checkRegistrationStatus() {
     return;
   }
   try {
-    const gatewayRegistered = await hasGatewayAccount(wallet);
+    const gatewayRegistered = await hasGatewayAccount(wallet, {includeWalletOnly: false});
     if (wallet !== state.wallet || generation !== authGeneration) return;
     if (gatewayRegistered) {
       state.networkRegistered = true;

@@ -415,9 +415,10 @@ async function restoreExistingAccount(provider, wallet, identity) {
 }
 
 // Some existing messaging accounts predate the on-chain registrar.
-export async function hasGatewayAccount(wallet) {
+export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {}) {
   const identities = await listIdentities();
-  for (const identity of [...identities, null]) {
+  const candidates = includeWalletOnly ? [...identities, null] : identities;
+  for (const identity of candidates) {
     try {
       const challenge = await post('/wallet/login/challenge', {
         wallet, ...(identity ? {identity} : {})

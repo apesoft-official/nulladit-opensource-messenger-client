@@ -77,6 +77,12 @@ test('unmatched legacy lookup never starts setup or signs',async()=>{
   assert.deepEqual(f.calls,['/wallet/login/challenge']);
   assert.equal(f.signs(),0);
 });
+test('registration detection ignores a generic wallet-only challenge',async()=>{
+  const f=await fixture({identities:[]});
+  assert.equal(await f.lookup(A,{includeWalletOnly:false}),false);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(f.signs(),0);
+});
 test('wrong local identity is skipped, matching account selected',async()=>{const f=await fixture({identities:['bob','alice']});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.signs(),1);});
 test('rate limit and server error fail closed',async()=>{for(const status of [429,500,404]){const f=await fixture({status});await assert.rejects(f.auth(f.provider,A),new RegExp(String(status)));assert.deepEqual(f.calls,['/wallet/login/challenge']);assert.equal(f.signs(),0);}});
 test('missing existing keys never requests signature or generates replacements',async()=>{const f=await fixture({missingKeys:true});await assert.rejects(f.auth(f.provider,A),/device keys unavailable/);assert.equal(f.signs(),0);});
