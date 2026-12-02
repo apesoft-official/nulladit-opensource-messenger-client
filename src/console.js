@@ -5,6 +5,7 @@ import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLoca
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
+import { publishWalletContextInvalidation, subscribeWalletContextInvalidation } from './wallet-context.js';
 import {
   authenticateWallet,
   generateNameOffer,
@@ -81,7 +82,10 @@ const state = {
   nodeWalletCheckMessage: 'No trusted node registry is configured in this client, so enrollment cannot yet be confirmed.',
 };
 
-
+subscribeWalletContextInvalidation(() => {
+  if (!state.wallet && !state.session && !state.setupToken && !state.showAccountSetup && !state.authBusy) return;
+  void clearSession('Wallet changed in another NULLADIT tab. Sign in again.', true, false);
+});
 
 const nav = [
   ['messages', 'Messages'],
@@ -690,7 +694,8 @@ function authenticationGate() {
   `;
 }
 
-async function clearSession(reason, revoke = true) {
+async function clearSession(reason, revoke = true, broadcast = true) {
+  if (broadcast) publishWalletContextInvalidation();
   stopLocalAudioGridResponse();
   const token = state.session;
   const setupToken = state.setupToken;
@@ -852,8 +857,13 @@ async function connectBrowserWallet() {
     state.walletError = '';
     state.resumePaidSetup = false;
     await checkRegistrationStatus();
+    if (attempt !== authGeneration) return;
 
-
+    // Continue directly into wallet-bound sign-in. A returning account receives
+    // a server challenge and must approve its signature before a session exists.
+    // An unregistered wallet gets the explicit registration choice instead.
+    state.authBusy = false;
+    await connectNodeSession(false);
   } catch (error) {
     if (attempt !== authGeneration) return;
     state.wallet = null;
@@ -914,7 +924,12 @@ function messagingAction() {
     return '<button id="retry-registration">Retry registration check</button>';
   }
   const disabled = state.authBusy ? 'disabled' : '';
-  const open = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  const sessionAction = state.authBusy
+    ? 'Signing in…'
+    : state.walletError.startsWith('Messaging sign-in incomplete:')
+      ? 'Retry message sign-in'
+      : 'Open message session';
+  const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   if (state.networkRegistered && !state.resumePaidSetup) return open;
   const label = state.resumePaidSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
