@@ -515,23 +515,31 @@ function watchRegistrationReceipt(hash) {
   const { walletProvider: provider, wallet } = state;
   const receipt = { hash, status: 'pending' };
   state.registrationReceipt = receipt;
+  const update = status => {
+    if (state.registrationReceipt !== receipt || status === receipt.status) return;
+    receipt.status = status;
+    if (status === 'confirmed') {
+      rememberSignedTransaction();
+      state.networkRegistered = true;
+      state.registrationReadError = false;
+    }
+    renderConsole();
+  };
   const check = async () => {
     let status;
+    let included = false;
     try {
-      status = await registrationReceiptStatus(provider, wallet, hash);
+      status = await registrationReceiptStatus(provider, wallet, hash, {
+        onIncluded() {
+          included = true;
+          update('included');
+        },
+      });
     } catch {
-      status = 'retrying';
+      status = included ? 'included' : 'retrying';
     }
     if (state.registrationReceipt !== receipt) return;
-    if (status !== receipt.status) {
-      receipt.status = status;
-      if (status === 'confirmed') {
-        rememberSignedTransaction();
-        state.networkRegistered = true;
-        state.registrationReadError = false;
-      }
-      renderConsole();
-    }
+    update(status);
     if (status !== 'confirmed' && status !== 'failed') {
       registrationReceiptTimer = setTimeout(check, 5000);
     }
@@ -741,7 +749,7 @@ function registrationReceiptView() {
   if (!receipt) return '';
   const receiptStatus = {
     pending: 'Registration transaction submitted. Checking for confirmation…',
-    included: 'Transaction confirmed on ZKsync Era. Waiting for finality before you can lock your name.',
+    included: 'Transaction successful on ZKsync Era. You can lock your name once registration reaches finality.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
     confirmed: 'Registration transaction finalized on ZKsync Era. You can now finish account setup.',
     failed: 'The registration transaction failed. You can review the fee and try again.',
@@ -1419,17 +1427,19 @@ export function renderConsole() {
 
     document.querySelector('#generate-setup-name')
       ?.addEventListener('click', async () => {
+        const attempt = authGeneration;
         try {
-          const attempt = authGeneration;
           const button = document.querySelector('#generate-setup-name');
           button.disabled = true;
           document.querySelector('#lock-setup-name').disabled = true;
+          if (!await validateSessionWallet() || attempt !== authGeneration) return;
           const offer = await generateNameOffer(state.setupToken);
-          if (attempt !== authGeneration) return;
+          if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
           state.candidate = offer.network_name;
           state.nameOffer = offer.offer_token;
           renderConsole();
         } catch (error) {
+          if (attempt !== authGeneration) return;
           state.walletError =
             error?.message || 'Name generation failed.';
           await clearSession(state.walletError);
@@ -1448,13 +1458,12 @@ export function renderConsole() {
 
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
-        const { walletProvider: provider, wallet } = state;
+        const { walletProvider: provider, wallet, setupToken, nameOffer, candidate } = state;
         const controller = new AbortController();
         registrationAttempt = controller;
         try {
           {
-            await ensureEra(provider, wallet);
-            if (attempt !== authGeneration) return;
+            if (!await validateSessionWallet() || attempt !== authGeneration) return;
             const payment = await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
             if (attempt !== authGeneration) return;
             if (payment?.hash) {
@@ -1466,11 +1475,12 @@ export function renderConsole() {
             rememberSignedTransaction(wallet);
           }
           const result = await registerTesterAccount({
-            provider: state.walletProvider,
-            wallet: state.wallet,
-            setupToken: state.setupToken,
-            offerToken: state.nameOffer,
-            networkName: state.candidate,
+            provider,
+            wallet,
+            setupToken,
+            offerToken: nameOffer,
+            networkName: candidate,
+            signal: controller.signal,
           });
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
