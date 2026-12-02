@@ -1,0 +1,3 @@
+# Stochastic Singularity Principle — research notice
+
+NULLADIT founder proposes Cryptothermal Singularities, each with its own uniform Cryptothermal Radiation, a concealed throat and exact authenticated byte transit. Research count range 8–12, difference four; no proven security threshold. Experiment 010: 18 synthetic assertions, 10000 sessions. See https://github.com/apesoft-official/nulladit-pelavium/blob/research/vorticavium/research/vorticavium/EXPERIMENT-010-STOCHASTIC-SINGULARITIES.md . No experimental code or deployed claim here. V1 remains evenly spaced fixed-rate, both devices online. Future promotion requires verified implementation, testing and applicable approval.
