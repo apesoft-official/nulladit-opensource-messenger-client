@@ -77,6 +77,12 @@ export async function signOnEra(provider, wallet, message, expires) {
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   } catch (error) {
     if (Number(error?.code) !== 4100) throw error;
+    if (provider.isMetaMask === true) {
+      await provider.request({
+        method: 'wallet_requestPermissions',
+        params: [{eth_accounts: {}}],
+      });
+    }
     const accounts = await provider.request({method:'eth_requestAccounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) {
       throw new Error('Connected wallet changed while restoring signature authorization');
