@@ -205,3 +205,25 @@ test('HTTP 200 with noncanonical login text does not sign or initiate setup', as
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
   assert.equal(f.signs(), 0);
 });
+
+
+// A generic wallet-only challenge can be issued even when no account is bound.
+// HTTP 200 at challenge time is not proof of registration or consent to setup.
+for (const status of [403, 429]) {
+  test('wallet-only signed login rejection ' + status + ' cannot initiate setup; retry preserves identity', async () => {
+    const f = await fixture({identities: [], loginStatusOnce: status});
+    await assert.rejects(f.auth(f.provider, A), error => {
+      assert.equal(error.status, status);
+      assert.equal(Boolean(error.walletOnlyLoginRejected), status === 403);
+      return true;
+    });
+    assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+    assert.equal(f.signs(), 1);
+    const session = await f.auth(f.provider, A);
+    assert.equal(session.identity, 'alice');
+    assert.equal(session.walletOnly, true);
+    assert.equal(session.needsRegistration, false);
+    assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login', '/wallet/login/challenge', '/wallet/login']);
+    assert.equal(f.signs(), 2);
+  });
+}
