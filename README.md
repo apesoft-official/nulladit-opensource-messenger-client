@@ -34,6 +34,8 @@ Follow [the signature-intent and pixel UI contract](docs/SIGNATURE-INTENT-AND-NU
 ## Build and release evidence
 Publish dependency locks, platform support, build instructions, protocol versions, hashes and test results as they become verified. This README does not establish that every target is currently buildable or interoperable.
 
+The archived Windows node preview 0.1.15 has two builds. The [installer checksum guide](releases/installer-2026-12-01/README.md) identifies each build by source, byte count and checksum.
+
 All contributions follow the [engineering constitution](CONSTITUTION.md).
 
 ## Node choice and optional updates

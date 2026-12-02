@@ -13,11 +13,17 @@ const requests=[];
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
+const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
+  if (message.startsWith('NULLADIT — View saved registration\n')) {
+    receiptSignatures++;
+    return (wrongReceiptSigner ? other : wallet).signMessage(message);
+  }
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
@@ -29,12 +35,20 @@ await page.addInitScript(({address,other,kind})=>{
   };
   window.testPaymentRequests = Number(sessionStorage.getItem('test-payment-requests') || 0);
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
-    if(method==='wallet_requestPermissions'){window.__permissionRequests++;throw Object.assign(new Error('this request method is not supported'),{code:4200});}
+    if(method==='wallet_requestPermissions'){
+      assertMetaMaskPermissionRequest(params);
+      window.__permissionRequests++;
+      account=address;
+      return [{ parentCapability: 'eth_accounts' }];
+    }
     if(method==='eth_chainId')return chain;
     if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(method==='eth_requestAccounts'){account=address;return [account];}
-    if(method==='eth_accounts')return [account];
+    if(method==='eth_accounts'){
+      if (window.testTemporaryWalletReadFailure) throw Error('Temporary provider error');
+      return [account];
+    }
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
@@ -65,9 +79,13 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
+  function assertMetaMaskPermissionRequest(params) {
+    if (kind !== 'metamask' || !params?.[0]?.eth_accounts) throw Error('Unexpected account picker');
+  }
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
+  window.testReannounceAccount=()=>events.accountsChanged?.([account]);
   const remoteVoice = { lang: 'en-US', localService: false, default: true };
   const localVoice = { lang: 'en-US', localService: true };
   const playback = window.testPlayback = { localVoiceAvailable: false, spoken: [], cancelled: 0 };
@@ -133,7 +151,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
-  assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
+  assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
@@ -278,7 +296,7 @@ try{
   await readButton.click();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration transaction submitted/).waitFor();
-  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 5);
@@ -288,24 +306,62 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.evaluate(() => window.testSetReceiptStage('included'));
-  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
-  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
+  await page.getByRole('button', { name: 'Add contacts', exact: true }).click();
+  assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
+  await page.getByRole('heading', { name: 'Finish setting up Whitelist' }).waitFor();
+  await page.locator('[data-tab=wallet]').click();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   const signaturesBeforeReconnect = signed;
+  const requestsBeforeReconnect = requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#age-confirmation').check();
+  wrongReceiptSigner = true;
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
+  await page.getByText('Signature belongs to a different wallet. Connect the wallet that paid and try again.', { exact: true }).waitFor();
+  assert.equal(receiptSignatures, 1);
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
+  wrongReceiptSigner = false;
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  assert.equal(receiptSignatures, 2);
   assert.equal(signed, signaturesBeforeReconnect);
-  assert.equal(await page.getByRole('button', { name: 'Waiting for transaction' }).isDisabled(), true);
+  assert.ok(!requests.slice(requestsBeforeReconnect).some(path => path.startsWith('/wallet/login')));
+  await page.evaluate(() => window.testAccountChange());
+  await page.getByText('Wallet account changed. Sign in again.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  const openSession = page.getByRole('button', { name: 'Use account', exact: true });
+  assert.equal(await openSession.isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
+  if (kind === 'metamask') {
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.getByText('Reconnect MetaMask to verify your wallet account.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+    await page.locator('#age-confirmation').check();
+    await page.locator('#connect-and-authenticate').click();
+    await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  }
   await page.evaluate(() => window.testSetReceiptStage('finalized'));
-  await page.getByText(/Registration transaction finalized on ZKsync Era/).waitFor();
+  await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
+  assert.equal(await openSession.isEnabled(), true);
+  assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
-  await page.getByRole('button', { name: 'Finish account setup' }).click();
-  await page.getByRole('button', { name: 'Continue to lock name' }).click();
+  await openSession.click();
+  await page.locator('#lock-setup-name').waitFor();
+  await openSession.click();
+  await page.getByRole('heading', { name: 'Account ready' }).waitFor();
+  assert.equal(await page.getByRole('button').count(), 1);
+  await page.getByRole('button', { name: 'Add contacts' }).click();
+  assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
+  await page.locator('[data-tab=messages]').click();
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
@@ -361,7 +417,22 @@ try{
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
-  await page.evaluate(()=>window.testAccountChange());
+  if (kind === 'metamask') {
+    await page.evaluate(() => {
+      window.testTemporaryWalletReadFailure = true;
+      window.testReannounceAccount();
+      document.documentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null }));
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('offline'));
+    });
+    await page.getByText('Network session active', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      window.testTemporaryWalletReadFailure = false;
+      window.dispatchEvent(new Event('online'));
+    });
+  }
+  await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Browser wallet signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
