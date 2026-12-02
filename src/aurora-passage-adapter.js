@@ -2,7 +2,7 @@ import { NulladitClient } from './api.js';
 
 export const AURORA_PASSAGE_REVIEW_PROFILE = Object.freeze({
   protocol: 'nulladit-aurora-passage-v1',
-  sourceRevision: '364acecdd80fd451fbe02959ac44e714cace9088',
+  sourceRevision: '36d426a906151a2ee4fcaaf6fb01cc0e6470c32d',
   mode: 'review-only',
 });
 
@@ -14,16 +14,43 @@ function exactObject(value, fields, label) {
   }
 }
 
-function validateRequest(request) {
-  if (!request || Object.getPrototypeOf(request) !== Object.prototype) {
+const REQUEST_FIELDS = Object.freeze([
+  'protocol', 'manifestDigest', 'sessionId', 'sourceDevice',
+  'recipientDevice', 'direction', 'epoch', 'slots', 'innerFrameBytes',
+  'outerFrameBytes', 'hybridConfirmation', 'outerEnvelope', 'payload',
+]);
+const OUTER_FIELDS = Object.freeze(['suite', 'version', 'role', 'confirmed']);
+
+function hex(value, minimum, maximum = minimum) {
+  return typeof value === 'string' && value.length >= minimum &&
+    value.length <= maximum && /^[a-f0-9]+$/.test(value);
+}
+
+function validateRequest(request, role) {
+  exactObject(request, REQUEST_FIELDS, 'Aurora Passage request');
+  exactObject(request.outerEnvelope, OUTER_FIELDS, 'Aurora outer envelope');
+  if (request.protocol !== AURORA_PASSAGE_REVIEW_PROFILE.protocol ||
+      !hex(request.manifestDigest, 64) || !hex(request.sessionId, 32, 64) ||
+      !hex(request.sourceDevice, 32, 64) || !hex(request.recipientDevice, 32, 64) ||
+      request.sourceDevice === request.recipientDevice ||
+      request.direction !== 'source-to-recipient' ||
+      !Number.isSafeInteger(request.epoch) || request.epoch < 0 ||
+      request.epoch > 0xffffffff || request.slots !== 64 ||
+      request.innerFrameBytes !== 4097 || request.outerFrameBytes !== 4113 ||
+      !(request.hybridConfirmation instanceof Uint8Array) ||
+      request.hybridConfirmation.length !== 32 ||
+      request.outerEnvelope.suite !== 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1' ||
+      request.outerEnvelope.version !== 1 ||
+      request.outerEnvelope.role !== role || request.outerEnvelope.confirmed !== true ||
+      !request.payload || Object.getPrototypeOf(request.payload) !== Object.prototype) {
     throw new Error('Invalid Aurora Passage request');
   }
   return request;
 }
 
 // This adapter is an explicit review seam, not a protocol implementation.
-// It lets independently reviewed public implementations be exercised by NOMC
-// without copying private source or silently changing the ordinary message path.
+// It delegates only after exact release, hybrid-confirmation and outer-envelope
+// checks. It does not add a network endpoint or alter the ordinary message path.
 export function createAuroraPassageReviewAdapter(gate, implementation) {
   exactObject(gate, [
     'enabled',
@@ -49,10 +76,10 @@ export function createAuroraPassageReviewAdapter(gate, implementation) {
   return Object.freeze({
     profile: AURORA_PASSAGE_REVIEW_PROFILE,
     async sendHistory(request) {
-      return implementation.sendHistory(validateRequest(request));
+      return implementation.sendHistory(validateRequest(request, 'source'));
     },
     async receiveHistory(request) {
-      return implementation.receiveHistory(validateRequest(request));
+      return implementation.receiveHistory(validateRequest(request, 'recipient'));
     },
   });
 }
