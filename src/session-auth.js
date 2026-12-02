@@ -403,6 +403,7 @@ export async function registerTesterAccount({
 // Some existing messaging accounts predate the on-chain registrar.
 export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {}) {
   const identities = await listIdentities();
+  if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
   const candidates = includeWalletOnly ? [...identities, null] : identities;
   for (const identity of candidates) {
     try {
