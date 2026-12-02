@@ -287,7 +287,7 @@ try{
   await readButton.click();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration transaction submitted/).waitFor();
-  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 5);
@@ -299,8 +299,10 @@ try{
   await page.evaluate(() => window.testSetReceiptStage('included'));
   await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
-  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
-  await page.getByRole('button', { name: 'Use local wallet tools' }).click();
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
+  await page.getByRole('button', { name: 'Add contacts', exact: true }).click();
+  assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
+  await page.getByRole('heading', { name: 'Finish setting up Whitelist' }).waitFor();
   await page.locator('[data-tab=wallet]').click();
   await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   const signaturesBeforeReconnect = signed;
