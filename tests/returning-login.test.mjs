@@ -246,3 +246,15 @@ test('storage enumeration failure cannot be interpreted as negative registration
   assert.deepEqual(f.calls,[]);
   assert.equal(f.signs(),0);
 });
+
+// Unexpected storage shape must fail closed rather than enumerate a string.
+for (const includeWalletOnly of [false,true]) {
+  for (const identities of ['alice', null, {length:0}]) {
+    test('invalid identity storage shape is rejected (wallet-only='+includeWalletOnly+', shape='+String(identities)+')',async()=>{
+      const f=await fixture({identities});
+      await assert.rejects(f.lookup(A,{includeWalletOnly}),/Local identity storage unavailable/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
+}
