@@ -905,7 +905,8 @@ function messagingAction() {
   if (state.networkRegistered && !state.resumePaidSetup) return open;
   const label = state.resumePaidSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return create;
+  // Keep an explicit retry available if a registered wallet's login was rejected.
+  return state.networkRegistered ? open + create : create;
 }
 
 async function connectNodeSession(createAccount = false) {
