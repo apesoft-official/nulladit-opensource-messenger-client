@@ -193,8 +193,6 @@ try{
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
-  assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
-  await page.locator('#connect-node').click();
   await page.locator('.chat-panel').waitFor();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
