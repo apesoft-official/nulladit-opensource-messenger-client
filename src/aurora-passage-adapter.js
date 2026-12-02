@@ -2,7 +2,7 @@ import { NulladitClient } from './api.js';
 
 export const AURORA_PASSAGE_REVIEW_PROFILE = Object.freeze({
   protocol: 'nulladit-aurora-passage-v1',
-  sourceRevision: 'f977cad6e8c40170b9012003bdcdff19f264a6aa',
+  sourceRevision: '364acecdd80fd451fbe02959ac44e714cace9088',
   mode: 'review-only',
 });
 
