@@ -135,7 +135,7 @@ function contactWhitelistView() {
   if (!state.session && (state.networkRegistered !== true || state.resumePaidSetup ||
       (state.registrationReceipt && state.registrationReceipt.status !== 'failed'))) {
     return `<div class="content-page"><h2>My contacts</h2><article class="card">
-      <h3>Set up contact access</h3>
+      <h3>${state.registrationReceipt ? 'Finish setting up Whitelist' : 'Set up contact access'}</h3>
       <p>Once your account is active, you can check approvals, add contacts, and share your public encryption key here.</p>
       <p role="status">${escapeHTML(state.walletError)}</p>
       ${messagingAction()}
@@ -1178,7 +1178,7 @@ function messagingAction() {
   if (state.networkRegistered && !resumeSetup) return open;
   const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return resumeSetup && state.networkRegistered ? create + open : create;
+  return resumeSetup && state.networkRegistered && !state.registrationReceipt ? create + open : create;
 }
 
 async function connectNodeSession(createAccount = false) {
