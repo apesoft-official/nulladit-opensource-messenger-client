@@ -495,6 +495,10 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     (byWallet ? typeof session.identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(session.identity) : session.identity !== selected) ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
   ) {
+    // A rejected response must not leave a usable session issued by this login.
+    if (typeof session?.token === 'string' && NONCE.test(session.token)) {
+      await revokeSession(session.token);
+    }
     throw new Error('Invalid session response');
   }
 
