@@ -76,7 +76,11 @@ export async function signOnEra(provider, wallet, message, expires) {
   try {
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   } catch (error) {
-    if (Number(error?.code) !== 4100) throw error;
+    const codes = [error?.code, error?.data?.originalError?.code].map(Number);
+    const unauthorized = codes.includes(4100) ||
+      /requested account and\/or method has not been authorized/i.test(error?.message || '') ||
+      /not authorized by the user/i.test(error?.data?.originalError?.message || '');
+    if (!unauthorized) throw error;
     if (provider.isMetaMask === true) {
       await provider.request({
         method: 'wallet_requestPermissions',
