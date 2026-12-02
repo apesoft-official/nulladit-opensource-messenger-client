@@ -1,4 +1,4 @@
-import { hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash } from './registration-payment.js';
+import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -502,11 +502,13 @@ let sessionExpiryTimer = null;
 let walletContextTimer = null;
 let registrationAttempt = null;
 let registrationReceiptTimer = null;
+let blurredReceipt = null;
 
 function stopRegistrationReceiptWatch() {
   clearTimeout(registrationReceiptTimer);
   registrationReceiptTimer = null;
   state.registrationReceipt = null;
+  blurredReceipt = null;
 }
 
 function watchRegistrationReceipt(hash) {
@@ -515,23 +517,33 @@ function watchRegistrationReceipt(hash) {
   const { walletProvider: provider, wallet } = state;
   const receipt = { hash, status: 'pending' };
   state.registrationReceipt = receipt;
+  const update = status => {
+    if (state.registrationReceipt !== receipt || status === receipt.status) return;
+    receipt.status = status;
+    if (status === 'confirmed') {
+      rememberSignedTransaction();
+      state.networkRegistered = true;
+      state.registrationReadError = false;
+    }
+    renderConsole();
+  };
   const check = async () => {
+    if (!await validateSessionWallet() || state.registrationReceipt !== receipt) return;
     let status;
+    let included = false;
     try {
-      status = await registrationReceiptStatus(provider, wallet, hash);
+      status = await registrationReceiptStatus(provider, wallet, hash, {
+        onIncluded() {
+          included = true;
+          update('included');
+        },
+      });
     } catch {
-      status = 'retrying';
+      status = included ? 'included' : 'retrying';
     }
     if (state.registrationReceipt !== receipt) return;
-    if (status !== receipt.status) {
-      receipt.status = status;
-      if (status === 'confirmed') {
-        rememberSignedTransaction();
-        state.networkRegistered = true;
-        state.registrationReadError = false;
-      }
-      renderConsole();
-    }
+    if (status === 'included') state.resumePaidSetup = true;
+    update(status);
     if (status !== 'confirmed' && status !== 'failed') {
       registrationReceiptTimer = setTimeout(check, 5000);
     }
@@ -741,9 +753,9 @@ function registrationReceiptView() {
   if (!receipt) return '';
   const receiptStatus = {
     pending: 'Registration transaction submitted. Checking for confirmation…',
-    included: 'Transaction confirmed on ZKsync Era. Waiting for finality before you can lock your name.',
+    included: 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
-    confirmed: 'Registration transaction finalized on ZKsync Era. You can now finish account setup.',
+    confirmed: 'Registration transaction finalized on Ethereum Mainnet. Lock your name if you still need to finish account setup.',
     failed: 'The registration transaction failed. You can review the fee and try again.',
   };
   return `<div class="auth-status registration-receipt">
@@ -775,9 +787,10 @@ function accountSetupGate() {
           Generate new name
         </button>
         <button id="lock-setup-name" ${awaitingReceipt || state.authBusy ? 'disabled' : ''}>
-          ${awaitingReceipt ? 'Waiting for transaction' : setupExpired ? 'Renew account setup' :
-            receipt?.status === 'confirmed' ? 'Continue to lock name' : 'Review registration fee and lock name'}
+          ${awaitingReceipt || receipt?.status === 'confirmed' ? 'Open message session' :
+            setupExpired ? 'Renew account setup' : 'Review registration fee and lock name'}
         </button>
+        ${awaitingReceipt ? '<button id="use-local-tools" class="secondary">Use local wallet tools</button>' : ''}
         <p class="auth-status" role="status">
           ${escapeHTML(state.walletError || (setupExpired ? 'Your setup authorization expired. Renew it to finish account setup.' : 'Wallet verified · candidate not locked'))}
         </p>
@@ -932,7 +945,7 @@ function scheduleSessionExpiry(expires) {
 
   const delay = Math.max(0, (expires * 1000) - Date.now());
   sessionExpiryTimer = setTimeout(() => {
-    if (state.showAccountSetup && state.setupToken && state.registrationReceipt && !registrationAttempt) {
+    if (state.setupToken && state.registrationReceipt && !registrationAttempt) {
       authGeneration++;
       state.setupToken = null;
       state.setupExpires = null;
@@ -961,7 +974,9 @@ async function validateSessionWallet(token = state.session) {
       provider.request({ method: 'eth_chainId' }),
     ]);
     if (!stillCurrent()) return false;
+    const selectedAddress = state.walletKind === 'metamask' ? provider.selectedAddress : undefined;
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+        (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) ||
         Number.parseInt(chainHex, 16) !== 324) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
       return false;
@@ -980,13 +995,27 @@ function scheduleWalletContextCheck(token) {
   const check = async () => {
     if (state.session !== token) return;
     if (await validateSessionWallet(token) && state.session === token) {
-      walletContextTimer = setTimeout(check, 2000);
+      walletContextTimer = setTimeout(check, 1000);
     }
   };
-  walletContextTimer = setTimeout(check, 1500);
+  walletContextTimer = setTimeout(check, 1000);
 }
 
+window.addEventListener('blur', () => {
+  if (state.walletKind === 'metamask' && !state.session) {
+    blurredReceipt = state.registrationReceipt;
+  }
+});
+
 window.addEventListener('focus', () => {
+  const previousReceipt = blurredReceipt;
+  blurredReceipt = null;
+  if (previousReceipt && previousReceipt === state.registrationReceipt && !document.hidden) {
+    // MetaMask may keep exposing the old site account after an unconnected
+    // account is selected in the extension. Reconnect before showing the receipt again.
+    void clearSession('Reconnect MetaMask to verify the account for this transaction.', true, false);
+    return;
+  }
   if (state.wallet) void validateSessionWallet(state.session);
 });
 document.addEventListener('visibilitychange', () => {
@@ -1012,9 +1041,22 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
+    let manualMetaMaskSignIn = false;
+    if (state.walletKind === 'metamask') {
+      try {
+        await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+      } catch (error) {
+        if (![4200, -32601].includes(Number(error?.code))) throw error;
+        manualMetaMaskSignIn = true;
+      }
+      if (attempt !== authGeneration) return;
+    }
     const accounts = await provider.request({
-      method: 'eth_requestAccounts'
+      method: state.walletKind === 'metamask' && !manualMetaMaskSignIn ? 'eth_accounts' : 'eth_requestAccounts',
     });
+    if (state.walletKind === 'metamask' && accounts?.length > 1) {
+      throw new Error('Choose one MetaMask account for nulladit.org, then connect again.');
+    }
     const wallet = accounts?.[0];
 
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
@@ -1037,16 +1079,18 @@ async function connectBrowserWallet() {
     state.resumePaidSetup = false;
     await checkRegistrationStatus();
     if (attempt !== authGeneration) return;
+    const savedHash = savedRegistrationHash(wallet);
+    if (savedHash) {
+      watchRegistrationReceipt(savedHash);
+      return;
+    }
+    if (manualMetaMaskSignIn) return;
 
     // Continue directly into wallet-bound sign-in. A returning account receives
     // a server challenge and must approve its signature before a session exists.
     // An unregistered wallet gets the explicit registration choice instead.
     state.authBusy = false;
     await connectNodeSession(false);
-    if (state.wallet === wallet && state.walletProvider === provider && !state.session) {
-      watchRegistrationReceipt(savedRegistrationHash(wallet));
-      renderConsole();
-    }
   } catch (error) {
     if (attempt !== authGeneration) return;
     state.wallet = null;
@@ -1100,7 +1144,7 @@ async function checkRegistrationStatus() {
 }
 
 function messagingAction() {
-  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Waiting for transaction</button>';
+  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Open message session</button>';
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
@@ -1110,19 +1154,19 @@ function messagingAction() {
   const disabled = state.authBusy ? 'disabled' : '';
   const sessionAction = state.authBusy
     ? 'Signing in…'
-    : state.walletError.startsWith('Messaging sign-in incomplete:')
+    : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
       : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   if (state.networkRegistered && !resumeSetup) return open;
-  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
+  const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Open message session' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   return create;
 }
 
 async function connectNodeSession(createAccount = false) {
-  if (!state.wallet || state.session || state.authBusy) return;
+  if (!state.wallet || state.session || state.authBusy || awaitingRegistrationReceipt()) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
   const provider = state.walletProvider;
@@ -1138,11 +1182,18 @@ async function connectNodeSession(createAccount = false) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
       }
+      if (!await validateSessionWallet() || attempt !== authGeneration) {
+        await revokeSetupSession(result.setupToken);
+        return;
+      }
       state.needsRegistration = true;
       state.setupToken = result.setupToken;
       state.setupExpires = result.setupExpires;
       const offer = await generateNameOffer(result.setupToken);
-      if (attempt !== authGeneration) { await revokeSetupSession(result.setupToken); return; }
+      if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
+        await revokeSetupSession(result.setupToken);
+        return;
+      }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
       state.showAccountSetup = true;
@@ -1153,6 +1204,7 @@ async function connectNodeSession(createAccount = false) {
     }
 
     state.walletOnly = result.walletOnly === true;
+    clearSavedRegistrationHash(wallet);
     stopRegistrationReceiptWatch();
     state.session = result.token;
     state.sessionWallet = wallet;
@@ -1169,7 +1221,8 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
-    if (!createAccount && error?.code === 'ACCOUNT_NOT_SET_UP') {
+    if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
+        (state.registrationReceipt?.status === 'confirmed' && error?.walletOnlyLoginRejected))) {
       state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
@@ -1333,7 +1386,14 @@ function bind() {
     await pending;
     renderConsole();
   });
-  document.querySelector('#create-messaging-account')?.addEventListener('click', () => connectNodeSession(true));
+  document.querySelector('#create-messaging-account')?.addEventListener('click', () => {
+    if (state.setupToken && state.nameOffer) {
+      state.showAccountSetup = true;
+      renderConsole();
+    } else {
+      void connectNodeSession(true);
+    }
+  });
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
   document.querySelector('#connect-wallet')
     ?.addEventListener('click', connectBrowserWallet);
@@ -1416,20 +1476,26 @@ export function renderConsole() {
     });
     document.querySelector('#connect-and-authenticate')
       ?.addEventListener('click', connectBrowserWallet);
+    document.querySelector('#use-local-tools')?.addEventListener('click', () => {
+      state.showAccountSetup = false;
+      renderConsole();
+    });
 
     document.querySelector('#generate-setup-name')
       ?.addEventListener('click', async () => {
+        const attempt = authGeneration;
         try {
-          const attempt = authGeneration;
           const button = document.querySelector('#generate-setup-name');
           button.disabled = true;
           document.querySelector('#lock-setup-name').disabled = true;
+          if (!await validateSessionWallet() || attempt !== authGeneration) return;
           const offer = await generateNameOffer(state.setupToken);
-          if (attempt !== authGeneration) return;
+          if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
           state.candidate = offer.network_name;
           state.nameOffer = offer.offer_token;
           renderConsole();
         } catch (error) {
+          if (attempt !== authGeneration) return;
           state.walletError =
             error?.message || 'Name generation failed.';
           await clearSession(state.walletError);
@@ -1448,13 +1514,12 @@ export function renderConsole() {
 
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
-        const { walletProvider: provider, wallet } = state;
+        const { walletProvider: provider, wallet, setupToken, nameOffer, candidate } = state;
         const controller = new AbortController();
         registrationAttempt = controller;
         try {
           {
-            await ensureEra(provider, wallet);
-            if (attempt !== authGeneration) return;
+            if (!await validateSessionWallet() || attempt !== authGeneration) return;
             const payment = await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
             if (attempt !== authGeneration) return;
             if (payment?.hash) {
@@ -1466,11 +1531,12 @@ export function renderConsole() {
             rememberSignedTransaction(wallet);
           }
           const result = await registerTesterAccount({
-            provider: state.walletProvider,
-            wallet: state.wallet,
-            setupToken: state.setupToken,
-            offerToken: state.nameOffer,
-            networkName: state.candidate,
+            provider,
+            wallet,
+            setupToken,
+            offerToken: nameOffer,
+            networkName: candidate,
+            signal: controller.signal,
           });
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
@@ -1480,6 +1546,7 @@ export function renderConsole() {
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
           state.showAccountSetup = false;
+          clearSavedRegistrationHash(wallet);
           stopRegistrationReceiptWatch();
           state.setupToken = null;
           state.nameOffer = null;
@@ -1530,6 +1597,7 @@ export function renderConsole() {
       <main class="console-main">
         <div class="top-strip">
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
+          <span>Connected wallet ${escapeHTML(state.wallet)}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
         ${state.registrationReceipt ? `<section class="content-page">${registrationReceiptView()}</section>` : ''}

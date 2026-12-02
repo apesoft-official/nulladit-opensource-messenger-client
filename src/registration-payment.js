@@ -18,6 +18,10 @@ export function savedRegistrationHash(wallet) {
   }
 }
 
+export function clearSavedRegistrationHash(wallet) {
+  try { localStorage.removeItem(pendingKey(wallet)); } catch {}
+}
+
 export async function hasNetworkRegistration(provider, wallet, block = 'latest') {
   if (Number(await provider.request({method: 'eth_chainId'})) !== 324) throw Error('Switch to ZKsync Era.');
   const value = await provider.request({method: 'eth_call', params: [
@@ -27,7 +31,7 @@ export async function hasNetworkRegistration(provider, wallet, block = 'latest')
   return BigInt(value) !== 0n;
 }
 
-export async function registrationReceiptStatus(provider, wallet, hash) {
+export async function registrationReceiptStatus(provider, wallet, hash, { onIncluded } = {}) {
   if (Number(await provider.request({ method: 'eth_chainId' })) !== 324) throw Error('Switch to ZKsync Era.');
   const receipt = await provider.request({ method: 'eth_getTransactionReceipt', params: [hash] });
   if (!receipt) return 'pending';
@@ -38,6 +42,7 @@ export async function registrationReceiptStatus(provider, wallet, hash) {
       !['0x0', '0x1'].includes(receipt.status)) {
     throw Error('Registration receipt could not be verified.');
   }
+  if (receipt.status === '0x1') onIncluded?.();
   const finalized = await provider.request({ method: 'eth_getBlockByNumber', params: ['finalized', false] });
   if (!/^0x[0-9a-f]+$/i.test(finalized?.number ?? '')) throw Error('Finality status unavailable.');
   if (BigInt(finalized.number) < BigInt(receipt.blockNumber)) {
