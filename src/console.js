@@ -6,7 +6,7 @@ import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
 import {
-  authenticateWallet, hasGatewayAccount,
+  authenticateWallet,
   generateNameOffer,
   registerTesterAccount,
   revokeSession, revokeSetupSession
@@ -876,7 +876,7 @@ async function checkRegistrationStatus() {
   state.networkRegistered = null;
   state.registrationReadError = false;
   try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet) || await hasGatewayAccount(wallet);
+    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
     if (wallet === state.wallet && generation === authGeneration) {
       state.networkRegistered = registered;
       if (registered) rememberSignedTransaction();
@@ -887,14 +887,16 @@ async function checkRegistrationStatus() {
 }
 
 function messagingAction() {
-  if (state.networkRegistered == null) return state.registrationReadError
-    ? '<button id="retry-registration">Retry registration check</button>'
-    : '<p role="status">Checking wallet registration…</p>';
-  if (!state.networkRegistered || state.resumePaidSetup) {
-    const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
-    return `<button id="create-messaging-account" ${state.authBusy ? 'disabled' : ''}>${label}</button>`;
+  if (state.networkRegistered == null && !state.registrationReadError) {
+    return '<p role="status">Checking wallet registration…</p>';
   }
-  return `<button id="connect-node" ${state.authBusy ? 'disabled' : ''}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  const disabled = state.authBusy ? 'disabled' : '';
+  const open = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
+  if (state.networkRegistered && !state.resumePaidSetup) return open;
+  const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
+  const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
+  const retry = state.registrationReadError ? '<button id="retry-registration">Retry registration check</button>' : '';
+  return create + (state.resumePaidSetup ? '' : open) + retry;
 }
 
 async function connectNodeSession(createAccount = false) {
