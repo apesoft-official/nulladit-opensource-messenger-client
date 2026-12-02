@@ -25,12 +25,23 @@ const request = (role, overrides = {}) => ({
   slots: 64,
   innerFrameBytes: 4097,
   outerFrameBytes: 4113,
+  expiresAt: 1900000090,
   hybridConfirmation: new Uint8Array(32),
   outerEnvelope: {
     suite: 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1',
     version: 1,
     role,
     confirmed: true,
+  },
+  durableEpoch: {
+    controller: 'nulladit-durable-epoch-v1',
+    checkpoint: {
+      id: 'e'.repeat(64), next: 0, slots: 64, expiresAt: 1900000090,
+    },
+    resume: false,
+    serializedReservations: true,
+    consumeReservationOnFailure: true,
+    tombstoneRequired: true,
   },
   payload: { marker: role },
   ...overrides,
@@ -125,6 +136,30 @@ test('hybrid confirmation and exact outer envelope fail closed', async () => {
     adapter.receiveHistory(request('source')),
     /Invalid Aurora Passage request/,
   );
+});
+
+test('durable epoch, checkpoint and concurrency requirements fail closed', async () => {
+  const adapter = createAuroraPassageReviewAdapter(gate(), {
+    sendHistory: async value => value,
+    receiveHistory: async value => value,
+  });
+  for (const durableEpoch of [
+    null,
+    { ...request('source').durableEpoch, serializedReservations: false },
+    { ...request('source').durableEpoch, consumeReservationOnFailure: false },
+    { ...request('source').durableEpoch, tombstoneRequired: false },
+    { ...request('source').durableEpoch, checkpoint: {
+      ...request('source').durableEpoch.checkpoint, next: 65,
+    } },
+    { ...request('source').durableEpoch, checkpoint: {
+      ...request('source').durableEpoch.checkpoint, expiresAt: 1900000091,
+    } },
+  ]) {
+    await assert.rejects(
+      adapter.sendHistory(request('source', { durableEpoch })),
+      /Invalid Aurora/,
+    );
+  }
 });
 
 test('adapter rejects malformed requests and incomplete implementations', async () => {
