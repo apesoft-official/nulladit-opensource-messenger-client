@@ -14,6 +14,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
+let forceWalletOnly=false, forceLoginRejected=false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
@@ -41,6 +42,11 @@ await page.addInitScript(({address,other,kind})=>{
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0x332a8e2cee5398d52616fcabd87966010c5a7a82') {
+      const selector=params[0].data.slice(0,10);
+      if(selector==='0x95d89b41')return '0x'+ '4e554c4c3232'.padEnd(64,'0');
+      if(selector==='0x313ce567')return '0x'+(18n).toString(16).padStart(64,'0');
+    }
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
@@ -66,15 +72,20 @@ await page.route('https://node.nulladit.org/**',async route=>{
     registeredIdentity=id;
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
-    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
-    assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
-    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+    if (forceLoginRejected || !registeredIdentity || (body.identity && (forceWalletOnly || body.identity!==registeredIdentity))) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+    assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
+    const challengeIdentity=body.identity || 'Existing account linked to this wallet';
+    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+challengeIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
     result=loginChallenge;
   }else if(path==='/wallet/login'){
-    assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
+    assert.equal(body.identity,forceWalletOnly?undefined:registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if(body.signed){assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+    else result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:false}]:[]};
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
@@ -85,34 +96,44 @@ await page.route('https://node.nulladit.org/**',async route=>{
 await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
   status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
 }));
+async function connectConfirmedWallet(){
+  let prompt;
+  const handle=async dialog=>{prompt={type:dialog.type(),message:dialog.message()};await dialog.accept();};
+  page.once('dialog',handle);
+  try {
+    await page.locator('#connect-and-authenticate').click();
+    await page.locator('[data-tab=contacts]').waitFor();
+    assert.equal(prompt?.type,'confirm');
+    assert.ok(prompt.message.includes(wallet.address));
+  } finally {page.off('dialog',handle);}
+}
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectConfirmedWallet();
   await page.locator('[data-tab=contacts]').waitFor();
-  assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
+  assert.equal(await page.evaluate(()=>window.__permissionRequests),1,'unsupported account picker must be followed by explicit address confirmation');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
   assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectConfirmedWallet();
   await page.locator('[data-tab=contacts]').click();
   await page.getByRole('button',{name:'Check my contacts'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  await page.getByText('Wallet added locally',{exact:true}).waitFor();
-  await page.locator('[data-remove-wallet]').click();
-  await page.getByText('Local approval removed',{exact:true}).waitFor();
-  await page.getByLabel('Wallet to whitelist').fill(other.address);
-  await page.getByRole('button',{name:'Add wallet'}).click();
-  page.once('dialog',d=>d.accept());await page.locator('#clear-local-whitelist').click();
-  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
+  // Local preferences are only rendered inside an authenticated contacts view.
+  assert.equal(await page.locator('#wallet-whitelist-form').count(),0);
+  const beforeContactCheck=requests.length;
+  await page.getByRole('button',{name:'Check my contacts'}).click();
+  await page.getByText(/Contact check incomplete:/).waitFor();
+  assert.deepEqual(requests.slice(beforeContactCheck).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge']);
+  assert.equal(signed,0,'rejected contact login must not request a signature');
+  assert.equal(await page.locator('#wallet-whitelist-form').count(),0);
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
     await page.locator('[data-tab='+tab+']').click();
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
@@ -145,6 +166,28 @@ try{
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
+  // Preserve local preference coverage after authenticated registration. Rendering
+  // recreates the collapsed details element, so reopen it before each action.
+  async function openLocalPreferences(){
+    const summary=page.getByText('Local wallet preferences',{exact:true});
+    await summary.waitFor();
+    if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();
+  }
+  await openLocalPreferences();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  await page.getByText('Wallet added locally',{exact:true}).waitFor();
+  await page.locator('[data-remove-wallet]').click();
+  await openLocalPreferences();
+  await page.getByText('Local approval removed',{exact:true}).waitFor();
+  await page.getByLabel('Wallet to whitelist').fill(other.address);
+  await page.getByRole('button',{name:'Add wallet'}).click();
+  await openLocalPreferences();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#clear-local-whitelist').click();
+  await openLocalPreferences();
+  await page.getByText('Local approvals deleted',{exact:true}).waitFor();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   const key=await page.evaluate(async()=>{const k=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw',k.publicKey))));});
@@ -176,7 +219,7 @@ try{
   const original=await readDeviceKey(), beforeReturn=requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
-  await page.locator('#connect-and-authenticate').click();
+  await connectConfirmedWallet();
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')), []);
   await page.locator('#connect-node').click();
   await page.locator('.chat-panel').waitFor();
@@ -186,10 +229,42 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
-  await page.locator('#withdraw-contact').click();
+  console.log('PASS named returning login preserves original key, history and contact without setup');
+  // Reproduce a gateway that rejects named lookup but recognizes the wallet.
+  forceWalletOnly=true;
+  const beforeWalletOnly=requests.length;
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await connectConfirmedWallet();
+  forceLoginRejected=true;
+  await page.locator('#connect-node').click();
+  await page.getByText(/Messaging sign-in incomplete:/).waitFor();
+  assert.deepEqual(requests.slice(beforeWalletOnly).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(signed,3,'rejected lookup does not request a signature');
+  assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('#connect-node').waitFor();
+  await page.locator('#create-messaging-account').waitFor();
+  forceLoginRejected=false;
+  const beforeRetry=requests.length;
+  await page.locator('#connect-node').click();
+  await page.locator('.chat-panel').waitFor();
+  assert.deepEqual(requests.slice(beforeRetry).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login/challenge','/wallet/login']);
+  assert.deepEqual(await readDeviceKey(),original);
+  await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  await page.locator('[data-tab=contacts]').click();
+  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  assert.equal(sent,1);assert.equal(signed,4);
+  console.log('PASS wallet-only fallback preserves original key, history and contact without setup');
+  // Contact withdrawal now requires explicit confirmation, including cancellation.
+  const dismissWithdrawal=page.waitForEvent('dialog').then(async dialog=>{assert.equal(dialog.type(),'confirm');assert.ok(dialog.message().includes('test-recipient'));await dialog.dismiss();});
+  await Promise.all([dismissWithdrawal,page.locator('#withdraw-contact').click()]);
+  assert.equal(approved,true,'cancelling withdrawal preserves approval');
+  assert.equal(await page.locator('#withdraw-contact').count(),1);
+  const confirmWithdrawal=page.waitForEvent('dialog').then(async dialog=>{assert.equal(dialog.type(),'confirm');assert.ok(dialog.message().includes('test-recipient'));await dialog.accept();});
+  await Promise.all([confirmWithdrawal,page.locator('#withdraw-contact').click()]);
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
   await page.evaluate(()=>window.testAccountChange());
