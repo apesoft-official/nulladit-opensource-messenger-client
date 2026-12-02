@@ -125,7 +125,16 @@ export function nodeBase() {
   return url;
 }
 
+let challengeRetryAt = 0;
+
+function challengeCooldown() {
+  const seconds = Math.ceil((challengeRetryAt - Date.now()) / 1000);
+  return Object.assign(new Error(`Too many sign-in requests (429). Try again in ${seconds} seconds`), {status: 429});
+}
+
 async function post(path, body) {
+  const isChallenge = path.endsWith('/challenge');
+  if (isChallenge && Date.now() < challengeRetryAt) throw challengeCooldown();
   const url = nodeBase();
   url.pathname = path;
 
@@ -139,6 +148,12 @@ async function post(path, body) {
         signal: AbortSignal.timeout(15000),
   });
 
+  if (isChallenge && response.status === 429) {
+    const retry = response.headers?.get('Retry-After')?.trim();
+    const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    challengeRetryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
+    throw challengeCooldown();
+  }
   if (!response.ok) {
     const error = new Error(`NULLADIT authentication rejected at ${path} (${response.status})`);
     error.status = response.status;
