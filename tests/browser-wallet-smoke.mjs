@@ -326,7 +326,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.getByText(awaitingFinalization, { exact: true }).waitFor();
-  const openSession = page.getByRole('button', { name: 'Open message session', exact: true });
+  const openSession = page.getByRole('button', { name: 'Use account', exact: true });
   assert.equal(await openSession.isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
@@ -346,6 +346,11 @@ try{
   await openSession.click();
   await page.locator('#lock-setup-name').waitFor();
   await openSession.click();
+  await page.getByRole('heading', { name: 'Account ready' }).waitFor();
+  assert.equal(await page.getByRole('button').count(), 1);
+  await page.getByRole('button', { name: 'Add contacts' }).click();
+  assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
+  await page.locator('[data-tab=messages]').click();
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);

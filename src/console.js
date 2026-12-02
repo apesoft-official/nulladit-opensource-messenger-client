@@ -70,6 +70,7 @@ const state = {
   setupExpires: null,
   nameOffer: null,
   showAccountSetup: false,
+  showAccountReady: false,
   registrationReceipt: null,
   localHealth: null,
   localHealthBusy: false,
@@ -785,7 +786,7 @@ function accountSetupGate() {
           Generate new name
         </button>
         <button id="lock-setup-name" ${awaitingReceipt || state.authBusy ? 'disabled' : ''}>
-          ${awaitingReceipt || receipt?.status === 'confirmed' ? 'Open message session' :
+          ${awaitingReceipt || receipt?.status === 'confirmed' ? 'Use account' :
             setupExpired ? 'Renew account setup' : 'Review registration fee and lock name'}
         </button>
         ${awaitingReceipt ? '<button id="use-local-tools" class="secondary">Use local wallet tools</button>' : ''}
@@ -887,6 +888,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.setupExpires = null;
   state.nameOffer = null;
   state.showAccountSetup = false;
+  state.showAccountReady = false;
   state.needsRegistration = false;
 
   state.session = null; state.walletOnly = false;
@@ -1141,7 +1143,7 @@ async function checkRegistrationStatus() {
 }
 
 function messagingAction() {
-  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Open message session</button>';
+  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Use account</button>';
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
@@ -1153,11 +1155,11 @@ function messagingAction() {
     ? 'Signing in…'
     : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
-      : 'Open message session';
+      : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   if (state.networkRegistered && !resumeSetup) return open;
-  const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Open message session' : 'Finish account setup') : 'Register this wallet';
+  const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   return create;
 }
@@ -1234,6 +1236,7 @@ async function connectNodeSession(createAccount = false) {
 window.addEventListener('offline', () => {
   registrationAttempt?.abort();
   stopRegistrationReceiptWatch();
+  state.showAccountReady = false;
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
@@ -1436,9 +1439,29 @@ function bind() {
 export function renderConsole() {
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
-  const authenticationMode = !state.wallet || state.showAccountSetup;
+  const accountReady = state.showAccountReady && state.session;
+  const authenticationMode = !state.wallet || state.showAccountSetup || accountReady;
   document.body.style.overflowX = 'hidden';
   document.body.style.overflowY = authenticationMode ? 'auto' : '';
+  if (accountReady) {
+    document.querySelector('#app').innerHTML = `
+      <main class="auth-page">
+        <section class="auth-card">
+          <h1>Account ready</h1>
+          <p>${escapeHTML(state.candidate)} is your permanent NULLADIT name.</p>
+          <button id="add-first-contacts" type="button">Add contacts</button>
+        </section>
+      </main>
+    `;
+    document.querySelector('#add-first-contacts').addEventListener('click', async () => {
+      const token = state.session;
+      if (!token || !await validateSessionWallet(token) || token !== state.session) return;
+      state.showAccountReady = false;
+      state.tab = 'contacts';
+      renderConsole();
+    });
+    return;
+  }
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
     stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
@@ -1543,6 +1566,7 @@ export function renderConsole() {
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
           state.showAccountSetup = false;
+          state.showAccountReady = true;
           clearSavedRegistrationHash(wallet);
           stopRegistrationReceiptWatch();
           state.setupToken = null;
