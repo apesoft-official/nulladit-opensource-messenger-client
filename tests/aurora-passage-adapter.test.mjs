@@ -14,6 +14,28 @@ const gate = overrides => ({
   ...overrides,
 });
 
+const request = (role, overrides = {}) => ({
+  protocol: AURORA_PASSAGE_REVIEW_PROFILE.protocol,
+  manifestDigest: 'a'.repeat(64),
+  sessionId: 'b'.repeat(32),
+  sourceDevice: 'c'.repeat(32),
+  recipientDevice: 'd'.repeat(32),
+  direction: 'source-to-recipient',
+  epoch: 19,
+  slots: 64,
+  innerFrameBytes: 4097,
+  outerFrameBytes: 4113,
+  hybridConfirmation: new Uint8Array(32),
+  outerEnvelope: {
+    suite: 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1',
+    version: 1,
+    role,
+    confirmed: true,
+  },
+  payload: { marker: role },
+  ...overrides,
+});
+
 test('ordinary clients keep the passage path disabled', async () => {
   const { NulladitClient } = await import('../src/api.js');
   const client = new NulladitClient('https://node.invalid', 'alice', {});
@@ -53,29 +75,56 @@ test('release gate fails closed for production, signing and stale revisions', ()
   );
 });
 
-test('explicitly gated cross-device entry points invoke the review adapter', async () => {
+test('confirmed outer-envelope entry points invoke only the injected adapter', async () => {
   const calls = [];
   const adapter = createAuroraPassageReviewAdapter(gate(), {
-    async sendHistory(request) {
-      calls.push(['send', request]);
-      return { accepted: true, manifest: request.manifest };
+    async sendHistory(value) {
+      calls.push(['send', value]);
+      return { accepted: true, marker: value.payload.marker };
     },
-    async receiveHistory(request) {
-      calls.push(['receive', request]);
-      return { accepted: true, messages: request.messages };
+    async receiveHistory(value) {
+      calls.push(['receive', value]);
+      return { accepted: true, marker: value.payload.marker };
     },
   });
   const client = new AuroraPassageReviewClient(
     'https://node.invalid', 'alice', {}, null, null, adapter,
   );
-  const sent = await client.sendHistoryTransfer({ manifest: 'approved' });
-  const received = await client.receiveHistoryTransfer({ messages: ['ciphertext'] });
-  assert.deepEqual(sent, { accepted: true, manifest: 'approved' });
-  assert.deepEqual(received, { accepted: true, messages: ['ciphertext'] });
-  assert.deepEqual(calls, [
-    ['send', { manifest: 'approved' }],
-    ['receive', { messages: ['ciphertext'] }],
-  ]);
+  const sendRequest = request('source');
+  const receiveRequest = request('recipient');
+  assert.deepEqual(await client.sendHistoryTransfer(sendRequest),
+    { accepted: true, marker: 'source' });
+  assert.deepEqual(await client.receiveHistoryTransfer(receiveRequest),
+    { accepted: true, marker: 'recipient' });
+  assert.deepEqual(calls, [['send', sendRequest], ['receive', receiveRequest]]);
+});
+
+test('hybrid confirmation and exact outer envelope fail closed', async () => {
+  const adapter = createAuroraPassageReviewAdapter(gate(), {
+    sendHistory: async value => value,
+    receiveHistory: async value => value,
+  });
+  for (const invalid of [
+    request('source', { hybridConfirmation: null }),
+    request('source', { outerFrameBytes: 4097 }),
+    request('source', { slots: 63 }),
+    request('source', { direction: 'recipient-to-source' }),
+    request('source', { unexpected: true }),
+    request('source', {
+      outerEnvelope: {
+        suite: 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1',
+        version: 1,
+        role: 'source',
+        confirmed: false,
+      },
+    }),
+  ]) {
+    await assert.rejects(adapter.sendHistory(invalid), /Invalid Aurora/);
+  }
+  await assert.rejects(
+    adapter.receiveHistory(request('source')),
+    /Invalid Aurora Passage request/,
+  );
 });
 
 test('adapter rejects malformed requests and incomplete implementations', async () => {
@@ -84,8 +133,8 @@ test('adapter rejects malformed requests and incomplete implementations', async 
     /review implementation required/,
   );
   const adapter = createAuroraPassageReviewAdapter(gate(), {
-    sendHistory: async request => request,
-    receiveHistory: async request => request,
+    sendHistory: async value => value,
+    receiveHistory: async value => value,
   });
   await assert.rejects(adapter.sendHistory([]), /Invalid Aurora Passage request/);
   await assert.rejects(adapter.receiveHistory(null), /Invalid Aurora Passage request/);
