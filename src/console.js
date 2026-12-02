@@ -1,4 +1,4 @@
-import { hasNetworkRegistration } from './registration-payment.js';
+import { hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
@@ -70,6 +70,7 @@ const state = {
   setupExpires: null,
   nameOffer: null,
   showAccountSetup: false,
+  registrationReceipt: null,
   localHealth: null,
   localHealthBusy: false,
   localNodeInfo: null,
@@ -500,6 +501,39 @@ let authGeneration = 0;
 let sessionExpiryTimer = null;
 let walletContextTimer = null;
 let registrationAttempt = null;
+let registrationReceiptTimer = null;
+
+function stopRegistrationReceiptWatch() {
+  clearTimeout(registrationReceiptTimer);
+  registrationReceiptTimer = null;
+  state.registrationReceipt = null;
+}
+
+function watchRegistrationReceipt(hash) {
+  if (!hash || state.registrationReceipt?.hash === hash) return;
+  stopRegistrationReceiptWatch();
+  const { walletProvider: provider, wallet } = state;
+  const receipt = { hash, status: 'pending' };
+  state.registrationReceipt = receipt;
+  const check = async () => {
+    let status;
+    try {
+      status = await registrationReceiptStatus(provider, wallet, hash);
+    } catch {
+      status = 'retrying';
+    }
+    if (state.registrationReceipt !== receipt) return;
+    if (status !== receipt.status) {
+      receipt.status = status;
+      if (status === 'confirmed') rememberSignedTransaction();
+      renderConsole();
+    }
+    if (status !== 'confirmed' && status !== 'failed') {
+      registrationReceiptTimer = setTimeout(check, 5000);
+    }
+  };
+  void check();
+}
 
 const registrationFeeNotice = 'New messaging accounts cost US$10.00, payable in ETH on ZKsync Era. Authorized fee-exempt wallets pay US$0.00. ' + (registrar ? 'Network gas is separate.' : 'This client currently supports fee-exempt registration only.');
 const bridgeGuide = `<details class="bridge-guide"><summary>Need ETH on ZKsync Era?</summary>
@@ -695,6 +729,16 @@ async function showRegistrationPrice(output) {
 }
 
 function accountSetupGate() {
+  const receipt = state.registrationReceipt;
+  const awaitingReceipt = receipt && !['confirmed', 'failed'].includes(receipt.status);
+  const setupExpired = !state.setupToken;
+  const receiptStatus = {
+    pending: 'Registration transaction submitted. Checking for confirmation…',
+    included: 'Transaction included on ZKsync Era. Waiting for finality before you can lock your name.',
+    retrying: 'Could not check the transaction right now. Retrying automatically…',
+    confirmed: 'Registration transaction finalized on ZKsync Era. You can now continue to lock your name.',
+    failed: 'The registration transaction failed. You can review the fee and try again.',
+  };
   return `
     <main class="auth-page">
       <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
@@ -708,14 +752,20 @@ function accountSetupGate() {
         </p>
         <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <p id="registration-quote" role="status">Reading the registration contract…</p>
-        <button id="generate-setup-name" class="secondary">
+        ${receipt ? `<div class="auth-status registration-receipt">
+          <div id="registration-receipt-status" role="status">${receiptStatus[receipt.status]}</div>
+          <a href="https://explorer.zksync.io/tx/${escapeHTML(receipt.hash)}" target="_blank" rel="noopener noreferrer">View ZKsync Era transaction</a>
+          <code>${escapeHTML(receipt.hash)}</code>
+        </div>` : ''}
+        <button id="generate-setup-name" class="secondary" ${setupExpired || awaitingReceipt || state.authBusy ? 'disabled' : ''}>
           Generate new name
         </button>
-        <button id="lock-setup-name">
-          Review registration fee and lock name
+        <button id="lock-setup-name" ${awaitingReceipt || state.authBusy ? 'disabled' : ''}>
+          ${awaitingReceipt ? 'Waiting for transaction' : setupExpired ? 'Renew account setup' :
+            receipt?.status === 'confirmed' ? 'Continue to lock name' : 'Review registration fee and lock name'}
         </button>
-        <p class="auth-status">
-          ${escapeHTML(state.walletError || 'Wallet verified · candidate not locked')}
+        <p class="auth-status" role="status">
+          ${escapeHTML(state.walletError || (setupExpired ? 'Your setup authorization expired. Renew it to finish account setup.' : 'Wallet verified · candidate not locked'))}
         </p>
         <small>
           Signing a name reservation does not pay the registration fee.
@@ -805,6 +855,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   const setupToken = state.setupToken;
   authGeneration++;
   registrationAttempt?.abort();
+  stopRegistrationReceiptWatch();
   resetMessenger();
   resetLocalTools();
   state.setupToken = null;
@@ -867,6 +918,15 @@ function scheduleSessionExpiry(expires) {
 
   const delay = Math.max(0, (expires * 1000) - Date.now());
   sessionExpiryTimer = setTimeout(() => {
+    if (state.showAccountSetup && state.setupToken && state.registrationReceipt && !registrationAttempt) {
+      authGeneration++;
+      state.setupToken = null;
+      state.setupExpires = null;
+      state.nameOffer = null;
+      state.walletError = '';
+      renderConsole();
+      return;
+    }
     clearSession('Session expired. Sign in again.');
   }, delay);
 }
@@ -1066,6 +1126,7 @@ async function connectNodeSession(createAccount = false) {
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
       state.showAccountSetup = true;
+      watchRegistrationReceipt(savedRegistrationHash(wallet));
       scheduleSessionExpiry(result.setupExpires);
       state.walletError = '';
       return;
@@ -1087,6 +1148,7 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
+    stopRegistrationReceiptWatch();
     if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
@@ -1099,6 +1161,7 @@ async function connectNodeSession(createAccount = false) {
 
 window.addEventListener('offline', () => {
   registrationAttempt?.abort();
+  stopRegistrationReceiptWatch();
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
@@ -1353,6 +1416,10 @@ export function renderConsole() {
 
     document.querySelector('#lock-setup-name')
       ?.addEventListener('click', async () => {
+        if (!state.setupToken) {
+          await connectNodeSession(true);
+          return;
+        }
         const button = document.querySelector('#lock-setup-name');
         button.disabled = true;
         button.textContent = 'Check your wallet…';
@@ -1366,9 +1433,14 @@ export function renderConsole() {
           {
             await ensureEra(provider, wallet);
             if (attempt !== authGeneration) return;
-            const { registerOnEra } = await import('./registration-payment.js');
-            await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
+            const payment = await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
             if (attempt !== authGeneration) return;
+            if (payment?.hash) {
+              state.walletError = '';
+              watchRegistrationReceipt(payment.hash);
+              renderConsole();
+              return;
+            }
             rememberSignedTransaction(wallet);
           }
           const result = await registerTesterAccount({
@@ -1386,6 +1458,7 @@ export function renderConsole() {
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
           state.showAccountSetup = false;
+          stopRegistrationReceiptWatch();
           state.setupToken = null;
           state.nameOffer = null;
           scheduleSessionExpiry(result.session.expires);

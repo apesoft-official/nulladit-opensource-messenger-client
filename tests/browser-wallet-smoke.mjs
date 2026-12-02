@@ -14,6 +14,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
+let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
@@ -21,6 +22,8 @@ await page.exposeFunction('testSign',async(message,address)=>{
 });
 await page.addInitScript(({address,other,kind})=>{
   const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes"; window.__permissionRequests=0;
+  window.testReceiptStage = window.__registrationPaid ? 'finalized' : 'pending';
+  window.testPaymentRequests = 0;
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){window.__permissionRequests++;throw Object.assign(new Error('this request method is not supported'),{code:4200});}
     if(method==='eth_chainId')return chain;
@@ -31,13 +34,20 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
     if(method==='eth_getCode') return '0x1234';
+    if(method==='eth_getTransactionReceipt') {
+      if(window.testReceiptStage==='pending') return null;
+      return { transactionHash: '0x'+'e'.repeat(64), from: address, to: '0x18918563bf8876db7951321ee5ef7318d8685706', status: '0x1', blockNumber: '0x1234' };
+    }
+    if(method==='eth_getBlockByNumber') return { number: window.testReceiptStage==='finalized' ? '0x1234' : '0x1233' };
     if(method==='eth_sendTransaction') {
+      window.testPaymentRequests++;
       window.__registrationTransaction=params[0];
       window.__registrationPaid=true; sessionStorage.setItem("test-paid","yes");
       return '0x'+'e'.repeat(64);
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
-      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':window.__registrationPaid?'0x1':'0x0','0x398daa85':'0x1'};
+      const registered = window.__registrationPaid && (params[1]==='latest' || window.testReceiptStage==='finalized');
+      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registered?'0x1':'0x0','0x398daa85':'0x1'};
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
@@ -73,7 +83,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
   const expires=Math.floor(Date.now()/1000)+120;
   let result;
   if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
-  else if(path==='/setup/authenticate'){assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());result={token,wallet:wallet.address,expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};}
+  else if(path==='/setup/authenticate'){
+    assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
+    result={token,wallet:wallet.address,expires:expireNextSetup ? expires-112 : expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};
+    expireNextSetup = false;
+  }
   else if(path==='/setup/name'){offers++;result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};}
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
@@ -246,21 +260,34 @@ try{
   assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 4);
   assert.equal(await page.evaluate(() => Boolean(window.__registrationTransaction)), false);
 
+  expireNextSetup = true;
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.getByRole('button',{name:'Register this wallet'}).click();
   await page.locator('#lock-setup-name').click();
   await readButton.click();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
-  await page.getByText(/Registration submitted/).waitFor();
+  await page.getByText(/Registration transaction submitted/).waitFor();
+  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
+    'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 5);
   const registrationTransaction=await page.evaluate(()=>({paid:window.__registrationPaid,transaction:window.__registrationTransaction}));
   assert.equal(registrationTransaction.paid,true);
   assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
-  await page.locator('#lock-setup-name').click();
+  await page.evaluate(() => { window.testReceiptStage = 'included'; });
+  await page.getByText(/Transaction included on ZKsync Era/).waitFor();
+  await page.getByText(/Your setup authorization expired/).waitFor();
+  assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  await page.evaluate(() => { window.testReceiptStage = 'finalized'; });
+  await page.getByText(/Registration transaction finalized on ZKsync Era/).waitFor();
+  assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
+  await page.getByRole('button', { name: 'Renew account setup' }).click();
+  await page.getByRole('button', { name: 'Continue to lock name' }).click();
   await page.locator('.chat-panel').waitFor();
+  assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
   await page.locator('#show-key').click();
@@ -280,7 +307,7 @@ try{
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
-  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,4);
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,5);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -298,7 +325,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('.chat-panel').waitFor();
-  assert.equal(signed,5,'connecting a registered wallet immediately requests its challenge signature');
+  assert.equal(signed,6,'connecting a registered wallet immediately requests its challenge signature');
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
@@ -308,7 +335,7 @@ try{
   await page.locator('[data-tab=wallet]').evaluate(button => button.click());
   await page.getByText(/Era block 4660|NULL22 contract identity could not be verified/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
-  assert.equal(signed,5,'one login challenge signature is added on return');
+  assert.equal(signed,6,'one login challenge signature is added on return');
   await page.locator('[data-tab=contacts]').evaluate(button => button.click());
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#withdraw-contact').click();

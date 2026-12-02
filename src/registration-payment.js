@@ -6,14 +6,44 @@ const treasury = '0x36d65a0c504ff318be9ee6c04531d2ebc8217906';
 const word = value => BigInt(value).toString(16).padStart(64, '0');
 
 const registrationLookup = wallet => '0x38463969' + word(wallet);
+const pendingKey = wallet => ['nulladit-registration', 324, registrar, wallet.toLowerCase()].join(':');
+const transactionHash = /^0x[0-9a-f]{64}$/i;
 
-export async function hasNetworkRegistration(provider, wallet) {
+export function savedRegistrationHash(wallet) {
+  const hash = localStorage.getItem(pendingKey(wallet));
+  return transactionHash.test(hash ?? '') ? hash : null;
+}
+
+export async function hasNetworkRegistration(provider, wallet, block = 'latest') {
   if (Number(await provider.request({method: 'eth_chainId'})) !== 324) throw Error('Switch to ZKsync Era.');
   const value = await provider.request({method: 'eth_call', params: [
-    {to: registrar, data: registrationLookup(wallet)}, 'latest'
+    {to: registrar, data: registrationLookup(wallet)}, block
   ]});
   if (!/^0x[0-9a-f]{64}$/i.test(value)) throw Error('Registration status unavailable.');
   return BigInt(value) !== 0n;
+}
+
+export async function registrationReceiptStatus(provider, wallet, hash) {
+  if (Number(await provider.request({ method: 'eth_chainId' })) !== 324) throw Error('Switch to ZKsync Era.');
+  const receipt = await provider.request({ method: 'eth_getTransactionReceipt', params: [hash] });
+  if (!receipt) return 'pending';
+  if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase() ||
+      receipt.from?.toLowerCase() !== wallet.toLowerCase() ||
+      receipt.to?.toLowerCase() !== registrar ||
+      !/^0x[0-9a-f]+$/i.test(receipt.blockNumber ?? '') ||
+      !['0x0', '0x1'].includes(receipt.status)) {
+    throw Error('Registration receipt could not be verified.');
+  }
+  const finalized = await provider.request({ method: 'eth_getBlockByNumber', params: ['finalized', false] });
+  if (!/^0x[0-9a-f]+$/i.test(finalized?.number ?? '')) throw Error('Finality status unavailable.');
+  if (BigInt(finalized.number) < BigInt(receipt.blockNumber)) {
+    return receipt.status === '0x1' ? 'included' : 'pending';
+  }
+  if (receipt.status === '0x0') return 'failed';
+  if (!await hasNetworkRegistration(provider, wallet, finalized.number)) {
+    throw Error('Finalized registration record unavailable.');
+  }
+  return 'confirmed';
 }
 
 export async function registerOnEra(provider, wallet, confirmQuote, signal) {
@@ -43,19 +73,20 @@ export async function registerOnEra(provider, wallet, confirmQuote, signal) {
     throw Error('Registration contract or payout address does not match the published configuration.');
   }
   const lookup = registrationLookup(wallet);
-  const pendingKey = ['nulladit-registration', 324, registrar, wallet.toLowerCase()].join(':');
+  const key = pendingKey(wallet);
+  const pending = savedRegistrationHash(wallet);
   if (await read(registrar,lookup)) {
     if (!await read(registrar,lookup,'finalized')) {
+      if (pending) return { hash: pending };
       throw Error('Payment recorded. Wait for finality and retry without paying again.');
     }
-    localStorage.removeItem(pendingKey);
     return;
   }
-  const pending = localStorage.getItem(pendingKey);
   if (pending) {
-    const receipt = await provider.request({method:'eth_getTransactionReceipt', params:[pending]});
-    if (receipt?.status !== '0x0') throw Error('Registration is awaiting confirmation: ' + pending);
-    localStorage.removeItem(pendingKey);
+    if (await registrationReceiptStatus(provider, wallet, pending) !== 'failed') return { hash: pending };
+    localStorage.removeItem(key);
+  } else if (localStorage.getItem(key)) {
+    throw Error('Saved registration transaction could not be verified.');
   }
   const exemption = await read(registrar,'0x398daa85' + word(wallet));
   if (exemption > 1n) throw Error('Invalid exemption response.');
@@ -81,6 +112,7 @@ export async function registerOnEra(provider, wallet, confirmQuote, signal) {
     from:wallet, to:registrar, value:'0x' + fee.toString(16),
     data:'0xd66d6c10' + word(fee) + word(deadline)
   }]});
-  localStorage.setItem(pendingKey, hash);
-  throw Error('Registration submitted (' + hash + '). After finality, resume account setup.');
+  if (!transactionHash.test(hash ?? '')) throw Error('Wallet did not return a valid registration transaction hash.');
+  localStorage.setItem(key, hash);
+  return { hash };
 }
