@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, malformedText=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -36,7 +36,7 @@ async function fixture({identities=['alice'], status=200, malformedText=false, r
   };
   const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
-    this.setExport('listIdentities',async()=>identities);
+    this.setExport('listIdentities',async()=>{if(failList)throw Error('synthetic storage enumeration failure');return identities;});
     this.setExport('loadIdentity',async()=>{if(failLoad)throw Error('synthetic storage failure');if(expireLoad)offset=121000;return missingKeys?null:{keys};});
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
@@ -230,3 +230,19 @@ for (const status of [403, 429]) {
 
 test('invalid session token is rejected without attempting to revoke an invalid token',async()=>{const f=await fixture({invalidSessionToken:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
 test('failed cleanup preserves original rejection and never enters setup',async()=>{const f=await fixture({wrongSessionIdentity:true,logoutFails:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
+
+// Storage failure is not evidence of an unregistered account.
+for (const createAccount of [false,true]) {
+  test('storage enumeration failure never initiates network authentication (create='+createAccount+')',async()=>{
+    const f=await fixture({failList:true});
+    await assert.rejects(f.auth(f.provider,A,{createAccount}),/synthetic storage enumeration failure/);
+    assert.deepEqual(f.calls,[]);
+    assert.equal(f.signs(),0);
+  });
+}
+test('storage enumeration failure cannot be interpreted as negative registration lookup',async()=>{
+  const f=await fixture({failList:true});
+  await assert.rejects(f.lookup(A),/synthetic storage enumeration failure/);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(f.signs(),0);
+});
