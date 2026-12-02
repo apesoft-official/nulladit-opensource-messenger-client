@@ -258,3 +258,29 @@ for (const includeWalletOnly of [false,true]) {
     });
   }
 }
+
+
+// IndexedDB can return an array of keys whose members are not valid account names.
+// Reject the entire malformed result before network lookup, signing or key writes.
+for (const [label, identities] of [
+  ['null entry', [null]], ['numeric entry', [123]],
+  ['mixed invalid name', ['alice', 'bad name']],
+  ['sparse list', Array(1)], ['object entry', [{}]]
+]) {
+  for (const includeWalletOnly of [false, true]) {
+    test('malformed identity entry '+label+' blocks lookup (wallet-only='+includeWalletOnly+')', async()=>{
+      const f=await fixture({identities});
+      await assert.rejects(f.lookup(A,{includeWalletOnly}),/Local identity storage unavailable/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
+  for (const createAccount of [false, true]) {
+    test('malformed identity entry '+label+' blocks authentication (create='+createAccount+')', async()=>{
+      const f=await fixture({identities});
+      await assert.rejects(f.auth(f.provider,A,{createAccount}),/Local identity storage unavailable/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
+}
