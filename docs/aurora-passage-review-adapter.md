@@ -11,7 +11,7 @@ IDs, direction, epoch, 64-slot schedule, 4,097-byte inner frame size, 4,113-byte
 outer frame size, a 32-byte hybrid key-confirmation value, and a confirmed
 `NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1` outer envelope with the correct source
 or recipient role. Missing confirmation, downgrade-sized frames, unexpected
-fields, and unconfirmed or wrong-role outer envelopes fail before delegation.
+fields, and unconfirmed or wrong-role outer envelopes fail before delegation.\n\nThe request also requires the durable epoch controller profile, an exact epoch\ncheckpoint and expiry, serialized slot reservations, consumption of failed\nreservations, and destruction tombstones. Missing concurrency controls, stale\nor mismatched checkpoints, and rollback-shaped requests fail before delegation.\nThis review seam does not claim protection against rollback of the entire browser\nstorage volume; that still requires an external monotonic service.
 
 The public seam delegates `sendHistoryTransfer` and `receiveHistoryTransfer` to
 an independently supplied implementation. It does not copy a private protocol
