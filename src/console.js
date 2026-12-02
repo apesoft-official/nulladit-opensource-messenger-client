@@ -42,8 +42,6 @@ function storedWalletKind() {
   }
 }
 
-let localWalletAutoPromptStarted = false;
-let waitingForLocalWalletChoice = false;
 
 const state = {
   tab: 'messages',
@@ -51,6 +49,7 @@ const state = {
   selectedNode: null,
   autoSelect: true,
   strictRelays: true,
+  ageConfirmed: false,
   wallet: null,
   walletProvider: null,
   walletKind: storedWalletKind(),
@@ -171,7 +170,7 @@ function messagesView() {
 }
 
 async function checkWalletNode() {
-  if (state.nodeWalletChecking) return;
+  if (!state.ageConfirmed || state.nodeWalletChecking) return;
   state.nodeWalletChecking = true;
   state.nodeWalletAddress = '';
   state.nodeWalletCheckMessage = 'Reading the selected wallet address… No signature or transaction will be requested.';
@@ -641,8 +640,12 @@ function authenticationGate() {
           <option value="metamask" ${state.walletKind==='metamask'?'selected':''}>MetaMask</option>
           <option value="coinbase" ${state.walletKind==='coinbase'?'selected':''}>Coinbase Wallet</option>
         </select>
+        <label for="age-confirmation" style="display:flex;align-items:center;gap:.6rem;text-align:left">
+          <input id="age-confirmation" type="checkbox" style="width:auto" ${state.ageConfirmed ? 'checked' : ''} ${state.authBusy ? 'disabled' : ''}>
+          I confirm that I am at least 21 years old.
+        </label>
         <button id="connect-and-authenticate"
-          ${state.authBusy || state.needsRegistration ? 'disabled' : ''}>
+          ${!state.ageConfirmed || state.authBusy || state.needsRegistration ? 'disabled' : ''}>
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
@@ -693,6 +696,7 @@ async function clearSession(reason, revoke = true) {
   state.accountSnapshot = null;
   state.identity = null;
   state.sessionExpires = null;
+  state.ageConfirmed = false;
   state.wallet = null;
   state.walletProvider = null;
   state.tab = 'messages';
@@ -794,6 +798,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function connectBrowserWallet() {
+  if (!state.ageConfirmed || state.authBusy) return;
   const attempt = ++authGeneration;
   state.walletError = '';
   state.needsRegistration = false;
@@ -1141,29 +1146,6 @@ function bind() {
   });
 }
 
-function startLocalWalletAuth() {
-  if (!LOCAL_OPERATOR_MODE || localWalletAutoPromptStarted || state.wallet || state.authBusy) return;
-  localWalletAutoPromptStarted = true;
-  window.setTimeout(() => {
-    if (state.wallet || state.authBusy) return;
-    const available = availableWalletKinds();
-    if (state.walletKind && available.includes(state.walletKind)) {
-      // Honor the wallet the operator chose on an earlier launch.
-    } else if (available.length === 1) {
-      state.walletKind = available[0];
-    } else {
-      waitingForLocalWalletChoice = true;
-      state.walletError = available.length
-        ? 'More than one wallet is available. Choose MetaMask or Coinbase Wallet; the selected wallet will ask you to approve a gas-free login signature.'
-        : 'No supported wallet was detected. Install or enable MetaMask or Coinbase Wallet, then choose it here. No signature or transaction has been requested.';
-      renderConsole();
-      return;
-    }
-    try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
-    void connectBrowserWallet();
-  }, 900);
-}
-
 export function renderConsole() {
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
@@ -1197,10 +1179,10 @@ export function renderConsole() {
     document.querySelector('#wallet-choice')?.addEventListener('change', e => {
       state.walletKind = e.target.value;
       try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
-      if (LOCAL_OPERATOR_MODE && waitingForLocalWalletChoice && state.walletKind) {
-        waitingForLocalWalletChoice = false;
-        void connectBrowserWallet();
-      }
+    });
+    document.querySelector('#age-confirmation')?.addEventListener('change', event => {
+      state.ageConfirmed = event.target.checked === true;
+      document.querySelector('#connect-and-authenticate').disabled = !state.ageConfirmed || state.authBusy || state.needsRegistration;
     });
     document.querySelector('#connect-and-authenticate')
       ?.addEventListener('click', connectBrowserWallet);
@@ -1270,7 +1252,6 @@ export function renderConsole() {
           renderConsole();
         }
       });
-    if (LOCAL_OPERATOR_MODE) startLocalWalletAuth();
     return;
   }
   document.querySelector('#app').innerHTML = `
