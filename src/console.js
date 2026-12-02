@@ -308,14 +308,14 @@ function myNodeView() {
 
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
+  const status = frankfurt?.node_enabled ? 'Frankfurt reports public mode; identity unverified' :
     frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
       frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, 'warning')}
       </div>
       <article class="card selection-card">
         <label class="toggle-row">
@@ -326,7 +326,7 @@ function activeNodesView() {
       <div class="node-list">
         <article class="node-card">
           <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+            ${statusPill(frankfurt?.node_enabled ? 'Reports public mode; identity unverified' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
           <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
@@ -1283,9 +1283,7 @@ async function refreshActiveNodes() {
     if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
     }
-    if (typeof data.node_enabled !== 'boolean' ||
-        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
-      if (data.status !== 'experimental-local-preview') throw new Error('Frankfurt returned an unrecognized health response.');
+    if (data.status === 'experimental-local-preview') {
       state.frankfurtHealth = {
         endpointReachable: true,
         node_enabled: false,
@@ -1293,6 +1291,10 @@ async function refreshActiveNodes() {
       };
       state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
       return;
+    }
+    if (typeof data.node_enabled !== 'boolean' ||
+        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
+      throw new Error('Frankfurt returned an unrecognized health response.');
     }
     const publicMode = data.network_mode === 'public';
     state.frankfurtHealth = {
