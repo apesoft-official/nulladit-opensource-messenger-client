@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const peers = new Set();
+const postedMessages = [];
 
 class TestBroadcastChannel {
   constructor(name) {
@@ -19,6 +20,7 @@ class TestBroadcastChannel {
   }
 
   postMessage(data) {
+    postedMessages.push(data);
     for (const peer of peers) {
       if (peer === this || peer.name !== this.name) continue;
       queueMicrotask(() => {
@@ -43,6 +45,8 @@ test('wallet context invalidation reaches every subscribed same-origin tab witho
 
   assert.equal(firstCount, 0, 'the sender does not receive its own invalidation');
   assert.equal(secondCount, 1, 'other open tabs receive the invalidation');
+  assert.deepEqual(postedMessages, [{ type: 'wallet-context-invalidated' }],
+    'invalidation carries no wallet address, session, name, or key');
   stopFirst();
   stopSecond();
 });
