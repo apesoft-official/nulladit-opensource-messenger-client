@@ -72,7 +72,18 @@ export async function signOnEra(provider, wallet, message, expires) {
   await assertWalletContext(provider, wallet);
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
-  const signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+  let signature;
+  try {
+    signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+  } catch (error) {
+    if (Number(error?.code) !== 4100) throw error;
+    const accounts = await provider.request({method:'eth_requestAccounts'});
+    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) {
+      throw new Error('Connected wallet changed while restoring signature authorization');
+    }
+    await assertWalletContext(provider, wallet);
+    signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+  }
   await assertWalletContext(provider, wallet);
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
