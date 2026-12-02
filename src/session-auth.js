@@ -293,14 +293,19 @@ async function authenticateSetupWallet(provider, wallet) {
 }
 
 export async function generateNameOffer(setupToken) {
+  if (typeof setupToken !== 'string' || !NONCE.test(setupToken)) {
+    throw new Error('Invalid setup token');
+  }
   const result = await post('/setup/name', {
     token: setupToken,
   });
 
   if (
-    !NONCE.test(result?.offer_token || '') ||
+    typeof result?.offer_token !== 'string' ||
+    !NONCE.test(result.offer_token) ||
     typeof result?.network_name !== 'string' ||
     !Number.isInteger(result?.expires_at) ||
+    result.expires_at <= Math.floor(Date.now() / 1000) ||
     result.locked !== false
   ) {
     throw new Error('Invalid network-name offer');
