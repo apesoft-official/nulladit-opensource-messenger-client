@@ -132,6 +132,13 @@ function statusPill(text, tone = 'safe') {
 }
 
 function contactWhitelistView() {
+  if (!state.session && state.registrationReceipt && state.registrationReceipt.status !== 'failed') {
+    return `<div class="content-page"><h2>My contacts</h2><article class="card">
+      <h3>Finish setting up Whitelist</h3>
+      <p>Once your account is active, you can check approvals, add contacts, and share your public encryption key here.</p>
+      ${awaitingRegistrationReceipt() ? '' : messagingAction()}
+    </article></div>`;
+  }
   if (!state.session) return `<div class="content-page"><h2>My contacts</h2>
     <article class="card"><h3>Check contact approvals</h3>
       <p>Check your saved NULLADIT contacts and see which ones approved you back. A short wallet-authorized contact session is required to read the server's contact list. This does not open the message inbox.</p>
@@ -783,14 +790,14 @@ function accountSetupGate() {
         <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <p id="registration-quote" role="status">Reading the registration contract…</p>
         ${registrationReceiptView()}
-        <button id="generate-setup-name" class="secondary" ${setupExpired || awaitingReceipt || state.authBusy ? 'disabled' : ''}>
+        ${awaitingReceipt ? '<button id="open-receipt-whitelist" type="button">Add contacts</button>' : `
+        <button id="generate-setup-name" class="secondary" ${setupExpired || state.authBusy ? 'disabled' : ''}>
           Generate new name
         </button>
-        <button id="lock-setup-name" ${awaitingReceipt || state.authBusy ? 'disabled' : ''}>
-          ${awaitingReceipt || receipt?.status === 'confirmed' ? 'Use account' :
+        <button id="lock-setup-name" ${state.authBusy ? 'disabled' : ''}>
+          ${receipt?.status === 'confirmed' ? 'Use account' :
             setupExpired ? 'Renew account setup' : 'Review registration fee and lock name'}
-        </button>
-        ${awaitingReceipt ? '<button id="use-local-tools" class="secondary">Use local wallet tools</button>' : ''}
+        </button>`}
         <p class="auth-status" role="status">
           ${escapeHTML(state.walletError || (setupExpired ? 'Your setup authorization expired. Renew it to finish account setup.' : 'Wallet verified · candidate not locked'))}
         </p>
@@ -1508,8 +1515,11 @@ export function renderConsole() {
     });
     document.querySelector('#connect-and-authenticate')
       ?.addEventListener('click', connectBrowserWallet);
-    document.querySelector('#use-local-tools')?.addEventListener('click', () => {
+    document.querySelector('#open-receipt-whitelist')?.addEventListener('click', async () => {
+      const receipt = state.registrationReceipt;
+      if (!receipt || !await validateSessionWallet() || receipt !== state.registrationReceipt) return;
       state.showAccountSetup = false;
+      state.tab = 'contacts';
       renderConsole();
     });
 
