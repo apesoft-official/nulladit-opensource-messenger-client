@@ -99,6 +99,8 @@ export async function signOnEra(provider, wallet, message, expires, signal) {
     }
     await assertWalletContext(provider, wallet);
     signal?.throwIfAborted();
+    if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+      throw new Error('Signing challenge expired during wallet authorization; request a fresh challenge');
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   }
   signal?.throwIfAborted();
