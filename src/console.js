@@ -525,7 +525,11 @@ function watchRegistrationReceipt(hash) {
     if (state.registrationReceipt !== receipt) return;
     if (status !== receipt.status) {
       receipt.status = status;
-      if (status === 'confirmed') rememberSignedTransaction();
+      if (status === 'confirmed') {
+        rememberSignedTransaction();
+        state.networkRegistered = true;
+        state.registrationReadError = false;
+      }
       renderConsole();
     }
     if (status !== 'confirmed' && status !== 'failed') {
@@ -728,17 +732,31 @@ async function showRegistrationPrice(output) {
   }
 }
 
-function accountSetupGate() {
+function awaitingRegistrationReceipt() {
+  return state.registrationReceipt && !['confirmed', 'failed'].includes(state.registrationReceipt.status);
+}
+
+function registrationReceiptView() {
   const receipt = state.registrationReceipt;
-  const awaitingReceipt = receipt && !['confirmed', 'failed'].includes(receipt.status);
-  const setupExpired = !state.setupToken;
+  if (!receipt) return '';
   const receiptStatus = {
     pending: 'Registration transaction submitted. Checking for confirmation…',
-    included: 'Transaction included on ZKsync Era. Waiting for finality before you can lock your name.',
+    included: 'Transaction confirmed on ZKsync Era. Waiting for finality before you can lock your name.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
-    confirmed: 'Registration transaction finalized on ZKsync Era. You can now continue to lock your name.',
+    confirmed: 'Registration transaction finalized on ZKsync Era. You can now finish account setup.',
     failed: 'The registration transaction failed. You can review the fee and try again.',
   };
+  return `<div class="auth-status registration-receipt">
+    <div id="registration-receipt-status" role="status">${receiptStatus[receipt.status]}</div>
+    <a href="https://explorer.zksync.io/tx/${escapeHTML(receipt.hash)}" target="_blank" rel="noopener noreferrer">View ZKsync Era transaction</a>
+    <code>${escapeHTML(receipt.hash)}</code>
+  </div>`;
+}
+
+function accountSetupGate() {
+  const receipt = state.registrationReceipt;
+  const awaitingReceipt = awaitingRegistrationReceipt();
+  const setupExpired = !state.setupToken;
   return `
     <main class="auth-page">
       <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
@@ -752,11 +770,7 @@ function accountSetupGate() {
         </p>
         <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
         <p id="registration-quote" role="status">Reading the registration contract…</p>
-        ${receipt ? `<div class="auth-status registration-receipt">
-          <div id="registration-receipt-status" role="status">${receiptStatus[receipt.status]}</div>
-          <a href="https://explorer.zksync.io/tx/${escapeHTML(receipt.hash)}" target="_blank" rel="noopener noreferrer">View ZKsync Era transaction</a>
-          <code>${escapeHTML(receipt.hash)}</code>
-        </div>` : ''}
+        ${registrationReceiptView()}
         <button id="generate-setup-name" class="secondary" ${setupExpired || awaitingReceipt || state.authBusy ? 'disabled' : ''}>
           Generate new name
         </button>
@@ -1029,6 +1043,10 @@ async function connectBrowserWallet() {
     // An unregistered wallet gets the explicit registration choice instead.
     state.authBusy = false;
     await connectNodeSession(false);
+    if (state.wallet === wallet && state.walletProvider === provider && !state.session) {
+      watchRegistrationReceipt(savedRegistrationHash(wallet));
+      renderConsole();
+    }
   } catch (error) {
     if (attempt !== authGeneration) return;
     state.wallet = null;
@@ -1082,6 +1100,7 @@ async function checkRegistrationStatus() {
 }
 
 function messagingAction() {
+  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Waiting for transaction</button>';
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
@@ -1095,8 +1114,9 @@ function messagingAction() {
       ? 'Retry message sign-in'
       : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
-  if (state.networkRegistered && !state.resumePaidSetup) return open;
-  const label = state.resumePaidSetup ? 'Finish account setup' : 'Register this wallet';
+  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
+  if (state.networkRegistered && !resumeSetup) return open;
+  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   return create;
 }
@@ -1133,6 +1153,7 @@ async function connectNodeSession(createAccount = false) {
     }
 
     state.walletOnly = result.walletOnly === true;
+    stopRegistrationReceiptWatch();
     state.session = result.token;
     state.sessionWallet = wallet;
     state.identity = result.identity;
@@ -1148,8 +1169,9 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
-    stopRegistrationReceiptWatch();
-    if (!createAccount && state.networkRegistered && error?.code === 'ACCOUNT_NOT_SET_UP') state.resumePaidSetup = true;
+    if (!createAccount && error?.code === 'ACCOUNT_NOT_SET_UP') {
+      state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
+    }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
     state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
@@ -1510,6 +1532,7 @@ export function renderConsole() {
           <span>${state.session ? 'Network session active' : 'Local wallet mode · network not authenticated'}</span>
           <strong>Do not use for sensitive communications yet</strong>
         </div>
+        ${state.registrationReceipt ? `<section class="content-page">${registrationReceiptView()}</section>` : ''}
         ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
