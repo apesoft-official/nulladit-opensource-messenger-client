@@ -162,3 +162,11 @@ test('rejects a challenge beyond the issuance clock tolerance before signing', a
   await assert.rejects(f.auth(f.provider, A), /Invalid login challenge/);
   assert.equal(f.signs(), 0);
 });
+
+test('contact and messaging retries share the challenge cooldown', async () => {
+  const f = await fixture({status: 429});
+  await assert.rejects(f.auth(f.provider, A), /429/);
+  await assert.rejects(f.lookup(A), /Try again in/);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+  assert.equal(f.signs(), 0);
+});

@@ -163,7 +163,8 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').click();
-  await page.getByRole('button',{name:'Check my contacts'}).waitFor();
+  await page.getByRole('button',{name:'Register this wallet'}).waitFor();
+  assert.equal(await page.locator('#check-my-contacts').count(),0);
   assert.equal(await page.getByRole('heading',{name:'Messaging sign-in'}).count(),0);
   assert.equal(signed,0,'returning sign-in was rejected before the gateway issued a challenge');
   assert.equal(signed,0,'no local-only signature is requested on return');
