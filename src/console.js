@@ -815,15 +815,10 @@ async function connectBrowserWallet() {
       throw new Error('Compatible browser wallet not detected');
     }
 
-    let accountPickerAvailable = true;
-    try {
-      await provider.request({
-        method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }]
-      });
-    } catch (error) {
-      if (![4200, -32601].includes(Number(error?.code))) throw error;
-      accountPickerAvailable = false;
-    }
+    // Coinbase and other EIP-1193 providers do not consistently implement
+    // wallet_requestPermissions. Use the standard account request, then show
+    // the exact returned address for explicit local confirmation.
+    const accountPickerAvailable = false;
     const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
