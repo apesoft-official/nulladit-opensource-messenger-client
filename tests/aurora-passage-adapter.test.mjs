@@ -14,38 +14,80 @@ const gate = overrides => ({
   ...overrides,
 });
 
-const request = (role, overrides = {}) => ({
-  protocol: AURORA_PASSAGE_REVIEW_PROFILE.protocol,
-  manifestDigest: 'a'.repeat(64),
-  sessionId: 'b'.repeat(32),
-  sourceDevice: 'c'.repeat(32),
-  recipientDevice: 'd'.repeat(32),
-  direction: 'source-to-recipient',
-  epoch: 19,
-  slots: 64,
-  innerFrameBytes: 4097,
-  outerFrameBytes: 4113,
-  expiresAt: 1900000090,
-  hybridConfirmation: new Uint8Array(32),
-  outerEnvelope: {
-    suite: 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1',
+const request = (role, overrides = {}) => {
+  const freshnessChallenge = {
     version: 1,
-    role,
-    confirmed: true,
-  },
-  durableEpoch: {
-    controller: 'nulladit-durable-epoch-v1',
-    checkpoint: {
-      id: 'e'.repeat(64), next: 0, slots: 64, expiresAt: 1900000090,
+    nonce: 'f'.repeat(64),
+    issuedAt: 1900000000,
+    expiresAt: 1900000090,
+    passage: 'b'.repeat(32),
+    head: '1'.repeat(64),
+    epochId: 'e'.repeat(64),
+    checkpoint: 0,
+    sourceDevice: 'c'.repeat(32),
+    recipientDevice: 'd'.repeat(32),
+  };
+  return {
+    protocol: AURORA_PASSAGE_REVIEW_PROFILE.protocol,
+    manifestDigest: 'a'.repeat(64),
+    freshnessDigest: '2'.repeat(64),
+    archiveHead: freshnessChallenge.head,
+    sessionId: freshnessChallenge.passage,
+    sourceDevice: freshnessChallenge.sourceDevice,
+    recipientDevice: freshnessChallenge.recipientDevice,
+    direction: 'source-to-recipient',
+    epoch: 19,
+    slots: 64,
+    innerFrameBytes: 4097,
+    outerFrameBytes: 4113,
+    expiresAt: freshnessChallenge.expiresAt,
+    stateObservedAt: freshnessChallenge.issuedAt,
+    freshnessChallenge,
+    deviceApprovals: {
+      source: {
+        role: 'source',
+        manifestDigest: 'a'.repeat(64),
+        challenge: { ...freshnessChallenge },
+        signature: new Uint8Array(64),
+      },
+      recipient: {
+        role: 'recipient',
+        manifestDigest: 'a'.repeat(64),
+        challenge: { ...freshnessChallenge },
+        signature: new Uint8Array(64),
+      },
     },
-    resume: false,
-    serializedReservations: true,
-    consumeReservationOnFailure: true,
-    tombstoneRequired: true,
-  },
-  payload: { marker: role },
-  ...overrides,
-});
+    hybridConfirmation: {
+      sourceIdentity: freshnessChallenge.sourceDevice,
+      recipientIdentity: freshnessChallenge.recipientDevice,
+      challenge: { ...freshnessChallenge },
+      contextDigest: '3'.repeat(64),
+      sourceConfirmation: new Uint8Array(32),
+      recipientConfirmation: new Uint8Array(32),
+    },
+    outerEnvelope: {
+      suite: 'NULLADIT-AURORA-PASSAGE-AES-256-GCM-V1',
+      version: 1,
+      role,
+      confirmed: true,
+    },
+    durableEpoch: {
+      controller: 'nulladit-durable-epoch-v1',
+      checkpoint: {
+        id: freshnessChallenge.epochId,
+        next: freshnessChallenge.checkpoint,
+        slots: 64,
+        expiresAt: freshnessChallenge.expiresAt,
+      },
+      resume: false,
+      serializedReservations: true,
+      consumeReservationOnFailure: true,
+      tombstoneRequired: true,
+    },
+    payload: { marker: role },
+    ...overrides,
+  };
+};
 
 test('ordinary clients keep the passage path disabled', async () => {
   const { NulladitClient } = await import('../src/api.js');
@@ -136,6 +178,43 @@ test('hybrid confirmation and exact outer envelope fail closed', async () => {
     adapter.receiveHistory(request('source')),
     /Invalid Aurora Passage request/,
   );
+});
+
+test('full freshness challenge binds both approvals and hybrid confirmation', async () => {
+  const adapter = createAuroraPassageReviewAdapter(gate(), {
+    sendHistory: async value => value,
+    receiveHistory: async value => value,
+  });
+  const base = request('source');
+  const substituted = { ...base.freshnessChallenge, nonce: '9'.repeat(64) };
+  for (const invalid of [
+    { freshnessChallenge: substituted },
+    { deviceApprovals: {
+      ...base.deviceApprovals,
+      source: { ...base.deviceApprovals.source, challenge: substituted },
+    } },
+    { deviceApprovals: {
+      ...base.deviceApprovals,
+      recipient: { ...base.deviceApprovals.recipient, challenge: substituted },
+    } },
+    { hybridConfirmation: {
+      ...base.hybridConfirmation,
+      challenge: substituted,
+    } },
+    { deviceApprovals: {
+      ...base.deviceApprovals,
+      source: { ...base.deviceApprovals.source, signature: new Uint8Array(63) },
+    } },
+    { hybridConfirmation: {
+      ...base.hybridConfirmation,
+      sourceConfirmation: new Uint8Array(31),
+    } },
+  ]) {
+    await assert.rejects(
+      adapter.sendHistory(request('source', invalid)),
+      /Invalid Aurora/,
+    );
+  }
 });
 
 test('durable epoch, checkpoint and concurrency requirements fail closed', async () => {
