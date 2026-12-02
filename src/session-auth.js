@@ -66,35 +66,44 @@ async function assertWalletContext(provider, wallet) {
   }
 }
 
-export async function signOnEra(provider, wallet, message, expires) {
+export async function signOnEra(provider, wallet, message, expires, signal) {
   // The challenge belongs to the wallet context already established by the caller.
   // Do not silently switch networks again after that challenge was issued.
+  signal?.throwIfAborted();
   await assertWalletContext(provider, wallet);
+  signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
   let signature;
   try {
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   } catch (error) {
+    signal?.throwIfAborted();
     const codes = [error?.code, error?.data?.originalError?.code].map(Number);
     const unauthorized = codes.includes(4100) ||
       /requested account and\/or method has not been authorized/i.test(error?.message || '') ||
       /not authorized by the user/i.test(error?.data?.originalError?.message || '');
     if (!unauthorized) throw error;
     if (provider.isMetaMask === true) {
+      await assertWalletContext(provider, wallet);
+      signal?.throwIfAborted();
       await provider.request({
         method: 'wallet_requestPermissions',
         params: [{eth_accounts: {}}],
       });
     }
+    signal?.throwIfAborted();
     const accounts = await provider.request({method:'eth_requestAccounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) {
       throw new Error('Connected wallet changed while restoring signature authorization');
     }
     await assertWalletContext(provider, wallet);
+    signal?.throwIfAborted();
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   }
+  signal?.throwIfAborted();
   await assertWalletContext(provider, wallet);
+  signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
   return signature;
@@ -307,6 +316,7 @@ export async function registerTesterAccount({
   setupToken,
   offerToken,
   networkName,
+  signal,
 }) {
   if (!provider?.request || !ADDRESS.test(wallet || '')) {
     throw new Error('Connected wallet required');
@@ -316,7 +326,9 @@ export async function registerTesterAccount({
     throw new Error('Valid setup and name offer required');
   }
 
-  await ensureEra(provider, wallet);
+  signal?.throwIfAborted();
+  await assertWalletContext(provider, wallet);
+  signal?.throwIfAborted();
   const identity = identityForName(networkName);
   let record = await loadIdentity(identity);
 
@@ -333,7 +345,7 @@ export async function registerTesterAccount({
   const lockMessage = permanentNameMessage(
     wallet, identity, networkName, offerToken
   );
-  const walletSignature = await signOnEra(provider, wallet, lockMessage);
+  const walletSignature = await signOnEra(provider, wallet, lockMessage, undefined, signal);
 
   const publicKeys = await exportPublicKeys(record.keys);
   const payload = {
@@ -348,6 +360,8 @@ export async function registerTesterAccount({
     payload
   );
 
+  await assertWalletContext(provider, wallet);
+  signal?.throwIfAborted();
   const result = await post('/setup/register', {
     setup_token: setupToken,
     offer_token: offerToken,
@@ -502,6 +516,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     wallet,
     nonce: challenge.nonce,
     signature,
+  }).catch(error => {
+    if (byWallet && error.status === 403) error.walletOnlyLoginRejected = true;
+    throw error;
   });
 
   if (

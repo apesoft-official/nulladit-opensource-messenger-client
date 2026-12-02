@@ -16,6 +16,7 @@ let offers=0, signed=0, approved=false, sent=0;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
+const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
   signed++; return wallet.signMessage(message);
@@ -29,7 +30,12 @@ await page.addInitScript(({address,other,kind})=>{
   };
   window.testPaymentRequests = Number(sessionStorage.getItem('test-payment-requests') || 0);
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
-    if(method==='wallet_requestPermissions'){window.__permissionRequests++;throw Object.assign(new Error('this request method is not supported'),{code:4200});}
+    if(method==='wallet_requestPermissions'){
+      assertMetaMaskPermissionRequest(params);
+      window.__permissionRequests++;
+      account=address;
+      return [{ parentCapability: 'eth_accounts' }];
+    }
     if(method==='eth_chainId')return chain;
     if(method==='eth_blockNumber')return '0x1234';
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
@@ -65,6 +71,9 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
+  function assertMetaMaskPermissionRequest(params) {
+    if (kind !== 'metamask' || !params?.[0]?.eth_accounts) throw Error('Unexpected account picker');
+  }
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
@@ -133,7 +142,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
-  assert.equal(await page.evaluate(()=>window.__permissionRequests),0,'connection must not call Coinbase-unsupported wallet_requestPermissions');
+  assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
@@ -283,24 +292,39 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.evaluate(() => window.testSetReceiptStage('included'));
-  await page.getByText('Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet before you can lock your name.', { exact: true }).waitFor();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
   assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
+  await page.getByRole('button', { name: 'Use local wallet tools' }).click();
+  await page.locator('[data-tab=wallet]').click();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   const signaturesBeforeReconnect = signed;
+  const requestsBeforeReconnect = requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText('Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet before you can lock your name.', { exact: true }).waitFor();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
   assert.equal(signed, signaturesBeforeReconnect);
-  assert.equal(await page.getByRole('button', { name: 'Waiting for transaction' }).isDisabled(), true);
+  assert.ok(!requests.slice(requestsBeforeReconnect).some(path => path.startsWith('/wallet/login')));
+  await page.evaluate(() => window.testAccountChange());
+  await page.getByText('Wallet account changed. Sign in again.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  const openSession = page.getByRole('button', { name: 'Open message session', exact: true });
+  assert.equal(await openSession.isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   await page.evaluate(() => window.testSetReceiptStage('finalized'));
-  await page.getByText(/Registration transaction finalized on ZKsync Era/).waitFor();
+  await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
+  assert.equal(await openSession.isEnabled(), true);
+  assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
-  await page.getByRole('button', { name: 'Finish account setup' }).click();
-  await page.getByRole('button', { name: 'Continue to lock name' }).click();
+  await openSession.click();
+  await page.locator('#lock-setup-name').waitFor();
+  await openSession.click();
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);

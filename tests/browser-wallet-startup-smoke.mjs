@@ -32,7 +32,8 @@ async function runStartupFlow({ remembered }) {
       request: async ({ method, params }) => {
         if (method === 'wallet_requestPermissions') {
           window.__walletCounters.permissions++;
-          throw Object.assign(new Error('this request method is not supported'), { code: 4200 });
+          if (selectedKind !== 'metamask' || !params?.[0]?.eth_accounts) throw new Error('Unexpected account picker');
+          return [{ parentCapability: 'eth_accounts' }];
         }
         if (method === 'eth_chainId') return '0x144';
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
@@ -97,7 +98,7 @@ async function runStartupFlow({ remembered }) {
     const counters = await page.evaluate(() => window.__walletCounters);
     assert.equal(counters.selected >= 2, true, 'selected provider should supply account reads');
     assert.equal(counters.wrong, 0, 'injected competing wallet must not receive requests');
-    assert.equal(counters.permissions, 0, 'connection must not call Coinbase-unsupported wallet_requestPermissions');
+    assert.equal(counters.permissions, kind === 'metamask' ? 1 : 0, 'only MetaMask opens the account picker');
     assert.deepEqual(gatewayAttempts, ['/bootstrap/v1/key','/bootstrap/v1/catalog','/wallet/login/challenge'], 'bootstrap discovery must not trigger automatic setup');
     assert.equal(await page.locator('#create-messaging-account').count(),0);
     assert.deepEqual(errors, []);
