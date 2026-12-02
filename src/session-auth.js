@@ -467,7 +467,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   if (createAccount) throw new Error('This wallet already has a local messaging identity. Use messaging sign-in instead.');
   validateChallenge(challenge, selected, wallet);
-  const walletOnly = byWallet || !savedIdentities.includes(selected);
+  let walletOnly = byWallet || !savedIdentities.includes(selected);
   const record = walletOnly ? null : await loadIdentity(selected);
   if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
