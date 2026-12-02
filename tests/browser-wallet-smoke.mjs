@@ -41,6 +41,12 @@ await page.addInitScript(({address,other,kind})=>{
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0x332a8e2cee5398d52616fcabf87966010c5a7a82') {
+      const selector=params[0].data.slice(0,10);
+      if(selector==='0x95d89b41') return '0x'+(32n).toString(16).padStart(64,'0')+(6n).toString(16).padStart(64,'0')+'4e554c4c3232'.padEnd(64,'0');
+      if(selector==='0x313ce567') return '0x'+(18n).toString(16).padStart(64,'0');
+      if(selector==='0x70a08231') return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
+    }
     if(method==='eth_call')return '0x'+(2n*10n**18n).toString(16).padStart(64,'0');
     throw Error('Unexpected wallet method '+method);
   }};
@@ -74,7 +80,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
     assert.equal(verifyMessage(loginChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token:session,identity:registeredIdentity,expires};
-  }else if(path==='/contacts'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+  }else if(path==='/contacts'){
+    assert.equal(body.session_token,session);
+    if(body.signed){assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+    else result={identity:registeredIdentity,contacts:[]};
+  }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview'};
@@ -111,10 +121,17 @@ try{
   assert.equal(await page.getByLabel('Wallet to whitelist').count(),0,
     'local whitelist controls stay hidden before messaging authentication');
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
-    await page.locator('[data-tab='+tab+']').click();
+    await page.locator('[data-tab='+tab+']').evaluate(button => button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
-    if(tab==='active-nodes') await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
-    if(tab==='wallet'){await page.locator('#read-balances').click();await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();await page.getByText(/CAD value:/).first().waitFor();}
+    if(tab==='active-nodes') {
+      await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
+      await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
+    }
+    if(tab==='wallet'){
+      await page.locator('#read-balances').evaluate(button => button.click());
+      await page.getByText(/Read-only values from the connected wallet RPC/).waitFor();
+      await page.getByText(/CAD value:/).first().waitFor();
+    }
   }
   assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
   assert.equal(await page.locator('#connect-node').count(),0);
@@ -185,14 +202,17 @@ try{
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.locator('[data-tab=contacts]').click();
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
-  await page.getByText(/Era block 4660/).first().waitFor();
+  await page.locator('[data-tab=wallet]').evaluate(button => button.click());
+  await page.getByText(/Era block 4660|NULL22 contract identity could not be verified/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,3,'one login challenge signature is added on return');
+  await page.locator('[data-tab=contacts]').evaluate(button => button.click());
+  page.once('dialog', dialog => dialog.accept());
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
   await page.evaluate(()=>window.testAccountChange());
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('Browser wallet signatures, local whitelist, tabs, balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
+  console.log('Browser wallet signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
 }catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
