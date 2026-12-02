@@ -88,8 +88,8 @@ async function runStartupFlow({ remembered }) {
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
     assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), true,
       'initial wallet connection must attempt challenge-bound sign-in');
-    assert.equal(await page.locator('#connect-node').count(), 0,
-      'gateway failure must not leave a misleading open-session button');
+    assert.equal(await page.locator('#connect-node').innerText(), 'Retry message sign-in',
+      'gateway failure must expose a retry action, not imply an authenticated session');
     assert.equal(localSignatures.length, 0, 'no signature is requested without a valid server challenge');
 
     for (const tab of ['messages','contacts','my-node']) assert.equal(await page.locator('[data-tab="'+tab+'"]').count(), 1);
