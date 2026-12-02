@@ -16,6 +16,9 @@ const NODE_URL = (
 
 const CHAIN_ID = 324;
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
+// Allow small differences between the device and gateway clocks at issuance.
+const MAX_CHALLENGE_TTL = 300;
+const ISSUANCE_CLOCK_TOLERANCE = 15;
 const NONCE = /^[0-9a-f]{64}$/;
 
 export async function ensureEra(provider, wallet) {
@@ -150,7 +153,7 @@ function validateChallenge(challenge, identity, wallet) {
     !NONCE.test(challenge.nonce || '') ||
     !Number.isInteger(challenge.expires) ||
     challenge.expires <= now ||
-    challenge.expires > now + 300 ||
+    challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
     !challengeMatches(challenge.message, expectedMessage(
       identity,
       wallet,
@@ -190,7 +193,7 @@ async function authenticateSetupWallet(provider, wallet) {
     !NONCE.test(challenge?.nonce || '') ||
     !Number.isInteger(challenge?.expires) ||
     challenge.expires <= now ||
-    challenge.expires > now + 300 ||
+    challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
     !challengeMatches(challenge.message, expectedSetupMessage(
       wallet,
       challenge.nonce,
