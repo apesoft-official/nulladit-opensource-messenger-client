@@ -238,7 +238,8 @@ async function authenticateSetupWallet(provider, wallet) {
   const now = Math.floor(Date.now() / 1000);
 
   if (
-    !NONCE.test(challenge?.nonce || '') ||
+    typeof challenge?.nonce !== 'string' ||
+    !NONCE.test(challenge.nonce) ||
     !Number.isInteger(challenge?.expires) ||
     challenge.expires <= now ||
     challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
@@ -261,12 +262,26 @@ async function authenticateSetupWallet(provider, wallet) {
   });
 
   if (
-    !NONCE.test(result?.token || '') ||
-    !ADDRESS.test(result?.wallet || '') ||
+    typeof result?.token !== 'string' ||
+    !NONCE.test(result.token) ||
+    typeof result?.wallet !== 'string' ||
+    !ADDRESS.test(result.wallet) ||
     result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    (!Number.isInteger(result?.expires) || result.expires <= now)
+    (!Number.isInteger(result?.expires) || result.expires <= Math.floor(Date.now() / 1000))
   ) {
+    if (typeof result?.token === 'string' && NONCE.test(result.token)) {
+      await revokeSetupSession(result.token);
+    }
     throw new Error('Invalid account-setup session');
+  }
+
+  try {
+    await assertWalletContext(provider, wallet);
+    if (result.expires <= Math.floor(Date.now() / 1000))
+      throw new Error('Account-setup session expired while finalizing authentication');
+  } catch (error) {
+    await revokeSetupSession(result.token);
+    throw error;
   }
 
   return {
