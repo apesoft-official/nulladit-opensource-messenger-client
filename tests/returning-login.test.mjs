@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144', setupMode=null}={}) {
+async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144', setupMode=null, nameMode='valid'}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -41,6 +41,10 @@ async function fixture({identities=['alice'], failList=false, status=200, malfor
       if(setupMode==='chainChange')chain='0x1';
       return response({token:setupMode==='arrayToken'?[token]:token,wallet:setupMode==='wrongWallet'?B:A,expires});
     }
+    if(path==='/setup/name'){
+      if(nameMode==='forbidden')return response({},403);
+      return response({offer_token:nameMode==='arrayToken'?[token]:token,network_name:'Cedar Lake 1234',expires_at:Math.floor(Date.now()/1000)+(nameMode==='expired'?-1:120),locked:false});
+    }
     if(path==='/setup/logout' && setupMode)return response({revoked:true});
     throw Error('Unexpected request '+path);
   };
@@ -57,7 +61,7 @@ async function fixture({identities=['alice'], failList=false, status=200, malfor
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
+  return {nameOffer:mod.namespace.generateNameOffer,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
@@ -346,3 +350,34 @@ for(const [setupMode,pattern,signs,logout] of [
     assert.deepEqual(f.calls,['/setup/challenge',...(signs?['/setup/authenticate']:[]),...(logout?['/setup/logout']:[])]);
   });
 }
+
+// A malformed or stale name offer must not advance setup or cause key writes.
+for (const invalid of [[token], null, 'invalid']) {
+  test('invalid setup token blocks name request: '+String(invalid),async()=>{
+    const f=await fixture();
+    await assert.rejects(f.nameOffer(invalid),/Invalid setup token/);
+    assert.deepEqual(f.calls,[]);
+    assert.equal(f.signs(),0);
+  });
+}
+for (const nameMode of ['arrayToken','expired']) {
+  test('invalid name offer rejected: '+nameMode,async()=>{
+    const f=await fixture({nameMode});
+    await assert.rejects(f.nameOffer(token),/Invalid network-name offer/);
+    assert.deepEqual(f.calls,['/setup/name']);
+    assert.equal(f.signs(),0);
+  });
+}
+test('valid name offer remains usable',async()=>{
+  const f=await fixture();
+  const offer=await f.nameOffer(token);
+  assert.equal(offer.offer_token,token);
+  assert.equal(offer.network_name,'Cedar Lake 1234');
+  assert.deepEqual(f.calls,['/setup/name']);
+});
+test('name endpoint policy rejection is not retried or followed by registration',async()=>{
+  const f=await fixture({nameMode:'forbidden'});
+  await assert.rejects(f.nameOffer(token),error=>error.status===403);
+  assert.deepEqual(f.calls,['/setup/name']);
+  assert.equal(f.signs(),0);
+});
