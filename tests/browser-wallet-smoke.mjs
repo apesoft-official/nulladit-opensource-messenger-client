@@ -168,9 +168,35 @@ try{
 
   await page.evaluate(() => { window.testPlayback.localVoiceAvailable = true; });
   await readButton.click();
+  const highlights = await page.evaluate(() => {
+    const { spoken } = window.testPlayback;
+    const currentWord = () => [...(CSS.highlights.get('nulladit-registration-word') ?? [])][0]?.toString();
+    spoken[0].onboundary({ name: 'word', charIndex: 0 });
+    const first = currentWord();
+    spoken[0].onboundary({ name: 'word', charIndex: 7 });
+    const second = currentWord();
+    spoken[0].onboundary({ name: 'sentence', charIndex: 0 });
+    const afterSentence = currentWord();
+    let disclosure;
+    for (let index = 0; index < spoken.length; index++) {
+      const utterance = spoken[index];
+      if (utterance.text.startsWith('Cancel if any detail differs.')) {
+        utterance.onboundary({ name: 'word', charIndex: 14 });
+        disclosure = currentWord();
+      }
+      utterance.onend();
+    }
+    return { first, second, afterSentence, disclosure, afterPlayback: currentWord() };
+  });
+  assert.deepEqual(highlights, {
+    first: 'Review',
+    second: 'registration',
+    afterSentence: 'registration',
+    disclosure: 'detail',
+    afterPlayback: undefined,
+  });
   const spoken = await page.evaluate(() => {
     const { spoken } = window.testPlayback;
-    for (let index = 0; index < spoken.length; index++) spoken[index].onend();
     return spoken.map(({ text, voice }) => ({ text, local: voice.localService }));
   });
   assert.ok(spoken.every(part => part.local));
@@ -178,7 +204,10 @@ try{
   assert.ok(spoken.some(part => part.text.includes('replacement wallet requires a new registration fee')));
 
   await readButton.click();
+  await page.evaluate(() => window.testPlayback.spoken.at(-1).onboundary({ name: 'word', charIndex: 0 }));
+  assert.equal(await page.evaluate(() => CSS.highlights.has('nulladit-registration-word')), true);
   await paymentReview.getByRole('button',{name:'Stop reading'}).click();
+  assert.equal(await page.evaluate(() => CSS.highlights.has('nulladit-registration-word')), false);
   assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 1);
   await readButton.click();
   assert.equal(requests.length, beforePlayback);

@@ -555,11 +555,17 @@ function confirmRegistrationQuote(quote) {
   const speechStatus = document.createElement('small');
   speechStatus.className = 'registration-speech-status';
   speechStatus.setAttribute('role', 'status');
+  const speechControls = document.createElement('div');
+  speechControls.className = 'registration-speech-controls';
+  speechControls.append(readAloud, speechStatus);
   const speech = window.speechSynthesis;
+  const highlights = window.CSS?.highlights;
+  const highlightName = 'nulladit-registration-word';
   let activeSpeech = null;
 
   function finishReading(message = '') {
     activeSpeech = null;
+    highlights?.delete(highlightName);
     readAloud.textContent = 'Read aloud on this device';
     speechStatus.textContent = message;
   }
@@ -583,20 +589,44 @@ function confirmRegistrationQuote(quote) {
     }
 
     // Short utterances avoid browser limits on continuous speech.
-    const parts = [
-      title.textContent,
-      ...rows.map(([label, value]) => label + '. ' + value),
-      ...note.textContent.split(/\n+|(?<=[.!?])\s+/),
-    ][Symbol.iterator]();
+    const parts = [title, ...details.children].map(element => ({
+      node: element.firstChild, offset: 0, text: element.textContent,
+    }));
+    let noteOffset = 0;
+    for (const text of note.textContent.split(/(\n+|(?<=[.!?])\s+)/)) {
+      if (text.trim()) parts.push({ node: note.firstChild, offset: noteOffset, text });
+      noteOffset += text.length;
+    }
+    const pendingParts = parts[Symbol.iterator]();
+
     function readNext() {
-      const { value, done } = parts.next();
-      if (done || !dialog.open) {
+      highlights?.delete(highlightName);
+      const part = pendingParts.next().value;
+      if (!part || !dialog.open) {
         finishReading();
         return;
       }
-      const utterance = new window.SpeechSynthesisUtterance(value);
+      const utterance = new window.SpeechSynthesisUtterance(part.text);
       utterance.voice = voice;
       utterance.lang = voice.lang;
+      if (highlights && typeof window.Highlight === 'function') {
+        const words = [...part.text.matchAll(/\S+/g)];
+        utterance.onboundary = ({ name, charIndex }) => {
+          if (activeSpeech !== utterance || !dialog.open || (name && name !== 'word')) return;
+          const word = words.find(match => charIndex >= match.index && charIndex < match.index + match[0].length);
+          if (!word) return;
+          const start = part.offset + word.index;
+          const range = document.createRange();
+          range.setStart(part.node, start);
+          range.setEnd(part.node, start + word[0].length);
+          highlights.set(highlightName, new window.Highlight(range));
+
+          const wordBounds = range.getBoundingClientRect();
+          const dialogBounds = dialog.getBoundingClientRect();
+          const top = part.node === title.firstChild ? dialogBounds.top : speechControls.getBoundingClientRect().bottom;
+          dialog.scrollTop += Math.min(0, wordBounds.top - top) + Math.max(0, wordBounds.bottom - dialogBounds.bottom);
+        };
+      }
       utterance.onend = () => {
         if (activeSpeech === utterance) readNext();
       };
@@ -621,7 +651,7 @@ function confirmRegistrationQuote(quote) {
   const actions = document.createElement('div');
   actions.className = 'registration-quote-actions';
   actions.append(cancel, approve);
-  form.append(title, readAloud, speechStatus, details, note, actions);
+  form.append(title, speechControls, details, note, actions);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
