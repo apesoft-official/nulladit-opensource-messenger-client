@@ -22,8 +22,12 @@ await page.exposeFunction('testSign',async(message,address)=>{
 });
 await page.addInitScript(({address,other,kind})=>{
   const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes"; window.__permissionRequests=0;
-  window.testReceiptStage = window.__registrationPaid ? 'finalized' : 'pending';
-  window.testPaymentRequests = 0;
+  window.testReceiptStage = sessionStorage.getItem('test-receipt-stage') || 'pending';
+  window.testSetReceiptStage = stage => {
+    window.testReceiptStage = stage;
+    sessionStorage.setItem('test-receipt-stage', stage);
+  };
+  window.testPaymentRequests = Number(sessionStorage.getItem('test-payment-requests') || 0);
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){window.__permissionRequests++;throw Object.assign(new Error('this request method is not supported'),{code:4200});}
     if(method==='eth_chainId')return chain;
@@ -41,6 +45,7 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_getBlockByNumber') return { number: window.testReceiptStage==='finalized' ? '0x1234' : '0x1233' };
     if(method==='eth_sendTransaction') {
       window.testPaymentRequests++;
+      sessionStorage.setItem('test-payment-requests', String(window.testPaymentRequests));
       window.__registrationTransaction=params[0];
       window.__registrationPaid=true; sessionStorage.setItem("test-paid","yes");
       return '0x'+'e'.repeat(64);
@@ -277,14 +282,24 @@ try{
   assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
   assert.equal(BigInt(registrationTransaction.transaction.value),0n);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
-  await page.evaluate(() => { window.testReceiptStage = 'included'; });
-  await page.getByText(/Transaction included on ZKsync Era/).waitFor();
+  await page.evaluate(() => window.testSetReceiptStage('included'));
+  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
   assert.equal(await page.locator('#lock-setup-name').isDisabled(), true);
-  await page.evaluate(() => { window.testReceiptStage = 'finalized'; });
+  const signaturesBeforeReconnect = signed;
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText(/Transaction confirmed on ZKsync Era/).waitFor();
+  assert.equal(signed, signaturesBeforeReconnect);
+  assert.equal(await page.getByRole('button', { name: 'Waiting for transaction' }).isDisabled(), true);
+  assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
+    'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
+  await page.evaluate(() => window.testSetReceiptStage('finalized'));
   await page.getByText(/Registration transaction finalized on ZKsync Era/).waitFor();
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
-  await page.getByRole('button', { name: 'Renew account setup' }).click();
+  await page.getByRole('button', { name: 'Finish account setup' }).click();
   await page.getByRole('button', { name: 'Continue to lock name' }).click();
   await page.locator('.chat-panel').waitFor();
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);

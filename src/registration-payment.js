@@ -10,8 +10,12 @@ const pendingKey = wallet => ['nulladit-registration', 324, registrar, wallet.to
 const transactionHash = /^0x[0-9a-f]{64}$/i;
 
 export function savedRegistrationHash(wallet) {
-  const hash = localStorage.getItem(pendingKey(wallet));
-  return transactionHash.test(hash ?? '') ? hash : null;
+  try {
+    const hash = localStorage.getItem(pendingKey(wallet));
+    return transactionHash.test(hash ?? '') ? hash : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function hasNetworkRegistration(provider, wallet, block = 'latest') {
