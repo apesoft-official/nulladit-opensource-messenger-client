@@ -503,6 +503,7 @@ let sessionExpiryTimer = null;
 let walletContextTimer = null;
 let registrationAttempt = null;
 let registrationReceiptTimer = null;
+let nodeEnrollmentAttempt = null;
 
 function stopRegistrationReceiptWatch() {
   clearTimeout(registrationReceiptTimer);
@@ -1001,20 +1002,24 @@ function scheduleWalletContextCheck(token) {
   walletContextTimer = setTimeout(check, 1000);
 }
 
-function clearIdleMetaMaskReceipt() {
-  if (state.walletKind !== 'metamask' || !state.registrationReceipt || state.session ||
-      state.authBusy || registrationAttempt) return;
-  void clearSession('Reconnect MetaMask to verify the account for this transaction.', true, false);
+function clearIdleMetaMaskSession() {
+  if (state.walletKind !== 'metamask' || !state.wallet || state.authBusy ||
+      registrationAttempt || nodeEnrollmentAttempt === authGeneration) return;
+  // Extension account selection can leave the site's permitted accounts unchanged.
+  void clearSession('Reconnect MetaMask to verify your wallet account.');
 }
 
-window.addEventListener('blur', clearIdleMetaMaskReceipt);
+window.addEventListener('blur', clearIdleMetaMaskSession);
+document.documentElement.addEventListener('pointerleave', event => {
+  if (event.relatedTarget === null && event.pointerType !== 'touch') clearIdleMetaMaskSession();
+});
 
 window.addEventListener('focus', () => {
   if (state.wallet) void validateSessionWallet(state.session);
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    clearIdleMetaMaskReceipt();
+    clearIdleMetaMaskSession();
   } else if (state.wallet) {
     void validateSessionWallet(state.session);
   }
@@ -1328,11 +1333,14 @@ async function enrollLocalNode() {
   if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
       !info?.contract_enforcement ||
       !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
+  const attempt = authGeneration;
+  const { wallet, walletProvider: provider } = state;
+  nodeEnrollmentAttempt = attempt;
   try {
     state.localHealthBusy = true;
     state.localNodeMessage = 'Preparing permissionless node enrollment…';
     renderConsole();
-    await ensureEra(state.walletProvider, state.wallet);
+    await ensureEra(provider, wallet);
     const raw = Uint8Array.from(
       atob(info.public_key), character => character.charCodeAt(0)
     );
@@ -1341,25 +1349,29 @@ async function enrollLocalNode() {
     const selector = [...keccak_256(new TextEncoder().encode('enroll(bytes32)')).slice(0,4)]
       .map(byte => byte.toString(16).padStart(2,'0')).join('');
     const key = [...raw].map(byte => byte.toString(16).padStart(2,'0')).join('');
-    const hash = await state.walletProvider.request({
+    if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
+    const hash = await provider.request({
       method: 'eth_sendTransaction',
       params: [{
-        from: state.wallet,
+        from: wallet,
         to: info.peer_registry,
         data: '0x' + selector + key,
         value: '0x0',
       }],
     });
+    if (attempt !== authGeneration) return;
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash || '')) {
       throw Error('Wallet did not return a transaction hash');
     }
     rememberSignedTransaction();
     state.localNodeMessage = 'Enrollment submitted. The node will announce itself automatically after finalization. Transaction: ' + hash;
   } catch (error) {
+    if (attempt !== authGeneration) return;
     state.localNodeMessage = error?.code === 4001
       ? 'Node enrollment cancelled.'
       : error?.message || 'Node enrollment failed.';
   } finally {
+    if (nodeEnrollmentAttempt === attempt) nodeEnrollmentAttempt = null;
     state.localHealthBusy = false;
     renderConsole();
   }

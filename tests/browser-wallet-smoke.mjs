@@ -332,7 +332,7 @@ try{
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   if (kind === 'metamask') {
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await page.getByText('Reconnect MetaMask to verify the account for this transaction.', { exact: true }).waitFor();
+    await page.getByText('Reconnect MetaMask to verify your wallet account.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
@@ -406,7 +406,14 @@ try{
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
-  await page.evaluate(()=>window.testAccountChange());
+  if (kind === 'metamask') {
+    await page.evaluate(() => document.documentElement.dispatchEvent(
+      new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null })));
+    await page.getByText('Reconnect MetaMask to verify your wallet account.', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-tab=contacts]').count(), 0);
+  } else {
+    await page.evaluate(()=>window.testAccountChange());
+  }
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Browser wallet signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
