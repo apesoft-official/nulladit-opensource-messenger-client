@@ -8,6 +8,7 @@ import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './au
 import {
   authenticateWallet,
   generateNameOffer,
+  hasGatewayAccount,
   registerTesterAccount,
   revokeSession, revokeSetupSession
 } from './session-auth.js';
@@ -875,28 +876,44 @@ async function checkRegistrationStatus() {
   const wallet = state.wallet, generation = authGeneration;
   state.networkRegistered = null;
   state.registrationReadError = false;
+  let chainRegistered = false;
+  let chainReadFailed = false;
   try {
-    const registered = await hasNetworkRegistration(state.walletProvider, wallet);
-    if (wallet === state.wallet && generation === authGeneration) {
-      state.networkRegistered = registered;
-      if (registered) rememberSignedTransaction();
-    }
+    chainRegistered = await hasNetworkRegistration(state.walletProvider, wallet);
   } catch {
-    if (wallet === state.wallet && generation === authGeneration) state.registrationReadError = true;
+    chainReadFailed = true;
+  }
+  if (wallet !== state.wallet || generation !== authGeneration) return;
+  if (chainRegistered) {
+    state.networkRegistered = true;
+    rememberSignedTransaction();
+    return;
+  }
+  try {
+    const gatewayRegistered = await hasGatewayAccount(wallet);
+    if (wallet !== state.wallet || generation !== authGeneration) return;
+    state.networkRegistered = gatewayRegistered ? true : (chainReadFailed ? null : false);
+  } catch {
+    if (wallet === state.wallet && generation === authGeneration) {
+      state.networkRegistered = null;
+      state.registrationReadError = true;
+    }
   }
 }
 
 function messagingAction() {
-  if (state.networkRegistered == null && !state.registrationReadError) {
-    return '<p role="status">Checking wallet registration…</p>';
+  if (state.networkRegistered == null) {
+    if (!state.registrationReadError) return '<p role="status">Checking wallet registration…</p>';
+    const disabled = state.authBusy ? 'disabled' : '';
+    return `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>` +
+      '<button id="retry-registration">Retry registration check</button>';
   }
   const disabled = state.authBusy ? 'disabled' : '';
   const open = `<button id="connect-node" ${disabled}>${state.authBusy ? 'Signing in…' : 'Open message session'}</button>`;
   if (state.networkRegistered && !state.resumePaidSetup) return open;
   const label = state.resumePaidSetup ? 'Finish account setup' : 'Create NULLADIT network account';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  const retry = state.registrationReadError ? '<button id="retry-registration">Retry registration check</button>' : '';
-  return create + (state.resumePaidSetup ? '' : open) + retry;
+  return create;
 }
 
 async function connectNodeSession(createAccount = false) {
