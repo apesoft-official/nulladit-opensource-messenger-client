@@ -381,3 +381,29 @@ test('name endpoint policy rejection is not retried or followed by registration'
   assert.deepEqual(f.calls,['/setup/name']);
   assert.equal(f.signs(),0);
 });
+
+const consoleSource = await readFile(new URL('../src/console.js', import.meta.url), 'utf8');
+const connectSource = consoleSource.slice(consoleSource.indexOf('async function connectNodeSession('), consoleSource.indexOf("window.addEventListener('offline'"));
+for (const rejection of ['challenge', 'signed-login']) {
+  for (const receiptStatus of [null, 'confirmed']) {
+    test('returning console: '+rejection+' with receipt '+receiptStatus, async () => {
+      const state = {wallet:A, walletProvider:{}, session:null, authBusy:false,
+        networkRegistered:true, resumePaidSetup:false, registrationReceipt:receiptStatus ? {status:receiptStatus} : null,
+        setupToken:null, tab:'messages'};
+      const error = Object.assign(new Error('Synthetic HTTP 403'), rejection==='challenge'
+        ? {code:'ACCOUNT_NOT_SET_UP'} : {walletOnlyLoginRejected:true});
+      const requests=[];
+      const sandbox = {state, authGeneration:0, awaitingRegistrationReceipt:()=>false,
+        renderConsole:()=>{}, authenticateWallet:async(_provider,_wallet,options)=>{
+          requests.push(options.createAccount); throw error;
+        }, savedRegistrationHash:()=>null, revokeSetupSession:async()=>{throw Error('Unexpected setup revocation');}};
+      vm.createContext(sandbox);
+      await vm.runInContext(connectSource+'\nconnectNodeSession(false)', sandbox);
+      assert.deepEqual(requests,[false]);
+      assert.equal(state.resumePaidSetup,receiptStatus==='confirmed');
+      assert.equal(state.showAccountSetup,false);
+      assert.equal(state.needsRegistration,false);
+      assert.match(state.walletError,/Messaging sign-in incomplete/);
+    });
+  }
+}
