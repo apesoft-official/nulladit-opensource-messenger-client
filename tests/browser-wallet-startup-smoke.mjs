@@ -84,6 +84,7 @@ async function runStartupFlow({ remembered }) {
     assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
+    page.once('dialog', dialog => dialog.accept());
     await page.locator('#connect-and-authenticate').click();
     await page.locator('#connect-node').waitFor({ timeout: 10000 });
     assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), false);
