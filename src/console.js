@@ -1241,7 +1241,9 @@ async function connectNodeSession(createAccount = false) {
     state.showAccountSetup = false;
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
-      state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
+      // A generic login rejection cannot establish that a registered wallet lacks a name.
+      // Resume only a payment flow whose receipt has been checked for this wallet.
+      state.resumePaidSetup = state.registrationReceipt?.status === 'confirmed';
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
