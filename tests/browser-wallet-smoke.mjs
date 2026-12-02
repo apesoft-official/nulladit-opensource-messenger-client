@@ -53,6 +53,17 @@ await page.addInitScript(({address,other,kind})=>{
   const wrong={isMetaMask:kind==='coinbase',isCoinbaseWallet:kind==='metamask',request:async()=>{throw Error('Wrong provider selected');}};
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
+  const remoteVoice = { lang: 'en-US', localService: false, default: true };
+  const localVoice = { lang: 'en-US', localService: true };
+  const playback = window.testPlayback = { localVoiceAvailable: false, spoken: [], cancelled: 0 };
+  Object.defineProperty(window, 'speechSynthesis', { value: {
+    getVoices: () => playback.localVoiceAvailable ? [remoteVoice, localVoice] : [remoteVoice],
+    speak: utterance => playback.spoken.push(utterance),
+    cancel: () => playback.cancelled++,
+  } });
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) { this.text = text; }
+  };
 },{address:wallet.address,other:other.address,kind});
 await page.route('https://node.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
@@ -146,10 +157,43 @@ try{
   await paymentReview.getByText('Register one NULLADIT messaging account',{exact:true}).waitFor();
   await paymentReview.getByText('ZKsync Era Mainnet · Chain ID 324',{exact:true}).waitFor();
   await paymentReview.getByText('US$0.00 · fee-exempt (0.0 ETH)',{exact:true}).waitFor();
+  await paymentReview.getByText('Official NULLADIT Messaging Registration smart contract (wallet recipient)',{exact:true}).waitFor();
   await paymentReview.getByText('0x18918563bf8876db7951321ee5ef7318d8685706',{exact:true}).waitFor();
   await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
+  const readButton = paymentReview.getByRole('button',{name:'Read aloud on this device'});
+  const beforePlayback = requests.length;
+  await readButton.click();
+  await paymentReview.getByRole('status').getByText('No on-device English voice is available in this browser.').waitFor();
+  assert.equal(await page.evaluate(() => window.testPlayback.spoken.length), 0);
+
+  await page.evaluate(() => { window.testPlayback.localVoiceAvailable = true; });
+  await readButton.click();
+  const spoken = await page.evaluate(() => {
+    const { spoken } = window.testPlayback;
+    for (let index = 0; index < spoken.length; index++) spoken[index].onend();
+    return spoken.map(({ text, voice }) => ({ text, local: voice.localService }));
+  });
+  assert.ok(spoken.every(part => part.local));
+  assert.ok(spoken.some(part => part.text.includes('0x18918563bf8876db7951321ee5ef7318d8685706')));
+  assert.ok(spoken.some(part => part.text.includes('replacement wallet requires a new registration fee')));
+
+  await readButton.click();
+  await paymentReview.getByRole('button',{name:'Stop reading'}).click();
+  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 1);
+  await readButton.click();
+  assert.equal(requests.length, beforePlayback);
+  assert.equal(signed, 1);
+  assert.equal(await page.evaluate(() => window.__registrationPaid), false);
+  await paymentReview.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByText('Registration cancelled.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 2);
+  assert.equal(await page.evaluate(() => window.__registrationPaid), false);
+
+  await page.locator('#lock-setup-name').click();
+  await readButton.click();
   await paymentReview.getByRole('button',{name:'Continue to wallet'}).click();
   await page.getByText(/Registration submitted/).waitFor();
+  assert.equal(await page.evaluate(() => window.testPlayback.cancelled), 3);
   const registrationTransaction=await page.evaluate(()=>({paid:window.__registrationPaid,transaction:window.__registrationTransaction}));
   assert.equal(registrationTransaction.paid,true);
   assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');

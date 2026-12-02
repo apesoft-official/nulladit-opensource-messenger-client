@@ -907,6 +907,10 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
   gap: 1rem;
 }
 
+.registration-speech-status:not(:empty) {
+  display: block;
+}
+
 .registration-quote-actions button[value="approve"] {
   background-color: var(--null-red);
   color: white;

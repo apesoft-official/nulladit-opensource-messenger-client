@@ -513,17 +513,19 @@ function confirmRegistrationQuote(quote) {
   const form = document.createElement('form');
   form.method = 'dialog';
   const title = document.createElement('h2');
+  title.id = 'registration-payment-title';
   title.textContent = 'Review registration payment';
+  dialog.setAttribute('aria-labelledby', title.id);
   const details = document.createElement('dl');
   details.className = 'registration-quote-details';
   const rows = [
     ['Purpose', 'Register one NULLADIT messaging account'],
     ['Network', 'ZKsync Era Mainnet · Chain ID 324'],
     ['Registration fee', quote.usd + ' (' + quote.eth + ' ETH)'],
-    ['Wallet transaction recipient', quote.registrar],
-    ['Final payout address', quote.treasury],
+    ['Official NULLADIT Messaging Registration smart contract (wallet recipient)', quote.registrar],
+    ['Apesoft registration treasury (final payout address)', quote.treasury],
     ['Network gas', 'Charged separately by your wallet'],
-    ['Fee handling', quote.exempt ? 'This wallet is fee-exempt.' : 'The fixed registration contract forwards the fee to the listed payout address.']
+    ['Fee handling', quote.exempt ? 'This wallet is fee-exempt. The smart contract records your registration without a payment to the treasury.' : 'The smart contract records your registration on ZKsync Era and forwards the fee to the Apesoft registration treasury.']
   ];
   for (const [label, value] of rows) {
     const term = document.createElement('dt');
@@ -545,22 +547,86 @@ function confirmRegistrationQuote(quote) {
     '',
     'PELAVIUM status: its synthetic-traffic shield is experimental research and is not currently deployed. The proposed design would send randomly generated synthetic bot envelopes to and from accounts to make public traffic analysis less able to distinguish genuine messages to friends from synthetic traffic. This is a design goal, not a guarantee of anonymity or a feature active in this client.',
     '',
-    'Verify the recipient, amount, network, and requested action in your wallet before signing. Cancel if any detail differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.'
+    'Your wallet will ask you to approve a registration transaction. Check that the recipient in your wallet matches the smart contract address above. Verify the amount and ZKsync Era network before approving. Cancel if any detail differs. After registration, use this same wallet to sign in through other NULLADIT clients; a replacement wallet requires a new registration fee.'
   ].join('\n');
+  const readAloud = document.createElement('button');
+  readAloud.type = 'button';
+  readAloud.textContent = 'Read aloud on this device';
+  const speechStatus = document.createElement('small');
+  speechStatus.className = 'registration-speech-status';
+  speechStatus.setAttribute('role', 'status');
+  const speech = window.speechSynthesis;
+  let activeSpeech = null;
+
+  function finishReading(message = '') {
+    activeSpeech = null;
+    readAloud.textContent = 'Read aloud on this device';
+    speechStatus.textContent = message;
+  }
+
+  function stopReading() {
+    if (!activeSpeech) return;
+    finishReading();
+    speech.cancel();
+  }
+
+  readAloud.addEventListener('click', () => {
+    if (activeSpeech) {
+      stopReading();
+      return;
+    }
+    const voice = speech?.getVoices().find(candidate =>
+      candidate.localService === true && /^en(?:-|$)/i.test(candidate.lang));
+    if (!voice || typeof window.SpeechSynthesisUtterance !== 'function') {
+      speechStatus.textContent = 'No on-device English voice is available in this browser.';
+      return;
+    }
+
+    // Short utterances avoid browser limits on continuous speech.
+    const parts = [
+      title.textContent,
+      ...rows.map(([label, value]) => label + '. ' + value),
+      ...note.textContent.split(/\n+|(?<=[.!?])\s+/),
+    ][Symbol.iterator]();
+    function readNext() {
+      const { value, done } = parts.next();
+      if (done || !dialog.open) {
+        finishReading();
+        return;
+      }
+      const utterance = new window.SpeechSynthesisUtterance(value);
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      utterance.onend = () => {
+        if (activeSpeech === utterance) readNext();
+      };
+      utterance.onerror = () => {
+        if (activeSpeech === utterance) finishReading('On-device playback stopped. Try Read aloud again.');
+      };
+      activeSpeech = utterance;
+      speech.speak(utterance);
+    }
+    speechStatus.textContent = '';
+    readAloud.textContent = 'Stop reading';
+    readNext();
+  });
+
   const cancel = document.createElement('button');
   cancel.value = 'cancel';
   cancel.textContent = 'Cancel';
+  cancel.autofocus = true;
   const approve = document.createElement('button');
   approve.value = 'approve';
   approve.textContent = 'Continue to wallet';
   const actions = document.createElement('div');
   actions.className = 'registration-quote-actions';
   actions.append(cancel, approve);
-  form.append(title, details, note, actions);
+  form.append(title, readAloud, speechStatus, details, note, actions);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise(resolve => {
     dialog.addEventListener('close', () => {
+      stopReading();
       dialog.remove();
       resolve(dialog.returnValue === 'approve');
     }, { once: true });
