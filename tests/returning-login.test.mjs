@@ -5,10 +5,10 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
-  const expires=Math.floor(Date.now()/1000)+(expired?-1:120);
+  const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
   const provider={request:async({method,params})=>{
     if(method==='eth_chainId')return chain;
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return;}
@@ -137,4 +137,16 @@ test('wallet sign-in opens chat when the authenticated identity has local keys',
   const result = await f.auth(f.provider, A);
   assert.equal(result.identity, 'alice');
   assert.equal(result.walletOnly, false);
+});
+
+test('accepts a five-minute login challenge when the device clock trails by two seconds', async () => {
+  const f = await fixture({ identities: [], challengeLifetime: 302 });
+  await f.auth(f.provider, A);
+  assert.equal(f.signs(), 1);
+});
+
+test('rejects a challenge beyond the issuance clock tolerance before signing', async () => {
+  const f = await fixture({ challengeLifetime: 330 });
+  await assert.rejects(f.auth(f.provider, A), /Invalid login challenge/);
+  assert.equal(f.signs(), 0);
 });
