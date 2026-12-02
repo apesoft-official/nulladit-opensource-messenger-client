@@ -317,6 +317,17 @@ try{
   assert.equal(await openSession.isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
+  if (kind === 'metamask') {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await page.getByText('Reconnect MetaMask to verify the account for this transaction.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
+    await page.locator('#age-confirmation').check();
+    await page.locator('#connect-and-authenticate').click();
+    await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  }
   await page.evaluate(() => window.testSetReceiptStage('finalized'));
   await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
   assert.equal(await openSession.isEnabled(), true);
