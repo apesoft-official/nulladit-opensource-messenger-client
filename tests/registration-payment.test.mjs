@@ -4,6 +4,26 @@ import {registerOnEra, registrationReceiptStatus} from '../src/registration-paym
 const wallet = '0x'+'1'.repeat(40), registrar='0x18918563bf8876db7951321ee5ef7318d8685706';
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0');
 const hash = '0x' + 'a'.repeat(64);
+
+test('name signing discards stale wallet results and does not reopen a stale prompt', async () => {
+  globalThis.window = {};
+  const { signOnEra } = await import('../src/session-auth.js');
+  for (const denied of [false, true]) {
+    const attempt = new AbortController();
+    const requests = [];
+    const provider = { isMetaMask: true, async request({ method }) {
+      requests.push(method);
+      if (method === 'eth_chainId') return '0x144';
+      if (method === 'eth_accounts') return [wallet];
+      assert.equal(method, 'personal_sign');
+      attempt.abort();
+      if (denied) throw Object.assign(Error('Unauthorized'), { code: 4100 });
+      return 'stale-signature';
+    } };
+    await assert.rejects(signOnEra(provider, wallet, 'name offer', undefined, attempt.signal), { name: 'AbortError' });
+    assert.deepEqual(requests, ['eth_chainId', 'eth_accounts', 'personal_sign']);
+  }
+});
 for(const exempt of [false,true]) test('registration and retry, exemption '+exempt, async()=>{
   const storage=new Map();
   globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
@@ -67,4 +87,29 @@ test('registration receipt requires a matching transaction and finalized registr
   assert.equal(await read(), 'failed');
   receipt.to = wallet;
   await assert.rejects(read(), /receipt could not be verified/);
+});
+
+test('successful Era receipt updates the page before the finality check responds', async () => {
+  const receipt = { transactionHash: hash, from: wallet, to: registrar, status: '0x1', blockNumber: '0x11' };
+  let finishFinality;
+  const finality = new Promise(resolve => { finishFinality = resolve; });
+  let finalityStarted;
+  const started = new Promise(resolve => { finalityStarted = resolve; });
+  const provider = { request: async ({ method }) => {
+    if (method === 'eth_chainId') return '0x144';
+    if (method === 'eth_getTransactionReceipt') return receipt;
+    assert.equal(method, 'eth_getBlockByNumber');
+    finalityStarted();
+    return finality;
+  } };
+  let included = 0;
+  const read = registrationReceiptStatus(provider, wallet, hash, { onIncluded: () => { included++; } });
+  await started;
+  assert.equal(included, 1);
+  finishFinality({ number: '0x10' });
+  assert.equal(await read, 'included');
+
+  receipt.status = '0x0';
+  assert.equal(await registrationReceiptStatus(provider, wallet, hash, { onIncluded: () => { included++; } }), 'pending');
+  assert.equal(included, 1);
 });
