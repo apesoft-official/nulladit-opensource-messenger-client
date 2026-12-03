@@ -42,7 +42,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
       if(setupScenario==='expired')offset=121000;
       if(setupScenario==='wallet-change')wallet=B;
       if(setupScenario==='chain-change')chain='0x1';
-      return response({token:setupScenario==='array-token'?[token]:token,wallet:setupScenario==='wrong-wallet'?B:A,expires,messaging_registrar:A});
+      return response({token:setupScenario==='array-token'?[token]:token,wallet:setupScenario==='wrong-wallet'?B:A,expires,messaging_registrar:setupScenario==='bad-registrar'?{}:setupScenario==='missing-registrar'?undefined:A});
     }
     if(path==='/setup/logout')return response({revoked:true});
     if(path==='/setup/name')return response(nameResponse);
@@ -533,6 +533,23 @@ for(const scenario of ['valid','expired','array-token']){
     const f=await fixture({nameResponse:{offer_token:scenario==='array-token'?[token]:token,network_name:'Synthetic Name 1',expires_at:Math.floor(Date.now()/1000)+(scenario==='expired'?-1:120),locked:false}});
     if(scenario==='valid')assert.equal((await f.nameOffer(token)).offer_token,token);
     else await assert.rejects(f.nameOffer(token),/Invalid network-name offer/);
+    assert.deepEqual(f.calls,['/setup/name']);
+    assert.equal(f.signs(),0);
+  });
+}
+
+for (const scenario of ['bad-registrar','missing-registrar']) {
+  test('malformed setup registrar is rejected and authorization revoked: '+scenario,async()=>{
+    const f=await fixture({identities:[],setupScenario:scenario});
+    await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/Invalid account-setup session/);
+    assert.deepEqual(f.calls,['/setup/challenge','/setup/authenticate','/setup/logout']);
+    assert.equal(f.signs(),1);
+  });
+}
+for (const network_name of ['', 'Synthetic\nName', 'x'.repeat(33)]) {
+  test('unusable name offer rejected before registration: '+JSON.stringify(network_name),async()=>{
+    const f=await fixture({nameResponse:{offer_token:token,network_name,expires_at:Math.floor(Date.now()/1000)+120,locked:false}});
+    await assert.rejects(f.nameOffer(token), /Invalid network-name offer/);
     assert.deepEqual(f.calls,['/setup/name']);
     assert.equal(f.signs(),0);
   });
