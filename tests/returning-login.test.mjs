@@ -352,3 +352,14 @@ test('returning console refuses unexpected setup authorization', async () => {
 });
 
 
+
+for (const identities of [null, 'alice', {}, [null], [42], ['alice', {}], Array(1)]) {
+  for (const mode of ['lookup', 'returning', 'create']) {
+    test('malformed saved identities fail closed: '+JSON.stringify(identities)+' '+mode, async () => {
+      const f=await fixture({identities});
+      await assert.rejects(mode==='lookup'?f.lookup(A):f.auth(f.provider,A,{createAccount:mode==='create'}), /Local identity storage unavailable/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
+}
