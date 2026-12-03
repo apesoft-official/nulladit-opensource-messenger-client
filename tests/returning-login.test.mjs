@@ -457,3 +457,24 @@ for (const busy of [false,true]) {
     assert.equal([...html.matchAll(/<button[^>]* disabled/g)].length,busy?2:0);
   });
 }
+
+for (const contextValid of [true,false]) {
+  test('Phantom rejected returning sign-in revokes abandoned setup, context='+contextValid, async()=>{
+    const setup='c'.repeat(64), revocations=[], cancelled=[];
+    const state={wallet:A,walletProvider:{},walletKind:'phantom',session:null,authBusy:false,
+      networkRegistered:true,registrationReceipt:null,setupToken:setup,setupExpires:2000000000,
+      nameOffer:'synthetic',tab:'messages'};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:17,awaitingRegistrationReceipt:()=>false,
+      renderConsole:()=>{},authenticateWallet:async()=>{throw Object.assign(Error('Synthetic rejected login'),{status:403,walletOnlyLoginRejected:true});},
+      validateSessionWallet:async()=>contextValid,clearTimeout:id=>cancelled.push(id),
+      revokeSetupSession:async value=>{revocations.push(value);}};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(revocations,[setup]);
+    assert.deepEqual(cancelled,[17]);
+    assert.equal(state.setupToken,null);
+    assert.equal(state.session,null);
+    assert.equal(state.showAccountSetup,false);
+    assert.equal(state.phantomSetupAddress,contextValid?A:null);
+  });
+}
