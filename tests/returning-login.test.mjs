@@ -431,7 +431,7 @@ for (const [networkRegistered, registrationReadError, resumePaidSetup] of [
       setupToken:null,tab:'messages'};
     const requests=[];
     const noop=()=>{};
-    const sandbox={state,authGeneration:0,awaitingRegistrationReceipt:()=>false,
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,awaitingRegistrationReceipt:()=>false,
       renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
         requests.push(options.createAccount);
         return {needsRegistration:false,walletOnly:true,identity:'alice',token,expires:2000000000};
@@ -460,7 +460,7 @@ for (const [existingSetup, revocationSucceeds] of [[true,true],[true,false],[fal
       needsRegistration:existingSetup,showAccountSetup:existingSetup,tab:'messages'};
     const revocations=[], requests=[];
     const noop=()=>{};
-    const sandbox={state,authGeneration:0,awaitingRegistrationReceipt:()=>false,
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,awaitingRegistrationReceipt:()=>false,
       renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
         requests.push(options.createAccount);
         return {needsRegistration:false,walletOnly:false,identity:'alice',token,expires:2000000000};
@@ -512,5 +512,48 @@ for (const [hasTimer, status] of [[true,403],[true,429],[false,403]]) {
     assert.equal(state.wallet,A);
     assert.equal(state.showAccountSetup,false);
     assert.deepEqual(revocations,[setup]);
+  });
+}
+
+
+// An earlier setup timer must not interrupt a returning login while the
+// wallet signature/network response is pending. Active login expiry still applies.
+for (const outcome of ['success', 403, 429]) {
+  test('obsolete setup expiry during pending returning login: '+outcome, async () => {
+    const setup='c'.repeat(64);
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,
+      setupToken:setup,setupExpires:2000000000,nameOffer:'synthetic-offer',
+      registrationReceipt:null,tab:'messages'};
+    const pending=new Map(), revoked=[];
+    let seq=0, disconnects=0, finish, fail;
+    const noop=()=>{};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+      awaitingRegistrationReceipt:()=>false,renderConsole:noop,
+      clearSavedRegistrationHash:noop,stopRegistrationReceiptWatch:noop,scheduleWalletContextCheck:noop,
+      revokeSession:async()=>{},revokeSetupSession:async value=>{revoked.push(value);},
+      authenticateWallet:()=>new Promise((resolve,reject)=>{finish=resolve;fail=reject;}),
+      setTimeout:fn=>{pending.set(++seq,fn);return seq;},
+      clearTimeout:id=>pending.delete(id),clearSession:()=>{
+        disconnects++;sandbox.authGeneration++;state.wallet=null;state.authBusy=false;
+      }};
+    vm.createContext(sandbox);
+    const login=vm.runInContext(expirySource+'\n'+connectSource+
+      '\nscheduleSessionExpiry(state.setupExpires);\nconnectNodeSession(false)',sandbox);
+    // Advance through the old timer's deadline while the new login is pending.
+    for(const [id,cb] of [...pending]) {pending.delete(id);cb();}
+    if(outcome==='success')finish({token,identity:'alice',expires:2000000100});
+    else fail(Object.assign(new Error('Synthetic rejection'),{status:outcome}));
+    await login;
+    assert.equal(disconnects,0);
+    assert.equal(state.wallet,A);
+    assert.equal(state.session,outcome==='success'?token:null);
+    assert.equal(state.setupToken,null);
+    assert.equal(state.setupExpires,null);
+    assert.deepEqual(revoked,[setup]);
+    if(outcome==='success') {
+      assert.equal(pending.size,1);
+      for(const cb of pending.values())cb();
+      assert.equal(disconnects,1);
+    } else assert.equal(pending.size,0);
   });
 }
