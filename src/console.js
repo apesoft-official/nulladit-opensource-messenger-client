@@ -828,7 +828,7 @@ function authenticationGate() {
     : state.needsRegistration
       ? 'Wallet verified. This browser needs account setup.'
       : state.walletError ||
-        'Use Phantom on Ethereum Mainnet for an existing account, or use a ZKsync Era wallet to register.';
+        'Connect your wallet to continue.';
 
   return `
     <main class="auth-page">
@@ -1246,8 +1246,8 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
-    if (phantom && (error?.code === 'ACCOUNT_NOT_SET_UP' || error?.walletOnlyLoginRejected)) {
-      await clearSession('Phantom sign-in requires an existing NULLADIT account. Use a ZKsync Era wallet to register or finish setup.', false, false);
+    if (phantom && error?.walletOnlyLoginRejected) {
+      await clearSession('The gateway could not open a NULLADIT account for this Phantom address. Use a ZKsync Era wallet to register or finish setup.', false, false);
       return;
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
