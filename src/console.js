@@ -1159,21 +1159,23 @@ function messagingAction() {
   if (state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
-  if (state.registrationReadError) {
-    return '<button id="retry-registration">Retry registration check</button>';
-  }
   const disabled = state.authBusy ? 'disabled' : '';
+  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   const sessionAction = state.authBusy
     ? 'Signing in…'
     : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
-      : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
+      : state.registrationReceipt?.status === 'confirmed' && !resumeSetup ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
-  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
+  // A failed registration read cannot establish that this wallet is new.
+  if (state.registrationReadError) {
+    return open + `<button id="retry-registration" ${disabled}>Retry registration check</button>`;
+  }
   if (state.networkRegistered && !resumeSetup) return open;
   const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return resumeSetup && state.networkRegistered && !state.registrationReceipt ? create + open : create;
+  // Rejected login is not proof of account absence. Keep explicit retry available.
+  return open + create;
 }
 
 async function connectNodeSession(createAccount = false) {
@@ -1181,6 +1183,11 @@ async function connectNodeSession(createAccount = false) {
   const attempt = ++authGeneration;
   const wallet = state.wallet;
   const provider = state.walletProvider;
+  // A returning login supersedes the prior setup timer, even while its signature is pending.
+  if (!createAccount && state.setupExpires != null && sessionExpiryTimer !== null) {
+    clearTimeout(sessionExpiryTimer);
+    sessionExpiryTimer = null;
+  }
   state.authBusy = true;
   state.walletError = '';
   renderConsole();
@@ -1189,6 +1196,11 @@ async function connectNodeSession(createAccount = false) {
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
+      // A sign-in request never authorizes account setup or name selection.
+      if (!createAccount) {
+        await revokeSetupSession(result.setupToken);
+        throw Error('Unexpected setup authorization during messaging sign-in. Retry existing account login.');
+      }
       if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
@@ -1215,6 +1227,18 @@ async function connectNodeSession(createAccount = false) {
     }
 
     state.walletOnly = result.walletOnly === true;
+    // A successful signed messaging login supersedes tentative registration reads.
+    state.networkRegistered = true;
+    state.registrationReadError = false;
+    state.resumePaidSetup = false;
+    // A completed login supersedes any earlier setup authorization and name offer.
+    const supersededSetupToken = state.setupToken;
+    state.setupToken = null;
+    state.setupExpires = null;
+    state.nameOffer = null;
+    state.needsRegistration = false;
+    state.showAccountSetup = false;
+    if (supersededSetupToken) void revokeSetupSession(supersededSetupToken);
     clearSavedRegistrationHash(wallet);
     stopRegistrationReceiptWatch();
     state.session = result.token;
@@ -1229,12 +1253,20 @@ async function connectNodeSession(createAccount = false) {
     if (attempt !== authGeneration) return;
     const setupToken = state.setupToken;
     state.setupToken = null;
+    // The abandoned setup no longer owns an expiry timer. Do not let it disconnect a retry.
+    if (state.setupExpires != null && sessionExpiryTimer !== null) {
+      clearTimeout(sessionExpiryTimer);
+      sessionExpiryTimer = null;
+    }
+    state.setupExpires = null;
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
-      state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
+      // A generic login rejection cannot establish that a registered wallet lacks a name.
+      // Resume only a payment flow whose receipt has been checked for this wallet.
+      state.resumePaidSetup = state.registrationReceipt?.status === 'confirmed';
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';

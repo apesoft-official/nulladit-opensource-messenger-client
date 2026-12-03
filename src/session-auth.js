@@ -99,6 +99,8 @@ export async function signOnEra(provider, wallet, message, expires, signal) {
     }
     await assertWalletContext(provider, wallet);
     signal?.throwIfAborted();
+    if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+      throw new Error('Signing challenge expired during wallet authorization; request a fresh challenge');
     signature = await provider.request({method:'personal_sign',params:[message,wallet]});
   }
   signal?.throwIfAborted();
@@ -195,7 +197,8 @@ function validateChallenge(challenge, identity, wallet) {
 
   if (
     !challenge ||
-    !NONCE.test(challenge.nonce || '') ||
+    typeof challenge.nonce !== 'string' ||
+    !NONCE.test(challenge.nonce) ||
     !Number.isInteger(challenge.expires) ||
     challenge.expires <= now ||
     challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
@@ -235,7 +238,8 @@ async function authenticateSetupWallet(provider, wallet) {
   const now = Math.floor(Date.now() / 1000);
 
   if (
-    !NONCE.test(challenge?.nonce || '') ||
+    typeof challenge?.nonce !== 'string' ||
+    !NONCE.test(challenge.nonce) ||
     !Number.isInteger(challenge?.expires) ||
     challenge.expires <= now ||
     challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
@@ -258,12 +262,26 @@ async function authenticateSetupWallet(provider, wallet) {
   });
 
   if (
-    !NONCE.test(result?.token || '') ||
-    !ADDRESS.test(result?.wallet || '') ||
+    typeof result?.token !== 'string' ||
+    !NONCE.test(result.token) ||
+    typeof result?.wallet !== 'string' ||
+    !ADDRESS.test(result.wallet) ||
     result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    (!Number.isInteger(result?.expires) || result.expires <= now)
+    (!Number.isInteger(result?.expires) || result.expires <= Math.floor(Date.now() / 1000))
   ) {
+    if (typeof result?.token === 'string' && NONCE.test(result.token)) {
+      await revokeSetupSession(result.token);
+    }
     throw new Error('Invalid account-setup session');
+  }
+
+  try {
+    await assertWalletContext(provider, wallet);
+    if (result.expires <= Math.floor(Date.now() / 1000))
+      throw new Error('Account-setup session expired while finalizing authentication');
+  } catch (error) {
+    await revokeSetupSession(result.token);
+    throw error;
   }
 
   return {
@@ -275,14 +293,19 @@ async function authenticateSetupWallet(provider, wallet) {
 }
 
 export async function generateNameOffer(setupToken) {
+  if (typeof setupToken !== 'string' || !NONCE.test(setupToken)) {
+    throw new Error('Invalid setup token');
+  }
   const result = await post('/setup/name', {
     token: setupToken,
   });
 
   if (
-    !NONCE.test(result?.offer_token || '') ||
+    typeof result?.offer_token !== 'string' ||
+    !NONCE.test(result.offer_token) ||
     typeof result?.network_name !== 'string' ||
     !Number.isInteger(result?.expires_at) ||
+    result.expires_at <= Math.floor(Date.now() / 1000) ||
     result.locked !== false
   ) {
     throw new Error('Invalid network-name offer');
@@ -400,52 +423,17 @@ export async function registerTesterAccount({
   return result;
 }
 
-async function restoreExistingAccount(provider, wallet, identity) {
-  const record = await loadIdentity(identity);
-  if (!record?.keys?.signing?.privateKey ||
-      !record?.keys?.encryption?.privateKey) {
-    throw new Error('Existing device keys unavailable for gateway recovery.');
-  }
-  const setup = await authenticateSetupWallet(provider, wallet);
-  const publicKeys = await exportPublicKeys(record.keys);
-  const payload = {
-    identity,
-    ...publicKeys,
-    nonce: randomNonce(),
-    expires: Math.floor(Date.now() / 1000) + 120,
-  };
-  const signedRegistration = await signPayload(
-    record.keys.signing.privateKey,
-    registrationDomain,
-    payload,
-  );
-  const result = await post('/setup/restore', {
-    setup_token: setup.setupToken,
-    identity,
-    signed_registration: signedRegistration,
-  });
-  if (result?.restored !== true || result.identity !== identity ||
-      !ADDRESS.test(result.wallet || '') ||
-      result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-      result.registration_verified !== true ||
-      !NONCE.test(result?.session?.token || '') ||
-      !Number.isInteger(result?.session?.expires) ||
-      result.session.expires <= Math.floor(Date.now() / 1000)) {
-    throw new Error('Replacement gateway did not confirm account recovery.');
-  }
-  return {
-    needsRegistration: false,
-    walletOnly: false,
-    restored: true,
-    token: result.session.token,
-    identity,
-    expires: result.session.expires,
-  };
+async function readSavedIdentities() {
+  const identities = await listIdentities();
+  if (!Array.isArray(identities) || Array.from(identities).some(
+    identity => typeof identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(identity)
+  )) throw new Error('Local identity storage unavailable');
+  return identities;
 }
 
 // Some existing messaging accounts predate the on-chain registrar.
 export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {}) {
-  const identities = await listIdentities();
+  const identities = await readSavedIdentities();
   const candidates = includeWalletOnly ? [...identities, null] : identities;
   for (const identity of candidates) {
     try {
@@ -471,8 +459,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   await ensureEra(provider, wallet);
 
-  const savedIdentities = await listIdentities();
-  if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
+  const savedIdentities = await readSavedIdentities();
   const identities = savedIdentities;
 
   // On a fresh browser, the gateway locates an existing account from the
@@ -495,6 +482,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     } catch (error) {
       // Do not interpret network, throttling or server failures as a missing account.
       if (error.status !== 403) throw error;
+      // Stop this attempt if the wallet or chain changed while a challenge was pending.
+      // Do not issue another lookup or silently switch the network back for setup.
+      await assertWalletContext(provider, wallet);
     }
   }
 
@@ -502,11 +492,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
-    // Recovery is limited to an identity already saved in this browser.
-    const recoverable = identities.length === 1 ? identities[0] : '';
-    if (recoverable) {
-      return restoreExistingAccount(provider, wallet, recoverable);
-    }
+    // Rejected authentication is not consent to restore or register an account.
     if (byWallet) {
       throw Object.assign(new Error('This wallet was not matched to a messaging account.'), {code: 'ACCOUNT_NOT_SET_UP'});
     }
@@ -542,17 +528,23 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     (byWallet ? typeof session.identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(session.identity) : session.identity !== selected) ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
   ) {
+    // A rejected response must not leave a usable session issued by this login.
+    if (typeof session?.token === 'string' && NONCE.test(session.token)) {
+      await revokeSession(session.token);
+    }
     throw new Error('Invalid session response');
   }
 
-  if (byWallet && savedIdentities.includes(session.identity)) {
-    try {
+  try {
+    await assertWalletContext(provider, wallet);
+    if (byWallet && savedIdentities.includes(session.identity)) {
       const local = await loadIdentity(session.identity);
       walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
-    } catch { walletOnly = true; }
-  }
-  try { await assertWalletContext(provider, wallet); }
-  catch (error) { await revokeSession(session.token); throw error; }
+      await assertWalletContext(provider, wallet);
+    }
+    if (session.expires <= Math.floor(Date.now() / 1000))
+      throw new Error('Messaging session expired while finalizing authentication');
+  } catch (error) { await revokeSession(session.token); throw error; }
 
   return {
     needsRegistration: false,

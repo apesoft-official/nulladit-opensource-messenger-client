@@ -263,7 +263,12 @@ try{
     }
   }
   assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
-  assert.equal(await page.locator('#connect-node').count(),0);
+  const requestsBeforeRetry = requests.length;
+  await page.getByRole('button',{name:'Retry message sign-in'}).click();
+  await page.getByText(/Messaging sign-in incomplete:/).waitFor();
+  await page.getByRole('button',{name:'Retry message sign-in'}).waitFor();
+  assert.deepEqual(requests.slice(requestsBeforeRetry).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')), ['/wallet/login/challenge']);
+  assert.equal(await page.getByRole('button',{name:'Register this wallet'}).isEnabled(), true);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
   await page.getByRole('button',{name:'Register this wallet'}).click();
