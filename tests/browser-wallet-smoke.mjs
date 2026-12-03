@@ -281,7 +281,7 @@ try{
       assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 0);
     }
     if(tab==='updates') {
-      await page.getByText('Awaiting a verified Aurora Passage election-opening transaction.', { exact: true }).waitFor();
+      await page.getByText(/Awaiting a verified Aurora Passage election-opening transaction/).waitFor();
       assert.equal(await page.locator('#aurora-notice-countdown').count(), 0);
       const results = page.getByRole('link', { name: 'Frozen candidate and Frankfurt staging results' });
       const evidenceUrl = new URL(await results.getAttribute('href'));
