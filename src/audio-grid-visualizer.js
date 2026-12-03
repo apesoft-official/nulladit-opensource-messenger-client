@@ -1,43 +1,13 @@
-const CAPTURE_OPTIONS = Object.freeze({
-  video: true,
-  audio: {
-    echoCancellation: false,
-    noiseSuppression: false,
-    autoGainControl: false,
-  },
-  systemAudio: 'include',
-  selfBrowserSurface: 'exclude',
-  surfaceSwitching: 'exclude',
-});
-
 // Keep 35% of the original audio-driven visual intensity after the requested
 // 50% dampening plus a further 15 percentage points.
 const AUDIO_RESPONSE_GAIN = 0.35;
 
-let retainedCapture = null;
-let activeStopAudio = null;
-let activeAudioUI = null;
-let captureEpoch = 0;
-
-export function stopLocalAudioGridResponse() {
-  captureEpoch += 1;
-  activeStopAudio?.();
-}
-
-/**
- * Local login-screen grid. A simulated beat animates by default without opening
- * a microphone, display-capture prompt, or other audio input. True audio
- * response is opt-in and analyzes only the shared tab/system audio in memory.
- */
-export function attachLocalAudioGridVisualizer({ root, canvas, button, status, simulateWhenIdle = true }) {
-  if (!root || !canvas || !button || !status) return () => {};
+export function attachLocalAudioGridVisualizer({ root, canvas }) {
+  if (!root || !canvas) return null;
 
   const context2d = canvas.getContext('2d', { alpha: true });
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let stream = retainedCapture?.stream || null;
-  let audioContext = retainedCapture?.audioContext || null;
-  let source = retainedCapture?.source || null;
-  let analyser = retainedCapture?.analyser || null;
+  let analyser = null;
   let animationFrame = 0;
   let destroyed = false;
   let beatPeriod = 520;
@@ -73,43 +43,10 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     return { width: rect.width, height: rect.height };
   }
 
-  function stopAudio(message) {
-    const stoppedStream = stream;
-    if (source) source.disconnect();
-    if (stoppedStream) {
-      for (const track of stoppedStream.getTracks()) {
-        track.onended = null;
-        track.stop();
-      }
-    }
-    if (audioContext && audioContext.state !== 'closed') void audioContext.close();
-    if (retainedCapture?.stream === stoppedStream) retainedCapture = null;
-    source = null;
-    analyser = null;
-    stream = null;
-    audioContext = null;
-    frequencyData = null;
-    smoothedFrequencyData = null;
-    smoothedEnergy = 0;
-    audioActivity = 0;
-    smoothedBass = 0;
-    previousEnergy = 0;
-    if (activeAudioUI) {
-      activeAudioUI.button.textContent = 'Enable music response (optional)';
-      activeAudioUI.button.setAttribute('aria-pressed', 'false');
-      if (message) activeAudioUI.status.textContent = message;
-    }
-    if (activeStopAudio === stopAudio) activeStopAudio = null;
-  }
-
   function draw() {
     if (destroyed || motionPreference.matches || !context2d) return;
     const size = resizeCanvas();
     if (!size) return;
-    if (!analyser && !simulateWhenIdle) {
-      context2d.clearRect(0, 0, size.width, size.height);
-      return;
-    }
     const now = performance.now();
     const deltaMs = Math.min(100, Math.max(0, now - lastDrawTime));
     lastDrawTime = now;
@@ -288,91 +225,31 @@ export function attachLocalAudioGridVisualizer({ root, canvas, button, status, s
     animationFrame = requestAnimationFrame(draw);
   }
 
-  async function enableAudioResponse() {
-    if (motionPreference.matches) {
-      status.textContent = 'Reduced motion is enabled, so the grid stays still. No audio is captured.';
-      return;
-    }
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      status.textContent = 'The simulated beat animation remains on. This browser cannot share system audio.';
-      return;
-    }
-
-    const requestEpoch = captureEpoch;
-    button.disabled = true;
-    status.textContent = 'Choose a tab or screen and include audio in the browser prompt. Audio stays on this device.';
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia(CAPTURE_OPTIONS);
-      if (requestEpoch !== captureEpoch) {
-        stopAudio('Music response stopped. Simulated beat motion continues; no audio is being captured.');
-        return;
-      }
-      const audioTrack = stream.getAudioTracks()[0];
-      for (const track of stream.getVideoTracks()) track.stop();
-      if (!audioTrack || audioTrack.readyState !== 'live') {
-        stopAudio('No audio was shared. The simulated beat animation continues; nothing is being captured.');
-        return;
-      }
-
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) {
-        stopAudio('Web Audio is unavailable. The simulated beat animation continues.');
-        return;
-      }
-      audioContext = new AudioContextClass();
-      await audioContext.resume();
-      analyser = audioContext.createAnalyser();
-      analyser.fftSize = 128;
-      source = audioContext.createMediaStreamSource(new MediaStream([audioTrack]));
-      source.connect(analyser);
-      retainedCapture = { stream, audioContext, source, analyser };
-      audioTrack.onended = () => activeStopAudio?.(
-        'Audio sharing ended. Simulated beat motion continues; no audio is being captured.'
-      );
-      button.textContent = 'Stop music response';
-      button.setAttribute('aria-pressed', 'true');
-      status.textContent = 'Responding to shared audio locally; grid and pillars settle during quiet pauses. Audio is not recorded or sent.';
-      if (!animationFrame) animationFrame = requestAnimationFrame(draw);
-    } catch (error) {
-      stopAudio(error?.name === 'NotAllowedError'
-        ? 'Audio was not shared. Simulated beat motion continues; no audio is being captured.'
-        : 'Audio sharing is unavailable. Simulated beat motion continues.');
-    } finally {
-      button.disabled = false;
-    }
+  function updateMotion() {
+    cancelAnimationFrame(animationFrame);
+    if (motionPreference.matches) clearCanvas();
+    else animationFrame = requestAnimationFrame(draw);
   }
 
-  button.addEventListener('click', () => {
-    if (analyser) {
-      stopAudio('Music response stopped. Simulated beat motion continues; no audio is being captured.');
-      return;
-    }
-    void enableAudioResponse();
-  });
   const observer = new ResizeObserver(resizeCanvas);
   observer.observe(root);
-  activeAudioUI = { button, status };
-  activeStopAudio = stopAudio;
-  button.textContent = analyser ? 'Stop music response' : 'Enable music response (optional)';
-  button.setAttribute('aria-pressed', analyser ? 'true' : 'false');
+  motionPreference.addEventListener('change', updateMotion);
+  updateMotion();
 
-  if (motionPreference.matches) {
-    status.textContent = 'Reduced motion is enabled, so the grid stays still. No audio is captured.';
-  } else if (analyser) {
-    status.textContent = 'Responding to shared audio locally; grid and pillars settle during quiet pauses. Audio is not recorded or sent.';
-    animationFrame = requestAnimationFrame(draw);
-  } else if (simulateWhenIdle) {
-    status.textContent = 'Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.';
-    animationFrame = requestAnimationFrame(draw);
-  } else {
-    status.textContent = 'Music response is off. Enable it to visualize audio on this device.';
-  }
-
-  return () => {
-    destroyed = true;
-    cancelAnimationFrame(animationFrame);
-    observer.disconnect();
-    clearCanvas();
-    if (activeAudioUI?.button === button) activeAudioUI = null;
+  return {
+    setAnalyser(next) {
+      if (analyser === next) return;
+      analyser = next;
+      frequencyData = null;
+      smoothedFrequencyData = null;
+      smoothedEnergy = audioActivity = smoothedBass = previousEnergy = 0;
+    },
+    cleanup() {
+      destroyed = true;
+      cancelAnimationFrame(animationFrame);
+      observer.disconnect();
+      motionPreference.removeEventListener('change', updateMotion);
+      clearCanvas();
+    },
   };
 }

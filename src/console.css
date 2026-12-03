@@ -1007,12 +1007,16 @@ body:has(.auth-page) {
   background: var(--null-teal);
   color: var(--null-navy);
 }
+.audio-grid-controls .audio-grid-toggle + .audio-grid-toggle {
+  margin-top: 8px;
+}
 .audio-grid-controls .audio-grid-status {
   max-width: 360px;
   margin: 10px auto 0;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .auth-footer {
   position: relative;
