@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal" }) {
   const wallet = Wallet.createRandom();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -26,7 +26,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     return localSignatures.at(-1).signature;
   });
 
-  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork }) => {
+  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
@@ -62,19 +62,35 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     };
     if (selectedKind === 'phantom') {
       window.ethereum = wrong;
-      if (rememberedChoice) {
+      const announce = provider => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+        detail: { info: { rdns: 'app.phantom' }, provider }
+      }));
+      if (discoveryMode === 'solana-only') {
+        window.phantom = { solana: wrong };
+      } else if (discoveryMode === 'late-announce') {
+        let requests = 0;
         window.addEventListener('eip6963:requestProvider', () => {
-          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
-            detail: { info: { rdns: 'app.phantom' }, provider: selected }
-          }));
+          if (++requests === 2) setTimeout(() => announce(selected), 180);
         });
+      } else if (discoveryMode === 'late-injection') {
+        let requests = 0;
+        window.addEventListener('eip6963:requestProvider', () => {
+          if (++requests === 2) {
+            setTimeout(() => { window.phantom = { ethereum: selected }; }, 350);
+          }
+        });
+      } else if (discoveryMode === 'dedicated') {
+        window.addEventListener('eip6963:requestProvider', () => announce(wrong));
+        window.phantom = { ethereum: selected };
+      } else if (rememberedChoice) {
+        window.addEventListener('eip6963:requestProvider', () => announce(selected));
       } else {
         window.phantom = { ethereum: selected };
       }
     } else {
       window.ethereum = { providers: [wrong, selected], request: wrong.request };
     }
-  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain });
+  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery });
 
   await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
     status: 200,
@@ -152,6 +168,14 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
+    if (discovery === 'solana-only') {
+      await page.getByText(/Phantom’s Ethereum provider is unavailable/).waitFor({ timeout: 10000 });
+      assert.ok(!gatewayAttempts.includes('/wallet/login/challenge'));
+      assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
+      assert.equal(localSignatures.length, 0);
+      console.log('PASS Solana-only Phantom stays on the Ethereum connection guidance');
+      return;
+    }
     if (wrongChain) {
       await page.getByText(/Select Ethereum Mainnet in Phantom/).waitFor();
       assert.ok(!gatewayAttempts.includes('/wallet/login/challenge'));
@@ -177,7 +201,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       await logout;
       await page.getByText(/Wallet account changed/).waitFor();
       assert.deepEqual(errors, []);
-      console.log('PASS Phantom returning-account signature bytes, provider selection, and session revocation');
+      console.log('PASS Phantom returning-account signature, provider selection and session revocation: ' + discovery);
       return;
     }
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
@@ -213,4 +237,8 @@ if (kind === 'phantom') {
   await runStartupFlow({ remembered: true, gatewayOnline: true });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
   await runStartupFlow({ remembered: false, wrongChain: true });
+  await runStartupFlow({ remembered: true, gatewayOnline: true, discovery: 'late-announce' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'late-injection' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated' });
+  await runStartupFlow({ remembered: false, discovery: 'solana-only' });
 }

@@ -1,7 +1,7 @@
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
-import { availableWalletKinds, selectProvider, walletLabels } from './wallet-selection.js';
+import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
@@ -201,7 +201,7 @@ async function checkWalletNode() {
       const kinds = availableWalletKinds();
       const kind = state.walletKind || (kinds.length === 1 ? kinds[0] : '');
       if (!kind) throw Error(kinds.length ? 'Choose a wallet in Wallet settings first.' : 'No supported browser wallet was detected.');
-      provider = selectProvider(kind);
+      provider = kind === 'phantom' ? await discoverPhantomProvider() : selectProvider(kind);
       if (!provider?.request) throw Error('The selected wallet is unavailable.');
       let accounts = await provider.request({method: 'eth_accounts'});
       if (!accounts?.length) accounts = await provider.request({method: 'eth_requestAccounts'});
@@ -1083,8 +1083,9 @@ async function connectBrowserWallet() {
   renderConsole();
 
   try {
-    const provider = selectProvider(state.walletKind);
     const phantom = state.walletKind === 'phantom';
+    const provider = phantom ? await discoverPhantomProvider() : selectProvider(state.walletKind);
+    if (attempt !== authGeneration) return;
     if (!provider?.request) {
       throw new Error('Compatible browser wallet not detected');
     }
