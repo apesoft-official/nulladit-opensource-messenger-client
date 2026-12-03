@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -14,7 +14,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return;}
     if(method==='eth_accounts')return [wallet];
     if(method==='wallet_requestPermissions'){permissionRequests++;return [{parentCapability:'eth_accounts'}];}
-    if(method==='eth_requestAccounts'){authorizationRequests++;return [wallet];}
+    if(method==='eth_requestAccounts'){authorizationRequests++;if(expireDuringPermissionRecovery)offset=(challengeLifetime+1)*1000;return [wallet];}
     if(method==='personal_sign'){signs++;if(unauthorizedFirstSign&&signs===1){if(unauthorizedShape==='nested')throw Object.assign(new Error('Internal JSON-RPC error.'),{code:-32603,data:{originalError:{code:4100,message:'The requested account and/or method has not been authorized by the user.'}}});if(unauthorizedShape==='message')throw new Error('The requested account and/or method has not been authorized by the user.');throw Object.assign(new Error('not authorized'),{code:4100});}if(changeAfterSign)wallet=B;if(expireDuringSign)offset=121000;return 'synthetic-signature';}
     throw Error(method);
   }};
@@ -592,5 +592,15 @@ for (const scenario of ['expired-before-name','expired-during-name','expired-off
     }
     assert.equal(state.session,null);
     assert.equal(state.authBusy,false);
+  });
+}
+
+for (const [label,isMetaMask,phantom,initialChain] of [['MetaMask',true,false,'0x144'],['Coinbase',false,false,'0x144'],['Phantom',false,true,'0x1']]) {
+  test(label+': expired challenge is not signed again after restoring wallet permissions',async()=>{
+    const f=await fixture({unauthorizedFirstSign:true,expireDuringPermissionRecovery:true,isMetaMask,initialChain});
+    await assert.rejects(f.auth(f.provider,A,{phantom}),/expired/i);
+    assert.equal(f.signs(),1);
+    assert.equal(f.authorizationRequests(),1);
+    assert.deepEqual(f.calls,['/wallet/login/challenge']);
   });
 }
