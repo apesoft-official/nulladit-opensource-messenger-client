@@ -1215,21 +1215,23 @@ function messagingAction() {
   if (state.walletKind !== 'phantom' && state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
-  if (state.registrationReadError) {
-    return '<button id="retry-registration">Retry registration check</button>';
-  }
   const disabled = state.authBusy ? 'disabled' : '';
+  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   const sessionAction = state.authBusy
     ? 'Signing in…'
     : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
-      : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
+      : state.registrationReceipt?.status === 'confirmed' && !resumeSetup ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
-  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
+  // An unsuccessful registration read cannot establish account absence.
+  if (state.registrationReadError) {
+    return open + `<button id="retry-registration" ${disabled}>Retry registration check</button>`;
+  }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
-  const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
+  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return resumeSetup && state.networkRegistered && !state.registrationReceipt ? create + open : create;
+  // Keep signed returning login distinct from explicit setup, even on another device.
+  return open + create;
 }
 
 async function connectNodeSession(createAccount = false) {
