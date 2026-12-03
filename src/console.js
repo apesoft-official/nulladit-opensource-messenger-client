@@ -1238,6 +1238,11 @@ async function connectNodeSession(createAccount = false) {
   const wallet = state.wallet;
   const provider = state.walletProvider;
   const phantom = state.walletKind === 'phantom';
+  // Returning login supersedes the setup timer, not its server-side expiry.
+  if (!createAccount && state.setupToken && sessionExpiryTimer != null) {
+    clearTimeout(sessionExpiryTimer);
+    sessionExpiryTimer = null;
+  }
   state.authBusy = true;
   state.walletError = '';
   renderConsole();
@@ -1303,6 +1308,11 @@ async function connectNodeSession(createAccount = false) {
     if (attempt !== authGeneration) return;
     const setupToken = state.setupToken;
     state.setupToken = null;
+    if (state.setupExpires != null && sessionExpiryTimer != null) {
+      clearTimeout(sessionExpiryTimer);
+      sessionExpiryTimer = null;
+    }
+    state.setupExpires = null;
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
