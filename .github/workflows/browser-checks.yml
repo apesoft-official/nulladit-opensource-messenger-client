@@ -49,6 +49,7 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-startup-smoke.mjs
+          NULLADIT_TEST_WALLET=phantom node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-smoke.mjs
       # The Playwright container does not include the zip CLI.

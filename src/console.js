@@ -1,6 +1,7 @@
+import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
-import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
-import { availableWalletKinds, selectProvider } from './wallet-selection.js';
+import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
+import { availableWalletKinds, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
@@ -40,7 +41,7 @@ let localHealthAutoCheckStarted = false;
 function storedWalletKind() {
   try {
     const value = localStorage.getItem('nulladit.wallet-kind');
-    return value === 'metamask' || value === 'coinbase' ? value : '';
+    return Object.hasOwn(walletLabels, value) ? value : '';
   } catch {
     return '';
   }
@@ -267,7 +268,7 @@ function myNodeView() {
                 : 'This page is not connected to a node on this device. Unknown means the site cannot check it; it does not mean the node is stopped.'}
           </p>
           <button id="local-health" ${state.localHealthBusy || !LOCAL_OPERATOR_MODE ? 'disabled' : ''}>${state.localHealthBusy ? 'Checking node…' : 'Refresh local status'}</button>
-          ${state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
+          ${state.walletKind !== 'phantom' && state.localNodeInfo?.contract_enforcement ? `<button id="enroll-local-node" ${!state.wallet || state.localHealthBusy ? 'disabled' : ''}>Enroll this node on ZKsync Era</button>` : ''}
           <p role="status">${escapeHTML(state.localNodeMessage)}</p>
           <small>Runtime activity only means the process answered locally. It does not prove public reachability.</small>
         </article>
@@ -353,7 +354,7 @@ function walletView() {
           <h2>Wallet</h2>
         </div>
         ${state.wallet
-  ? statusPill('Connected · Chain 324', 'safe')
+  ? statusPill(state.walletKind === 'phantom' ? 'Phantom · Ethereum sign-in' : 'Connected · Chain 324', 'safe')
   : statusPill('Disconnected', 'neutral')}
       </div>
 
@@ -375,7 +376,9 @@ function walletView() {
         </small>
       </article>
 
-      ${walletReadsView(state, escapeHTML)}
+      ${state.walletKind === 'phantom'
+        ? '<p>Use a ZKsync Era wallet to check Era balances or submit transactions.</p>'
+        : walletReadsView(state, escapeHTML)}
       <div class="card-grid two">
         <article class="card balance"><span>Retirement Bonds</span><strong>Unavailable</strong><small>Not connected to a verified bond contract.</small></article>
         <article class="card balance"><span>Unclaimed node earnings</span><strong>Unavailable</strong><small>No verified rewards ledger is connected.</small></article>
@@ -389,42 +392,6 @@ function walletView() {
         </p>
       </article>
     </div>
-  `;
-}
-
-function updatesView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Operator choice</p>
-          <h2>Proposed Updates</h2>
-        </div>
-        ${statusPill('Proposal service unavailable', 'warning')}
-      </div>
-
-      <article class="card">
-        <h3>Update availability not verified</h3>
-        <p>
-          A future proposal will show its version, proof-of-service scope,
-          three-constituency approval record, source fingerprint, and any
-          government-mandated or access-affecting flag.
-        </p>
-        <div class="button-row">
-          <button disabled>Accept with wallet signature</button>
-          <button class="secondary" disabled>Reject</button>
-        </div>
-      </article>
-
-      <article class="card warning-card">
-        <h3>Node operators retain the choice</h3>
-        <p>
-          Flagged updates remain visible. Users may exclude nodes that
-          installed a government-mandated access change.
-        </p>
-      </article>
-    </div>
-
   `;
 }
 
@@ -494,7 +461,7 @@ function view() {
   if (state.tab === 'my-node') return myNodeView();
   if (state.tab === 'active-nodes') return activeNodesView();
   if (state.tab === 'wallet') return walletView();
-  if (state.tab === 'updates') return updatesView();
+  if (state.tab === 'updates') return auroraUpdateView();
   if (state.tab === 'governance') return governanceView();
   return settingsView();
 }
@@ -809,20 +776,19 @@ function accountSetupGate() {
           Signing a name reservation does not pay the registration fee.
         </small>
       </section>
-      ${audioGridControls()}
+      ${audioGridControl()}
       ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
 
-function audioGridControls() {
+function audioGridControl() {
   return `
-    <section class="audio-grid-controls" aria-label="SWC soundtrack">
-      <button id="swc-play" class="secondary audio-grid-toggle" type="button" disabled>Play SWC</button>
-      <button id="swc-mute" class="secondary audio-grid-toggle" type="button" disabled>Mute music</button>
-      <p id="audio-grid-status" class="audio-grid-status" role="status">Loading SWC playlist…</p>
-    </section>
+    <button id="swc-music" class="music-corner-button" type="button" aria-label="Play SWC" title="Loading SWC playlist…" disabled>
+      <span aria-hidden="true">♪</span>
+    </button>
+    <span id="audio-grid-status" class="music-status" role="status">Loading SWC playlist…</span>
   `;
 }
 
@@ -831,17 +797,21 @@ function mountAudioGrid(rootSelector) {
     root: document.querySelector(rootSelector),
     canvas: document.querySelector('#audio-grid-visualizer'),
   });
-  const play = document.querySelector('#swc-play');
-  const mute = document.querySelector('#swc-mute');
+  const control = document.querySelector('#swc-music');
   const status = document.querySelector('#audio-grid-status');
   const player = getSwcPlayer();
-  play.addEventListener('click', player.togglePlay);
-  mute.addEventListener('click', player.toggleMute);
-  const unbind = player.bind(({ available, busy, playing, muted, analyser, statusMessage, title }) => {
-    play.textContent = playing ? 'Pause SWC' : 'Play SWC';
-    play.disabled = !available || busy;
-    mute.textContent = muted ? 'Unmute music' : 'Mute music';
-    mute.disabled = !available;
+  let playing = false;
+  control.addEventListener('click', () => {
+    if (playing) player.toggleMute();
+    else void player.play();
+  });
+  const unbind = player.bind(({ available, busy, playing: active, muted, analyser, statusMessage, title }) => {
+    playing = active;
+    const label = playing ? (muted ? 'Unmute music' : 'Mute music') : 'Play SWC';
+    control.setAttribute('aria-label', label);
+    control.title = statusMessage || label;
+    control.disabled = !available || busy;
+    control.classList.toggle('is-muted', playing && muted);
     status.textContent = statusMessage || title;
     grid?.setAnalyser(playing ? analyser : null);
   });
@@ -858,7 +828,7 @@ function authenticationGate() {
     : state.needsRegistration
       ? 'Wallet verified. This browser needs account setup.'
       : state.walletError ||
-        'Connect your ZKsync Era wallet to open the console.';
+        'Use Phantom on Ethereum Mainnet for an existing account, or use a ZKsync Era wallet to register.';
 
   return `
     <main class="auth-page">
@@ -873,8 +843,9 @@ function authenticationGate() {
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
-          <option value="metamask" ${state.walletKind==='metamask'?'selected':''}>MetaMask</option>
-          <option value="coinbase" ${state.walletKind==='coinbase'?'selected':''}>Coinbase Wallet</option>
+          ${Object.entries(walletLabels).map(([kind, label]) =>
+            `<option value="${kind}" ${state.walletKind === kind ? 'selected' : ''}>${label}</option>`
+          ).join('')}
         </select>
         <label for="age-confirmation" style="display:flex;align-items:center;gap:.6rem;text-align:left">
           <input id="age-confirmation" type="checkbox" style="width:auto" ${state.ageConfirmed ? 'checked' : ''} ${state.authBusy ? 'disabled' : ''}>
@@ -905,7 +876,7 @@ function authenticationGate() {
           account change, chain change, or server expiry.
         </small>
       </section>
-      ${audioGridControls()}
+      ${audioGridControl()}
       ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
@@ -969,8 +940,9 @@ function bindProviderEvents(provider) {
     clearSession('Wallet account changed. Sign in again.');
   });
   provider.on('chainChanged', (chainHex) => {
-    if (state.walletProvider===provider && Number.parseInt(chainHex, 16) !== 324) {
-      clearSession('Wallet left ZKsync Era. Sign in again.');
+    const phantom = state.walletKind === 'phantom';
+    if (state.walletProvider === provider && Number(chainHex) !== (phantom ? PHANTOM_SIGN_IN_CHAIN_ID : 324)) {
+      clearSession(phantom ? 'Phantom left Ethereum Mainnet. Sign in again.' : 'Wallet left ZKsync Era. Sign in again.');
     }
   });
   provider.on('disconnect', () => {
@@ -1015,7 +987,7 @@ async function validateSessionWallet(token = state.session) {
     const selectedAddress = state.walletKind === 'metamask' ? provider.selectedAddress : undefined;
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
         (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) ||
-        Number.parseInt(chainHex, 16) !== 324) {
+        Number(chainHex) !== (state.walletKind === 'phantom' ? PHANTOM_SIGN_IN_CHAIN_ID : 324)) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
       return false;
     }
@@ -1073,10 +1045,8 @@ async function connectBrowserWallet() {
   renderConsole();
 
   try {
-    if (!['metamask', 'coinbase'].includes(state.walletKind)) {
-      throw new Error('Choose MetaMask or Coinbase Wallet first.');
-    }
     const provider = selectProvider(state.walletKind);
+    const phantom = state.walletKind === 'phantom';
     if (!provider?.request) {
       throw new Error('Compatible browser wallet not detected');
     }
@@ -1104,11 +1074,17 @@ async function connectBrowserWallet() {
     }
 
     if (attempt !== authGeneration) return;
-    await ensureEra(provider, wallet);
+    if (!phantom) await ensureEra(provider, wallet);
 
     const currentAccounts = await provider.request({method:'eth_accounts'});
     const currentChain = await provider.request({method:'eth_chainId'});
-    if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() || Number.parseInt(currentChain,16) !== 324) throw new Error('Wallet changed during authentication');
+    if (phantom && Number(currentChain) !== PHANTOM_SIGN_IN_CHAIN_ID) {
+      throw new Error('Select Ethereum Mainnet in Phantom and try again.');
+    }
+    if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+        Number(currentChain) !== (phantom ? PHANTOM_SIGN_IN_CHAIN_ID : 324)) {
+      throw new Error('Wallet changed during authentication');
+    }
     if (attempt !== authGeneration) return;
     state.wallet = wallet;
     state.walletProvider = provider;
@@ -1117,6 +1093,11 @@ async function connectBrowserWallet() {
     scheduleWalletContextCheck(null);
     state.walletError = '';
     state.resumePaidSetup = false;
+    if (phantom) {
+      state.authBusy = false;
+      await connectNodeSession();
+      return;
+    }
     await checkRegistrationStatus();
     if (attempt !== authGeneration) return;
     const savedHash = savedRegistrationHash(wallet);
@@ -1188,7 +1169,7 @@ async function checkRegistrationStatus() {
 
 function messagingAction() {
   if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Use account</button>';
-  if (state.networkRegistered == null && !state.registrationReadError) {
+  if (state.walletKind !== 'phantom' && state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
   if (state.registrationReadError) {
@@ -1202,7 +1183,7 @@ function messagingAction() {
       : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
-  if (state.networkRegistered && !resumeSetup) return open;
+  if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
   const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   return resumeSetup && state.networkRegistered && !state.registrationReceipt ? create + open : create;
@@ -1213,11 +1194,12 @@ async function connectNodeSession(createAccount = false) {
   const attempt = ++authGeneration;
   const wallet = state.wallet;
   const provider = state.walletProvider;
+  const phantom = state.walletKind === 'phantom';
   state.authBusy = true;
   state.walletError = '';
   renderConsole();
   try {
-    const result = await authenticateWallet(provider, wallet, { createAccount });
+    const result = await authenticateWallet(provider, wallet, { createAccount, phantom });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -1264,6 +1246,10 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
+    if (phantom && (error?.code === 'ACCOUNT_NOT_SET_UP' || error?.walletOnlyLoginRejected)) {
+      await clearSession('Phantom sign-in requires an existing NULLADIT account. Use a ZKsync Era wallet to register or finish setup.', false, false);
+      return;
+    }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
       state.resumePaidSetup = Boolean(state.networkRegistered || savedRegistrationHash(wallet));
@@ -1378,7 +1364,7 @@ async function refreshLocalNodeHealth() {
 
 async function enrollLocalNode() {
   const info = state.localNodeInfo;
-  if (!LOCAL_OPERATOR_MODE || !state.wallet || !state.walletProvider ||
+  if (!LOCAL_OPERATOR_MODE || state.walletKind === 'phantom' || !state.wallet || !state.walletProvider ||
       !info?.contract_enforcement ||
       !/^0x[0-9a-fA-F]{40}$/.test(info.peer_registry || '')) return;
   const attempt = authGeneration;
@@ -1504,7 +1490,11 @@ function bind() {
   });
 }
 
+let stopNoticeClock;
+
 export function renderConsole() {
+  stopNoticeClock?.();
+  stopNoticeClock = undefined;
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
   const accountReady = state.showAccountReady && state.session;
@@ -1520,7 +1510,7 @@ export function renderConsole() {
           <p>${escapeHTML(state.candidate)} is your permanent NULLADIT name.</p>
           <button id="add-first-contacts" type="button">Add contacts</button>
         </section>
-        ${audioGridControls()}
+        ${audioGridControl()}
       </main>
     `;
     mountAudioGrid('.auth-page');
@@ -1659,6 +1649,7 @@ export function renderConsole() {
   document.querySelector('#app').innerHTML = `
     <div class="console-shell has-audio-grid">
       <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
+      ${audioGridControl()}
       <aside class="console-sidebar">
         <div class="brand">
           ${logo()}
@@ -1677,7 +1668,6 @@ export function renderConsole() {
           `).join('')}
         </nav>
 
-        ${audioGridControls()}
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
@@ -1697,6 +1687,8 @@ export function renderConsole() {
       </main>
     </div>
   `;
+  const notice = document.getElementById('aurora-notice-countdown');
+  if (notice) stopNoticeClock = startNoticeClock(notice);
   mountAudioGrid('.console-shell');
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
