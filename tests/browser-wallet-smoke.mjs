@@ -197,12 +197,12 @@ try{
   const desktopViewport = page.viewportSize();
   for (const viewport of [desktopViewport, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    const control = page.locator('#swc-music');
-    assert.equal(await control.count(), 1);
-    const box = await control.evaluate(element => element.getBoundingClientRect().toJSON());
-    assert.equal(box.width, 32);
-    assert.equal(box.height, 32);
-    assert.ok(box.y >= 0 && box.y < 20 && viewport.width - box.x - box.width <= 16);
+    await page.waitForFunction(() => {
+      const controls = document.querySelectorAll('#swc-music');
+      const box = controls[0]?.getBoundingClientRect();
+      return controls.length === 1 && box.width === 32 && box.height === 32 &&
+        box.y >= 0 && box.y < 20 && window.innerWidth - box.right <= 16;
+    }, undefined, { timeout: 5000 });
   }
   await page.setViewportSize(desktopViewport);
   await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
