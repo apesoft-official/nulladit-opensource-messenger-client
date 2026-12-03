@@ -420,3 +420,30 @@ for (const changeOnRejectedChallenge of ['wallet','chain']) {
     });
   }
 }
+
+// A signed successful login is stronger evidence than a pre-login registration read.
+for (const [networkRegistered, registrationReadError, resumePaidSetup] of [
+  [false,false,false], [null,true,false], [true,false,true],
+]) {
+  test('successful returning login reconciles registration state '+JSON.stringify([networkRegistered,registrationReadError,resumePaidSetup]), async () => {
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,
+      networkRegistered,registrationReadError,resumePaidSetup,registrationReceipt:null,
+      setupToken:null,tab:'messages'};
+    const requests=[];
+    const noop=()=>{};
+    const sandbox={state,authGeneration:0,awaitingRegistrationReceipt:()=>false,
+      renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
+        requests.push(options.createAccount);
+        return {needsRegistration:false,walletOnly:true,identity:'alice',token,expires:2000000000};
+      },clearSavedRegistrationHash:noop,stopRegistrationReceiptWatch:noop,
+      scheduleSessionExpiry:noop,scheduleWalletContextCheck:noop,loadAccountSnapshot:async()=>{}};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(requests,[false]);
+    assert.equal(state.session,token);
+    assert.equal(state.identity,'alice');
+    assert.equal(state.networkRegistered,true);
+    assert.equal(state.registrationReadError,false);
+    assert.equal(state.resumePaidSetup,false);
+  });
+}
