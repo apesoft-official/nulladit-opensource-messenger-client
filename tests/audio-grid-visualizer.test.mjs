@@ -1,6 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attachLocalAudioGridVisualizer } from '../src/audio-grid-visualizer.js';
+import { getSwcPlayer } from '../src/swc-player.js';
+
+test('recovers when the incoming SWC track fails during a crossfade', async t => {
+  const decks = [];
+  const gains = [];
+  class Deck extends EventTarget {
+    duration = 12;
+    currentTime = 0;
+    readyState = 4;
+    paused = true;
+    constructor() {
+      super();
+      decks.push(this);
+    }
+    hasAttribute() { return Boolean(this.src); }
+    async play() { this.paused = false; }
+    pause() { this.paused = true; }
+  }
+  const connect = () => {};
+  class AudioContext {
+    currentTime = 0;
+    createAnalyser() { return { connect }; }
+    createMediaElementSource() { return { connect }; }
+    createGain() {
+      const gain = {
+        value: 0,
+        cancelScheduledValues() {},
+        setTargetAtTime(value) { this.value = value; },
+      };
+      gains.push(gain);
+      return { connect, gain };
+    }
+    async resume() {}
+  }
+  const globals = { Audio: Deck, window: { AudioContext, addEventListener() {} } };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true, json: async () => ['1.mp3', '2.mp3', '3.mp3'],
+  }));
+  const player = getSwcPlayer();
+  let state;
+  player.bind(value => { state = value; });
+  await new Promise(resolve => setImmediate(resolve));
+  await player.play();
+  decks[0].currentTime = 9;
+  decks[0].dispatchEvent(new Event('timeupdate'));
+  await Promise.resolve();
+  assert.equal(decks[1].paused, false);
+  decks[0].currentTime = 10;
+  decks[0].dispatchEvent(new Event('timeupdate'));
+  assert.ok(gains[1].value < 1);
+  assert.ok(gains[2].value > 0);
+  decks[1].pause();
+  decks[1].dispatchEvent(new Event('error'));
+  assert.equal(gains[1].value, 1);
+  assert.equal(gains[2].value, 0);
+  assert.equal(decks[0].paused, false);
+
+  decks[0].pause();
+  decks[0].dispatchEvent(new Event('ended'));
+  decks[0].dispatchEvent(new Event('error'));
+  await Promise.resolve();
+  assert.equal(decks[0].src, '/music/swc/3.mp3');
+  assert.equal(decks[0].paused, false);
+  assert.equal(state.playing, true);
+});
 
 test('draws simulated beat motion when the soundtrack is idle', async () => {
   let clock = 0;
