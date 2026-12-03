@@ -1,19 +1,19 @@
 import { chromium } from 'playwright';
 import { getBytes, Wallet, verifyMessage } from 'ethers';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false }) {
-  const wallet = Wallet.createRandom();
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, wallet = Wallet.createRandom() }) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
   const localSignatures = [];
   const gatewayAttempts = [];
-  const nonce = 'a'.repeat(64);
-  const token = 'b'.repeat(64);
+  const nonce = randomBytes(32).toString('hex');
+  const token = randomBytes(32).toString('hex');
   let message;
   let expires;
   let eraRegistrationCheck = false;
@@ -295,8 +295,12 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
 await runStartupFlow({ remembered: true });
 await runStartupFlow({ remembered: false });
 
-await runStartupFlow({ remembered: true, gatewayOnline: true });
-await runStartupFlow({ remembered: false, gatewayOnline: true });
+// Reuse one disposable identity across independent browser contexts. Each
+// session still receives a fresh challenge and token from the mock gateway.
+const returningWallet = Wallet.createRandom();
+await runStartupFlow({ remembered: true, gatewayOnline: true, wallet: returningWallet });
+await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet });
+await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet });
 if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false, handoff: true });
