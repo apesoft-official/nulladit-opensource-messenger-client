@@ -554,3 +554,43 @@ for (const network_name of ['', 'Synthetic\nName', 'x'.repeat(33)]) {
     assert.equal(f.signs(),0);
   });
 }
+
+for (const scenario of ['expired-before-name','expired-during-name','expired-offer','valid']) {
+  test('console setup lifetime checked before showing name selection: '+scenario, async()=>{
+    const setup='c'.repeat(64), revocations=[], requests=[], scheduled=[];
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,networkRegistered:false,
+      registrationReceipt:null,setupToken:null,setupExpires:null,tab:'messages'};
+    let now=2000000000000;
+    const expires=2000000120;
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,awaitingRegistrationReceipt:()=>false,
+      renderConsole:()=>{},registrar:A,validateSessionWallet:async()=>true,
+      Date:{now:()=>now},authenticateWallet:async()=>{
+        if(scenario==='expired-before-name')now=expires*1000;
+        return {needsRegistration:true,setupToken:setup,setupExpires:expires,messagingRegistrar:A};
+      },generateNameOffer:async()=>{requests.push('/setup/name');
+        if(scenario==='expired-during-name')now=expires*1000;
+        return {network_name:'Synthetic Name 1',offer_token:token,
+          expires_at:scenario==='expired-offer'?Math.floor(now/1000):expires+60};
+      },revokeSetupSession:async value=>{revocations.push(value);},
+      watchRegistrationReceipt:()=>{},savedRegistrationHash:()=>null,scheduleSessionExpiry:value=>scheduled.push(value)};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(true)',sandbox);
+    assert.deepEqual(requests,scenario==='expired-before-name'?[]:['/setup/name']);
+    if(scenario==='valid'){
+      assert.equal(state.showAccountSetup,true);
+      assert.equal(state.setupToken,setup);
+      assert.deepEqual(scheduled,[expires]);
+      assert.deepEqual(revocations,[]);
+    }else{
+      assert.equal(state.showAccountSetup,false);
+      assert.equal(state.setupToken,null);
+      assert.equal(state.setupExpires,null);
+      assert.equal(state.nameOffer,null);
+      assert.deepEqual(scheduled,[]);
+      assert.deepEqual(revocations,[setup]);
+      assert.match(state.walletError,/expired/i);
+    }
+    assert.equal(state.session,null);
+    assert.equal(state.authBusy,false);
+  });
+}
