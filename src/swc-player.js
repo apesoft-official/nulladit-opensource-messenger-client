@@ -168,15 +168,14 @@ function createPlayer() {
       }
     });
     const advance = async (error) => {
-      if (id !== active || !playing) return;
-      if (fade?.ready) {
-        if (!error) finishFade();
-        else {
-          stopFade();
-          playing = false;
-          statusMessage = 'The SWC track stopped unexpectedly.';
-          sync();
-        }
+      if (!playing) return;
+      if (id !== active) {
+        if (fade) stopFade();
+        return;
+      }
+      const incoming = decks[1 - active];
+      if (fade?.ready && !incoming.paused && !incoming.ended && !incoming.error) {
+        finishFade();
         return;
       }
       stopFade();
