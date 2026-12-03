@@ -1,3 +1,4 @@
+import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
@@ -392,42 +393,6 @@ function walletView() {
   `;
 }
 
-function updatesView() {
-  return `
-    <div class="content-page">
-      <div class="page-title">
-        <div>
-          <p class="eyebrow">Operator choice</p>
-          <h2>Proposed Updates</h2>
-        </div>
-        ${statusPill('Proposal service unavailable', 'warning')}
-      </div>
-
-      <article class="card">
-        <h3>Update availability not verified</h3>
-        <p>
-          A future proposal will show its version, proof-of-service scope,
-          three-constituency approval record, source fingerprint, and any
-          government-mandated or access-affecting flag.
-        </p>
-        <div class="button-row">
-          <button disabled>Accept with wallet signature</button>
-          <button class="secondary" disabled>Reject</button>
-        </div>
-      </article>
-
-      <article class="card warning-card">
-        <h3>Node operators retain the choice</h3>
-        <p>
-          Flagged updates remain visible. Users may exclude nodes that
-          installed a government-mandated access change.
-        </p>
-      </article>
-    </div>
-
-  `;
-}
-
 function governanceView() {
   return `<div class="content-page">
     <div class="page-title"><div><p class="eyebrow">NULL22 · Network governance</p><h2>Proof-of-Service Proposals &amp; Voting</h2></div>${statusPill('Preview · voting unavailable','warning')}</div>
@@ -494,7 +459,7 @@ function view() {
   if (state.tab === 'my-node') return myNodeView();
   if (state.tab === 'active-nodes') return activeNodesView();
   if (state.tab === 'wallet') return walletView();
-  if (state.tab === 'updates') return updatesView();
+  if (state.tab === 'updates') return auroraUpdateView();
   if (state.tab === 'governance') return governanceView();
   return settingsView();
 }
@@ -1500,7 +1465,11 @@ function bind() {
   });
 }
 
+let stopNoticeClock;
+
 export function renderConsole() {
+  stopNoticeClock?.();
+  stopNoticeClock = undefined;
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
   const accountReady = state.showAccountReady && state.session;
@@ -1693,6 +1662,8 @@ export function renderConsole() {
       </main>
     </div>
   `;
+  const notice = document.getElementById('aurora-notice-countdown');
+  if (notice) stopNoticeClock = startNoticeClock(notice);
   mountAudioGrid('.console-shell');
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
