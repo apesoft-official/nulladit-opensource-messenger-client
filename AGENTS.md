@@ -13,5 +13,7 @@ Before relevant client, authentication, telemetry, messaging, or installer chang
 When the project owner declares a new NULLADIT research project, update the
 Research section in `index.html` as part of that work. Add the project name, a
 short description, its current research or deployment status, and a link to
-public documentation when available. Check the entry and its link in the
-built homepage, then verify the entry on nulladit.org after publication.
+public documentation when available. Add the same project and primary source
+to `public/llms.txt`. Run `npm run build` and
+`node --test tests/public-discovery.test.mjs`, then verify the public pages and
+text index on nulladit.org after publication.
