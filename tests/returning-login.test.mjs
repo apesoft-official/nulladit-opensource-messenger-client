@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -13,9 +13,9 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     if(method==='eth_chainId')return chain;
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return;}
     if(method==='eth_accounts')return [wallet];
-    if(method==='wallet_requestPermissions'){permissionRequests++;if(expireDuringMetaMaskPermissions)offset=(challengeLifetime+1)*1000;return [{parentCapability:'eth_accounts'}];}
+    if(method==='wallet_requestPermissions'){permissionRequests++;if(changeDuringMetaMaskPermissions==='wallet')wallet=B;if(changeDuringMetaMaskPermissions==='chain')chain='0x1';if(expireDuringMetaMaskPermissions)offset=(challengeLifetime+1)*1000;return [{parentCapability:'eth_accounts'}];}
     if(method==='eth_requestAccounts'){authorizationRequests++;if(expireDuringPermissionRecovery)offset=(challengeLifetime+1)*1000;return [wallet];}
-    if(method==='personal_sign'){signs++;if(unauthorizedFirstSign&&signs===1){if(expireOnUnauthorized)offset=(challengeLifetime+1)*1000;if(unauthorizedShape==='nested')throw Object.assign(new Error('Internal JSON-RPC error.'),{code:-32603,data:{originalError:{code:4100,message:'The requested account and/or method has not been authorized by the user.'}}});if(unauthorizedShape==='message')throw new Error('The requested account and/or method has not been authorized by the user.');throw Object.assign(new Error('not authorized'),{code:4100});}if(changeAfterSign)wallet=B;if(expireDuringSign)offset=121000;return 'synthetic-signature';}
+    if(method==='personal_sign'){signs++;if(unauthorizedFirstSign&&signs===1){if(changeOnUnauthorized==='wallet')wallet=B;if(changeOnUnauthorized==='chain')chain=initialChain==='0x1'?'0x144':'0x1';if(expireOnUnauthorized)offset=(challengeLifetime+1)*1000;if(unauthorizedShape==='nested')throw Object.assign(new Error('Internal JSON-RPC error.'),{code:-32603,data:{originalError:{code:4100,message:'The requested account and/or method has not been authorized by the user.'}}});if(unauthorizedShape==='message')throw new Error('The requested account and/or method has not been authorized by the user.');throw Object.assign(new Error('not authorized'),{code:4100});}if(changeAfterSign)wallet=B;if(expireDuringSign)offset=121000;return 'synthetic-signature';}
     throw Error(method);
   }};
   const fetch=async(url, options)=>{
@@ -631,3 +631,27 @@ test('MetaMask expiration during permissions prevents a second authorization pro
   assert.equal(f.signs(),1);assert.equal(f.permissionRequests(),1);assert.equal(f.authorizationRequests(),0);
   assert.deepEqual(f.calls,['/wallet/login/challenge']);
 });
+
+// A rejected signature or permission prompt can coincide with a user wallet/network switch.
+for (const [name,phantom,isMetaMask,initialChain] of [['MetaMask',false,true,'0x144'],['Coinbase',false,false,'0x144'],['Phantom',true,false,'0x1']]) {
+  for (const changeOnUnauthorized of ['wallet','chain']) {
+    test(name+' stale context after rejected signature blocks permission recovery: '+changeOnUnauthorized,async()=>{
+      const f=await fixture({unauthorizedFirstSign:true,changeOnUnauthorized,isMetaMask,initialChain});
+      await assert.rejects(f.auth(f.provider,A,{phantom}),changeOnUnauthorized==='wallet'?/wallet changed/i:/Mainnet/);
+      assert.equal(f.signs(),1);
+      assert.equal(f.permissionRequests(),0);
+      assert.equal(f.authorizationRequests(),0);
+      assert.deepEqual(f.calls,['/wallet/login/challenge']);
+    });
+  }
+}
+for (const changeDuringMetaMaskPermissions of ['wallet','chain']) {
+  test('MetaMask stale context after permissions blocks account authorization: '+changeDuringMetaMaskPermissions,async()=>{
+    const f=await fixture({unauthorizedFirstSign:true,changeDuringMetaMaskPermissions});
+    await assert.rejects(f.auth(f.provider,A),changeDuringMetaMaskPermissions==='wallet'?/wallet changed/i:/Mainnet/);
+    assert.equal(f.signs(),1);
+    assert.equal(f.permissionRequests(),1);
+    assert.equal(f.authorizationRequests(),0);
+    assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  });
+}
