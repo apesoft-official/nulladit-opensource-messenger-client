@@ -31,7 +31,11 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
-    window.testWalletEvent = (name, ...args) => events[name]?.(...args);
+    let chainId = selectedKind === 'phantom' ? (wrongNetwork ? '0x89' : '0x1') : '0x144';
+    window.testWalletEvent = (name, ...args) => {
+      if (name === 'chainChanged') chainId = args[0];
+      return events[name]?.(...args);
+    };
     window.__walletCounters = { selected: 0, wrong: 0, permissions: 0 };
     const selected = {
       isMetaMask: selectedKind === 'metamask',
@@ -46,7 +50,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
           return [{ parentCapability: 'eth_accounts' }];
         }
         if (method === 'eth_chainId') {
-          return selectedKind === 'phantom' ? (wrongNetwork ? '0x89' : '0x1') : '0x144';
+          return chainId;
         }
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;
@@ -274,7 +278,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       const logout = page.waitForRequest('https://node.nulladit.org/wallet/logout');
       const events = {
         accountsChanged: { args: [[]], status: /Wallet account changed/ },
-        chainChanged: { args: ['0x89'], status: /Phantom left Ethereum Mainnet/ },
+        chainChanged: { args: ['0x89'], status: kind === 'phantom' ? /Phantom left Ethereum Mainnet/ : /Wallet left ZKsync Era/ },
         disconnect: { args: [], status: /Wallet disconnected/ },
         signOut: { status: /Signed out/ },
       };
@@ -336,6 +340,7 @@ await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returning
 if (kind !== 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'signOut' });
   await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'disconnect' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'chainChanged' });
 }
 if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
