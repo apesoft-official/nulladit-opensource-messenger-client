@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, wallet = Wallet.createRandom() }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, wallet = Wallet.createRandom() }) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
@@ -27,7 +27,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     return localSignatures.at(-1).signature;
   });
 
-  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode, testHandoff }) => {
+  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode, testHandoff, connectionOutcome }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
@@ -41,6 +41,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         if (method === 'wallet_requestPermissions') {
           window.__walletCounters.permissions++;
           if (selectedKind !== 'metamask' || !params?.[0]?.eth_accounts) throw new Error('Unexpected account picker');
+          if (connectionOutcome === 'cancelled') throw Object.assign(new Error('Connection cancelled'), { code: 4001 });
           return [{ parentCapability: 'eth_accounts' }];
         }
         if (method === 'eth_chainId') {
@@ -48,6 +49,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         }
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;
+          if (method === 'eth_requestAccounts' && connectionOutcome === 'cancelled') throw Object.assign(new Error('Connection cancelled'), { code: 4001 });
+          if (connectionOutcome === 'empty') return [];
+          if (connectionOutcome === 'multiple') return [address, '0x' + '2'.repeat(40)];
           return [address];
         }
         if (method === 'eth_call' && params[0].data.startsWith('0x38463969')) return '0x'+'1'.padStart(64,'0');
@@ -106,7 +110,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     } else {
       window.ethereum = { providers: [wrong, selected], request: wrong.request };
     }
-  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery, testHandoff: handoff });
+  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery, testHandoff: handoff, connectionOutcome });
 
   await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
     status: 200,
@@ -195,6 +199,17 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
+    if (connectionOutcome) {
+      const expected = { cancelled: /Wallet request cancelled/, empty: /Wallet did not provide a valid address/, multiple: /Choose one MetaMask account/ };
+      await page.getByText(expected[connectionOutcome]).waitFor();
+      assert.equal(await page.locator('#connect-and-authenticate').isEnabled(), true);
+      assert.equal(localSignatures.length, 0);
+      assert.ok(gatewayAttempts.every(path => !path.startsWith('/wallet/') && !path.startsWith('/setup/')));
+      assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
+      assert.deepEqual(errors, []);
+      console.log(`PASS ${kind} connection ${connectionOutcome}: no signature or gateway sign-in`);
+      return;
+    }
     if (discovery === 'solana-only') {
       await page.getByText(/Phantom’s Ethereum provider is unavailable/).waitFor({ timeout: 10000 });
       assert.ok(!gatewayAttempts.includes('/wallet/login/challenge'));
@@ -294,6 +309,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
 
 await runStartupFlow({ remembered: true });
 await runStartupFlow({ remembered: false });
+await runStartupFlow({ remembered: false, connectionOutcome: 'cancelled' });
+await runStartupFlow({ remembered: false, connectionOutcome: 'empty' });
+if (kind === 'metamask') await runStartupFlow({ remembered: false, connectionOutcome: 'multiple' });
 
 // Reuse one disposable identity across independent browser contexts. Each
 // session still receives a fresh challenge and token from the mock gateway.
