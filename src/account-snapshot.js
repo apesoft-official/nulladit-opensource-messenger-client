@@ -1,4 +1,5 @@
 import { nodeBase } from './session-auth.js';
+import { chatHistoryTransfer } from './chat-history.js';
 
 async function post(path, sessionToken) {
   const url = new URL(path, nodeBase());
@@ -61,7 +62,11 @@ export function accountSnapshotView(state, esc) {
       ${state.accountSnapshotError ? `<p role="alert">${esc(state.accountSnapshotError)}</p>` : ''}
       <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>Refresh inbox</button>
     </aside>
-    <section class="chat-panel"><header class="chat-head"><h2>${esc(selected || 'Conversations')}</h2></header>
+    <section class="chat-panel">
+      <header class="chat-head">
+        <h2>${esc(selected || 'Conversations')}</h2>
+        ${chatHistoryTransfer}
+      </header>
       <div class="chat-body">
         ${messages.map(() => '<div class="message"><div class="bubble">Encrypted message · device key required</div></div>').join('')}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}

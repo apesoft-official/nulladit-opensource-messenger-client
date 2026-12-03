@@ -10,6 +10,24 @@ const page=await browser.newPage();
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
+const soundtrack = Buffer.alloc(44 + 12000 * 12 * 2);
+soundtrack.write('RIFF');
+soundtrack.writeUInt32LE(soundtrack.length - 8, 4);
+soundtrack.write('WAVEfmt ', 8);
+soundtrack.writeUInt32LE(16, 16);
+soundtrack.writeUInt16LE(1, 20);
+soundtrack.writeUInt16LE(1, 22);
+soundtrack.writeUInt32LE(12000, 24);
+soundtrack.writeUInt32LE(24000, 28);
+soundtrack.writeUInt16LE(2, 32);
+soundtrack.writeUInt16LE(16, 34);
+soundtrack.write('data', 36);
+soundtrack.writeUInt32LE(soundtrack.length - 44, 40);
+for (let offset = 44; offset < soundtrack.length; offset += 2) {
+  soundtrack.writeInt16LE(Math.round(16000 * Math.sin((offset - 44) * Math.PI * 220 / 12000)), offset);
+}
+await page.route('**/music/swc/playlist.json', route => route.fulfill({ json: ['01 - Test.mp3', '02 - Test.mp3'] }));
+await page.route('**/music/swc/*.mp3', route => route.fulfill({ contentType: 'audio/wav', body: soundtrack }));
 page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
@@ -87,6 +105,29 @@ await page.addInitScript(({address,other,kind})=>{
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
   window.testReannounceAccount=()=>events.accountsChanged?.([account]);
+  const swc = window.testSwc = { decks: [], gains: [], captureRequests: 0 };
+  const nativeAudio = window.Audio;
+  window.Audio = function () {
+    const deck = new nativeAudio();
+    swc.decks.push(deck);
+    return deck;
+  };
+  const createGain = AudioContext.prototype.createGain;
+  AudioContext.prototype.createGain = function () {
+    const gain = createGain.call(this);
+    swc.gains.push(gain);
+    return gain;
+  };
+  const createAnalyser = AudioContext.prototype.createAnalyser;
+  AudioContext.prototype.createAnalyser = function () {
+    return swc.analyser = createAnalyser.call(this);
+  };
+  function rejectCapture() {
+    swc.captureRequests++;
+    return Promise.reject(new Error('Unexpected capture request'));
+  }
+  navigator.mediaDevices.getDisplayMedia = rejectCapture;
+  navigator.mediaDevices.getUserMedia = rejectCapture;
   const remoteVoice = { lang: 'en-US', localService: false, default: true };
   const localVoice = { lang: 'en-US', localService: true };
   const playback = window.testPlayback = { localVoiceAvailable: false, spoken: [], cancelled: 0 };
@@ -154,10 +195,41 @@ try{
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  await page.getByRole('button', { name: 'Mute music', exact: true }).click();
+  await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Unmute music', exact: true }).click();
+  assert.ok(await page.evaluate(() => window.testSwc.gains[0].gain.value > 0 && !window.testSwc.decks[0].muted));
+  await page.getByRole('button', { name: 'Mute music', exact: true }).click();
+  const mutedAt = await page.evaluate(() => window.testSwc.decks[0].currentTime);
+  await page.waitForFunction(start => {
+    const { decks, analyser, gains } = window.testSwc;
+    const bins = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(bins);
+    return !decks[0].paused && decks[0].currentTime > start + 0.08 &&
+      gains[0].gain.value === 0 && bins.some(value => value > 20);
+  }, mutedAt);
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
+  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Unmute music', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.testSwc.decks[0].paused), false);
+  await page.evaluate(() => { window.testSwc.decks[0].currentTime = 11; });
+  await page.waitForFunction(() => !window.testSwc.decks[1].paused);
+  await page.waitForFunction(() => window.testSwc.decks[0].paused);
+  await page.getByRole('button', { name: 'Unmute music', exact: true }).click();
+  assert.ok(await page.evaluate(() => window.testSwc.gains[0].gain.value > 0));
+  assert.equal(await page.evaluate(() => window.testSwc.captureRequests), 0);
+  await page.getByRole('button', { name: 'Pause SWC', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.testSwc.decks[1].paused), true);
   assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
+  await page.getByRole('button', { name: 'Play SWC', exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => window.testSwc.decks.every(deck => deck.paused)));
+  await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
+  assert.match(await page.evaluate(() => window.testSwc.decks[0].src), /02%20-%20Test\.mp3$/);
+  await page.getByRole('button', { name: 'Pause SWC', exact: true }).click();
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();
@@ -372,7 +444,7 @@ try{
   await page.locator('#lock-setup-name').waitFor();
   await openSession.click();
   await page.getByRole('heading', { name: 'Account ready' }).waitFor();
-  assert.equal(await page.getByRole('button').count(), 1);
+  assert.equal(await page.locator('.auth-card').getByRole('button').count(), 1);
   await page.getByRole('button', { name: 'Add contacts' }).click();
   assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
   await page.locator('[data-tab=messages]').click();

@@ -4,7 +4,9 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
-import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
+import { showHistoryTransferAvailability } from './chat-history.js';
+import { getSwcPlayer } from './swc-player.js';
+import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
 import { publishWalletContextInvalidation, subscribeWalletContextInvalidation } from './wallet-context.js';
 import {
   authenticateWallet,
@@ -816,11 +818,37 @@ function accountSetupGate() {
 
 function audioGridControls() {
   return `
-    <section class="audio-grid-controls" aria-label="Music response settings">
-      <button id="audio-grid-toggle" class="secondary audio-grid-toggle" type="button" aria-pressed="false">Enable music response (optional)</button>
-      <p id="audio-grid-status" class="audio-grid-status" role="status" aria-live="polite">Simulated beat motion is on. No audio is captured. Share tab or system audio to respond to music.</p>
+    <section class="audio-grid-controls" aria-label="SWC soundtrack">
+      <button id="swc-play" class="secondary audio-grid-toggle" type="button" disabled>Play SWC</button>
+      <button id="swc-mute" class="secondary audio-grid-toggle" type="button" disabled>Mute music</button>
+      <p id="audio-grid-status" class="audio-grid-status" role="status">Loading SWC playlist…</p>
     </section>
   `;
+}
+
+function mountAudioGrid(rootSelector) {
+  const grid = attachLocalAudioGridVisualizer({
+    root: document.querySelector(rootSelector),
+    canvas: document.querySelector('#audio-grid-visualizer'),
+  });
+  const play = document.querySelector('#swc-play');
+  const mute = document.querySelector('#swc-mute');
+  const status = document.querySelector('#audio-grid-status');
+  const player = getSwcPlayer();
+  play.addEventListener('click', player.togglePlay);
+  mute.addEventListener('click', player.toggleMute);
+  const unbind = player.bind(({ available, busy, playing, muted, analyser, statusMessage, title }) => {
+    play.textContent = playing ? 'Pause SWC' : 'Play SWC';
+    play.disabled = !available || busy;
+    mute.textContent = muted ? 'Unmute music' : 'Mute music';
+    mute.disabled = !available;
+    status.textContent = statusMessage || title;
+    grid?.setAnalyser(playing ? analyser : null);
+  });
+  stopLoginGridVisualizer = () => {
+    unbind();
+    grid?.cleanup();
+  };
 }
 
 function authenticationGate() {
@@ -886,7 +914,6 @@ function authenticationGate() {
 
 async function clearSession(reason, revoke = true, broadcast = true) {
   if (broadcast) publishWalletContextInvalidation();
-  stopLocalAudioGridResponse();
   const token = state.session;
   const setupToken = state.setupToken;
   authGeneration++;
@@ -1411,6 +1438,14 @@ function bind() {
   }
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  const historyStatus = document.querySelector('#chat-history-status');
+  if (historyStatus) {
+    try {
+      void showHistoryTransferAvailability(historyStatus, nodeBase());
+    } catch {
+      historyStatus.textContent = 'Could not check the connected node for Aurora Passage.';
+    }
+  }
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#retry-registration')?.addEventListener('click', async () => {
@@ -1479,13 +1514,16 @@ export function renderConsole() {
   if (accountReady) {
     document.querySelector('#app').innerHTML = `
       <main class="auth-page">
+        <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
         <section class="auth-card">
           <h1>Account ready</h1>
           <p>${escapeHTML(state.candidate)} is your permanent NULLADIT name.</p>
           <button id="add-first-contacts" type="button">Add contacts</button>
         </section>
+        ${audioGridControls()}
       </main>
     `;
+    mountAudioGrid('.auth-page');
     document.querySelector('#add-first-contacts').addEventListener('click', async () => {
       const token = state.session;
       if (!token || !await validateSessionWallet(token) || token !== state.session) return;
@@ -1497,12 +1535,7 @@ export function renderConsole() {
   }
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
-    stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
-      root: document.querySelector('.auth-page'),
-      canvas: document.querySelector('#audio-grid-visualizer'),
-      button: document.querySelector('#audio-grid-toggle'),
-      status: document.querySelector('#audio-grid-status'),
-    });
+    mountAudioGrid('.auth-page');
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
@@ -1644,6 +1677,7 @@ export function renderConsole() {
           `).join('')}
         </nav>
 
+        ${audioGridControls()}
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
@@ -1663,12 +1697,7 @@ export function renderConsole() {
       </main>
     </div>
   `;
-  stopLoginGridVisualizer = attachLocalAudioGridVisualizer({
-    root: document.querySelector('.console-shell'),
-    canvas: document.querySelector('#audio-grid-visualizer'),
-    button: document.querySelector('#audio-grid-toggle'),
-    status: document.querySelector('#audio-grid-status'),
-  });
+  mountAudioGrid('.console-shell');
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
     localHealthAutoCheckStarted = true;
