@@ -109,6 +109,8 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
     }
     await assertWalletContext(provider, wallet, chainId);
     signal?.throwIfAborted();
+    if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+      throw new Error('Signing challenge expired while restoring wallet authorization; request a fresh challenge');
     signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
   }
   signal?.throwIfAborted();
