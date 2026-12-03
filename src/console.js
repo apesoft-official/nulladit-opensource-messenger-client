@@ -1188,6 +1188,11 @@ async function connectNodeSession(createAccount = false) {
   const attempt = ++authGeneration;
   const wallet = state.wallet;
   const provider = state.walletProvider;
+  // A returning login supersedes the prior setup timer, even while its signature is pending.
+  if (!createAccount && state.setupExpires != null && sessionExpiryTimer !== null) {
+    clearTimeout(sessionExpiryTimer);
+    sessionExpiryTimer = null;
+  }
   state.authBusy = true;
   state.walletError = '';
   renderConsole();
