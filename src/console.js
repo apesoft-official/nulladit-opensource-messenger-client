@@ -1286,7 +1286,9 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (phantom && error?.walletOnlyLoginRejected) {
-      await clearSession('The gateway could not open a NULLADIT account for this Phantom address. Use a ZKsync Era wallet to register or finish setup.', false, false);
+      if (await validateSessionWallet() && attempt === authGeneration) {
+        state.walletError = 'Messaging sign-in incomplete: the gateway could not open a NULLADIT session for this Phantom address. Local wallet access is available. To register or finish setup, sign out and connect a ZKsync Era wallet.';
+      }
       return;
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||

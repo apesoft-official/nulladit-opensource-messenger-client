@@ -183,12 +183,22 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       return;
     }
     if (gatewayOnline && !registered) {
-      await page.getByText(/gateway could not open a NULLADIT account for this Phantom address/).waitFor();
+      await page.getByText(/gateway could not open a NULLADIT session for this Phantom address/).waitFor();
+      await page.getByText('Local wallet mode · network not authenticated').waitFor();
+      await page.getByText(`Connected wallet ${wallet.address}`).waitFor();
+      await page.getByRole('heading', { name: 'Messaging unavailable' }).waitFor();
+      assert.equal(await page.locator('#connect-and-authenticate').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Retry message sign-in' }).isEnabled(), true);
       assert.equal(localSignatures.length, 1);
       assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/')),
         ['/wallet/login/challenge', '/wallet/login']);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
       assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
+      await page.evaluate(() => window.testAccountChange());
+      await page.getByText(/Wallet account changed/).waitFor();
+      assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+      assert.deepEqual(errors, []);
+      console.log('PASS Phantom stays in local wallet mode after messaging rejection and clears on account change');
       return;
     }
     if (gatewayOnline) {
