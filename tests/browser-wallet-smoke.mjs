@@ -31,7 +31,36 @@ for (let offset = 44; offset < soundtrack.length; offset += 2) {
 }
 await page.route('**/music/swc/playlist.json', route => route.fulfill({ json: ['01 - Test.mp3', '02 - Test.mp3'] }));
 await page.route('**/music/swc/*.mp3', route => route.fulfill({ contentType: 'audio/wav', body: soundtrack }));
-page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
+// Keep CI diagnostic labels fixed: never emit arbitrary URLs, query strings, request bodies or identifiers.
+function diagnosticClass(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.origin === 'http://127.0.0.1:4173') {
+      if (u.pathname === '/') return 'fixture-page';
+      if (u.pathname === '/music/swc/playlist.json') return 'fixture-playlist';
+      if (u.pathname.startsWith('/music/swc/')) return 'fixture-audio';
+      return 'fixture-static';
+    }
+    if (u.origin === 'https://node.nulladit.org') {
+      const routes = ['/setup/challenge','/setup/authenticate','/setup/name','/setup/register','/wallet/login/challenge','/wallet/login','/contacts','/submit','/inbox','/health'];
+      return routes.includes(u.pathname) ? `fixture-gateway:${u.pathname}` : 'fixture-gateway:other';
+    }
+    if (u.origin === 'https://api.coinbase.com') return 'fixture-price';
+  } catch {}
+  return 'other-resource';
+}
+for (const [url,label] of [
+  ['http://127.0.0.1:4173/?token=secret','fixture-page'],
+  ['https://node.nulladit.org/contacts?wallet=secret','fixture-gateway:/contacts'],
+  ['https://node.nulladit.org/secret-id','fixture-gateway:other'],
+  ['https://example.invalid/secret','other-resource'],
+  ['not-a-url','other-resource'],
+  ['http://127.0.0.1:4173/music/swc/secret.mp3','fixture-audio']
+]) assert.equal(diagnosticClass(url),label);
+page.on('requestfailed',r=>console.error('Request failed',diagnosticClass(r.url()),r.resourceType()));
+page.on('response',r=>{
+  if(r.status() >= 400) console.error('HTTP diagnostic',r.status(),diagnosticClass(r.url()),r.request().resourceType());
+});
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
