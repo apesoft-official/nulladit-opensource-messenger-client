@@ -1,6 +1,6 @@
 export const walletLabels = Object.freeze({
   metamask: 'MetaMask',
-  coinbase: 'Coinbase Wallet',
+  coinbase: 'Base Wallet (No Nulladit support yet)',
   phantom: 'Phantom (no ZKsync Era support yet)',
 });
 const walletIds = {metamask: 'io.metamask', coinbase: 'com.coinbase.wallet', phantom: 'app.phantom'};
