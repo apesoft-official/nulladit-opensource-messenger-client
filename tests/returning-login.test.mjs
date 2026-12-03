@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -50,7 +50,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   };
   const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
-    this.setExport('listIdentities',async()=>identities);
+    this.setExport('listIdentities',async()=>{if(changeDuringIdentityList==='wallet')wallet=B;if(changeDuringIdentityList==='chain')chain=initialChain==='0x1'?'0x144':'0x1';return identities;});
     this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
@@ -603,4 +603,15 @@ for (const [label,isMetaMask,phantom,initialChain] of [['MetaMask',true,false,'0
     assert.equal(f.authorizationRequests(),1);
     assert.deepEqual(f.calls,['/wallet/login/challenge']);
   });
+}
+
+for (const [mode,identities,phantom,createAccount,initialChain] of [['saved login',['alice'],false,false,'0x144'],['fresh login',[],false,false,'0x144'],['Phantom login',[],true,false,'0x1'],['explicit setup',[],false,true,'0x144']]) {
+  for (const changeDuringIdentityList of ['wallet','chain']) {
+    test(mode+': identity storage read cannot outlive '+changeDuringIdentityList+' context',async()=>{
+      const f=await fixture({identities,phantom,initialChain,changeDuringIdentityList,setupScenario:'valid'});
+      await assert.rejects(f.auth(f.provider,A,{phantom,createAccount}),changeDuringIdentityList==='wallet'?/wallet changed/i:/Mainnet/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
 }
