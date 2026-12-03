@@ -10,6 +10,10 @@ Before relevant client, authentication, telemetry, messaging, or installer chang
 
 ## Public research index
 
+Keep the browser tab title and the structured website name exactly `nulladit.`,
+including the lowercase letters and final period. Put search descriptions in
+the description metadata. Change the displayed name only at the owner's explicit request.
+
 When the project owner declares a new NULLADIT research project, update the
 Research section in `index.html` as part of that work. Add the project name, a
 short description, its current research or deployment status, and a link to
