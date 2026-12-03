@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -22,7 +22,11 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     const path=url.pathname, body=JSON.parse(options.body);calls.push(path);
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
-      if(status!==200)return response({},status);
+      if(status!==200){
+        if(changeOnRejectedChallenge==='wallet')wallet=B;
+        if(changeOnRejectedChallenge==='chain')chain='0x1';
+        return response({},status);
+      }
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
@@ -36,7 +40,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
-    this.setExport('loadIdentity',async()=>missingKeys?null:{keys});
+    this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
@@ -97,8 +101,8 @@ test('wallet switch during login revokes returned session',async()=>{const f=awa
 test('network switch to Era preserves existing login',async()=>{const f=await fixture({initialChain:'0x1'});assert.equal((await f.auth(f.provider,A)).identity,'alice');});
 test('explicit creation cannot replace matched account',async()=>{const f=await fixture();await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.equal(f.signs(),0);});
 test('only explicit creation reaches setup for missing identities',async()=>{const f=await fixture({identities:[]});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/setup\/challenge/);assert.deepEqual(f.calls,['/setup/challenge']);});
-test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
-test('session for different account is rejected without setup',async()=>{const f=await fixture({wrongSessionIdentity:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
+test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
+test('session for different account is rejected without setup',async()=>{const f=await fixture({wrongSessionIdentity:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
 
 test('challenge expiring during wallet approval is never submitted',async()=>{const f=await fixture({expireDuringSign:true});await assert.rejects(f.auth(f.provider,A),/expired while awaiting wallet approval/);assert.equal(f.signs(),1);assert.deepEqual(f.calls,['/wallet/login/challenge']);});
 test('network switch during login revokes the returned session',async()=>{const f=await fixture({chainChangeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/Switch to ZKsync Era/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
@@ -186,4 +190,257 @@ test('Phantom requests an address-only challenge even with a saved identity', as
   assert.equal(result.identity, 'alice');
   assert.equal(result.walletOnly, false);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+
+// An abandoned expiration callback must not end the newer authorization.
+const expiryConsoleSource = await readFile(new URL('../src/console.js', import.meta.url),'utf8');
+const expiryOwnershipSource = expiryConsoleSource.match(/function scheduleSessionExpiry\(expires\) \{[\s\S]*?\n\}/)?.[0];
+assert.ok(expiryOwnershipSource);
+for (const mode of ['cancelled','replaced','current','receipt']) {
+  test('session expiry ownership on integration base: '+mode, () => {
+    let seq=0, disconnects=0, renders=0;
+    const callbacks=new Map();
+    const state={setupToken:'synthetic', registrationReceipt:mode==='receipt'?{}:null,setupExpires:2000000000,nameOffer:{}};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+      renderConsole(){renders++},clearSession(){disconnects++},
+      setTimeout(fn){callbacks.set(++seq,fn);return seq},clearTimeout(){}};
+    vm.createContext(sandbox);
+    vm.runInContext(expiryOwnershipSource+'\nscheduleSessionExpiry(2000000000)',sandbox);
+    if(mode==='cancelled'){sandbox.sessionExpiryTimer=null;state.setupToken=null}
+    if(mode==='replaced'){state.setupToken=null;vm.runInContext('scheduleSessionExpiry(2000000100)',sandbox)}
+    callbacks.get(1)();
+    assert.equal(disconnects,mode==='current'?1:0);
+    if(mode==='replaced'){callbacks.get(2)();assert.equal(disconnects,1)}
+    if(mode==='receipt'){assert.equal(renders,1);assert.equal(state.setupToken,null);assert.equal(state.registrationReceipt!==null,true)}
+  });
+}
+
+// Rejected login is not permission to restore or register an account.
+test('reconciliation: single saved identity rejected by gateway never triggers setup recovery',async()=>{
+  const f=await fixture({status:403});
+  await assert.rejects(f.auth(f.provider,A),/not matched/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
+});
+for(const createAccount of [false,true]) {
+  for(const changeOnRejectedChallenge of ['wallet','chain']) {
+    test('reconciliation: rejected challenge stops after '+changeOnRejectedChallenge+' change (create='+createAccount+')',async()=>{
+      const f=await fixture({status:403,changeOnRejectedChallenge});
+      await assert.rejects(f.auth(f.provider,A,{createAccount}),changeOnRejectedChallenge==='wallet'?/wallet changed/i:/Switch to ZKsync Era/);
+      assert.deepEqual(f.calls,['/wallet/login/challenge']);
+      assert.equal(f.signs(),0);
+    });
+  }
+}
+
+
+const consoleSource = await readFile(new URL('../src/console.js', import.meta.url), 'utf8');
+const connectSource = consoleSource.slice(consoleSource.indexOf('async function connectNodeSession('), consoleSource.indexOf("window.addEventListener('offline'"));
+for (const rejection of ['challenge', 'signed-login']) {
+  for (const receiptStatus of [null, 'confirmed']) {
+    test('returning console: '+rejection+' with receipt '+receiptStatus, async () => {
+      const state = {wallet:A, walletProvider:{}, session:null, authBusy:false,
+        networkRegistered:true, resumePaidSetup:false, registrationReceipt:receiptStatus ? {status:receiptStatus} : null,
+        setupToken:null, tab:'messages'};
+      const error = Object.assign(new Error('Synthetic HTTP 403'), rejection==='challenge'
+        ? {code:'ACCOUNT_NOT_SET_UP'} : {walletOnlyLoginRejected:true});
+      const requests=[];
+      const sandbox = {state, authGeneration:0, awaitingRegistrationReceipt:()=>false,
+        renderConsole:()=>{}, authenticateWallet:async(_provider,_wallet,options)=>{
+          requests.push(options.createAccount); throw error;
+        }, savedRegistrationHash:()=>null, revokeSetupSession:async()=>{throw Error('Unexpected setup revocation');}};
+      vm.createContext(sandbox);
+      await vm.runInContext(connectSource+'\nconnectNodeSession(false)', sandbox);
+      assert.deepEqual(requests,[false]);
+      assert.equal(state.resumePaidSetup,receiptStatus==='confirmed');
+      assert.equal(state.showAccountSetup,false);
+      assert.equal(state.needsRegistration,false);
+      assert.match(state.walletError,/Messaging sign-in incomplete/);
+    });
+  }
+}
+
+
+// A signed successful login is stronger evidence than a pre-login registration read.
+for (const [networkRegistered, registrationReadError, resumePaidSetup] of [
+  [false,false,false], [null,true,false], [true,false,true],
+]) {
+  test('successful returning login reconciles registration state '+JSON.stringify([networkRegistered,registrationReadError,resumePaidSetup]), async () => {
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,
+      networkRegistered,registrationReadError,resumePaidSetup,registrationReceipt:null,
+      setupToken:null,tab:'messages'};
+    const requests=[];
+    const noop=()=>{};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,awaitingRegistrationReceipt:()=>false,
+      renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
+        requests.push(options.createAccount);
+        return {needsRegistration:false,walletOnly:true,identity:'alice',token,expires:2000000000};
+      },clearSavedRegistrationHash:noop,stopRegistrationReceiptWatch:noop,
+      scheduleSessionExpiry:noop,scheduleWalletContextCheck:noop,loadAccountSnapshot:async()=>{}};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(requests,[false]);
+    assert.equal(state.session,token);
+    assert.equal(state.identity,'alice');
+    assert.equal(state.networkRegistered,true);
+    assert.equal(state.registrationReadError,false);
+    assert.equal(state.resumePaidSetup,false);
+  });
+}
+
+ 
+// A completed login must not retain an earlier setup authorization or name screen.
+for (const [existingSetup, revocationSucceeds] of [[true,true],[true,false],[false,true]]) {
+  test('returning login clears superseded setup '+JSON.stringify([existingSetup,revocationSucceeds]), async () => {
+    const setup = 'c'.repeat(64);
+    const state = {wallet:A,walletProvider:{},session:null,authBusy:false,
+      networkRegistered:true,registrationReadError:false,resumePaidSetup:existingSetup,
+      registrationReceipt:null,setupToken:existingSetup?setup:null,
+      setupExpires:existingSetup?2000000000:null,nameOffer:existingSetup?'synthetic-offer':null,
+      needsRegistration:existingSetup,showAccountSetup:existingSetup,tab:'messages'};
+    const revocations=[], requests=[];
+    const noop=()=>{};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,awaitingRegistrationReceipt:()=>false,
+      renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
+        requests.push(options.createAccount);
+        return {needsRegistration:false,walletOnly:false,identity:'alice',token,expires:2000000000};
+      },clearSavedRegistrationHash:noop,stopRegistrationReceiptWatch:noop,
+      scheduleSessionExpiry:noop,scheduleWalletContextCheck:noop,
+      revokeSetupSession:async value=>{revocations.push(value);return revocationSucceeds;}};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(requests,[false]);
+    assert.equal(state.session,token);
+    assert.equal(state.identity,'alice');
+    assert.equal(state.setupToken,null);
+    assert.equal(state.setupExpires,null);
+    assert.equal(state.nameOffer,null);
+    assert.equal(state.needsRegistration,false);
+    assert.equal(state.showAccountSetup,false);
+    assert.deepEqual(revocations,existingSetup?[setup]:[]);
+  });
+}
+
+
+
+// Returning login must never accept a setup result, even if an auth adapter
+// accidentally returns one. No name request or registration state may follow.
+test('returning console refuses unexpected setup authorization', async () => {
+  const setup='c'.repeat(64), requests=[], revocations=[];
+  const state={wallet:A,walletProvider:{},session:null,authBusy:false,
+    networkRegistered:true,registrationReceipt:null,setupToken:null,
+    setupExpires:null,tab:'messages'};
+  const sandbox={state,authGeneration:0,sessionExpiryTimer:null,
+    awaitingRegistrationReceipt:()=>false,renderConsole:()=>{},
+    registrar:A,validateSessionWallet:async()=>true,
+    authenticateWallet:async()=>({needsRegistration:true,setupToken:setup,
+      setupExpires:2000000000,messagingRegistrar:A}),
+    revokeSetupSession:async value=>{revocations.push(value);},
+    generateNameOffer:async()=>{requests.push('/setup/name');return {network_name:'Synthetic',offer_token:token};},
+    watchRegistrationReceipt:()=>{},savedRegistrationHash:()=>null,scheduleSessionExpiry:()=>{}};
+  vm.createContext(sandbox);
+  await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(revocations,[setup]);
+  assert.equal(state.session,null);
+  assert.equal(state.wallet,A);
+  assert.equal(state.setupToken,null);
+  assert.equal(state.showAccountSetup,false);
+  assert.equal(state.needsRegistration,false);
+  assert.match(state.walletError,/Messaging sign-in incomplete/);
+});
+
+
+
+for (const identities of [null, 'alice', {}, [null], [42], ['alice', {}], Array(1)]) {
+  for (const mode of ['lookup', 'returning', 'create']) {
+    test('malformed saved identities fail closed: '+JSON.stringify(identities)+' '+mode, async () => {
+      const f=await fixture({identities});
+      await assert.rejects(mode==='lookup'?f.lookup(A):f.auth(f.provider,A,{createAccount:mode==='create'}), /Local identity storage unavailable/);
+      assert.deepEqual(f.calls,[]);
+      assert.equal(f.signs(),0);
+    });
+  }
+}
+
+for (const status of [403,429]) {
+  test('rejected returning login abandons obsolete setup timer: '+status, async () => {
+    const setup='c'.repeat(64), cancelled=[], revocations=[];
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,networkRegistered:true,
+      registrationReceipt:null,setupToken:setup,setupExpires:2000000000,nameOffer:'synthetic',tab:'messages'};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:17,awaitingRegistrationReceipt:()=>false,
+      renderConsole:()=>{},authenticateWallet:async()=>{throw Object.assign(Error('Synthetic HTTP '+status),{status});},
+      clearTimeout:id=>cancelled.push(id),revokeSetupSession:async value=>revocations.push(value)};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(cancelled,[17]);
+    assert.equal(sandbox.sessionExpiryTimer,null);
+    assert.equal(state.setupExpires,null);
+    assert.equal(state.setupToken,null);
+    assert.equal(state.wallet,A);
+    assert.deepEqual(revocations,[setup]);
+    assert.match(state.walletError,/Messaging sign-in incomplete/);
+  });
+}
+test('obsolete setup expiration cannot disconnect an in-flight returning login', async()=>{
+  const state={wallet:A,walletProvider:{},session:null,authBusy:false,networkRegistered:true,
+    registrationReceipt:null,setupToken:'c'.repeat(64),setupExpires:2000000000,nameOffer:'synthetic',tab:'messages'};
+  let finish,disconnects=0,seq=0;
+  const callbacks=new Map();
+  const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+    awaitingRegistrationReceipt:()=>false,renderConsole:()=>{},
+    authenticateWallet:()=>new Promise(resolve=>{finish=resolve}),
+    setTimeout:fn=>{callbacks.set(++seq,fn);return seq},clearTimeout:()=>{},
+    clearSession:()=>{disconnects++;},revokeSetupSession:async()=>true,
+    clearSavedRegistrationHash:()=>{},stopRegistrationReceiptWatch:()=>{},scheduleWalletContextCheck:()=>{}};
+  vm.createContext(sandbox);
+  vm.runInContext(expiryOwnershipSource+'\n'+connectSource+'\nscheduleSessionExpiry(2000000000)',sandbox);
+  const pending=vm.runInContext('connectNodeSession(false)',sandbox);
+  callbacks.get(1)();
+  finish({needsRegistration:false,walletOnly:false,identity:'alice',token,expires:2000000100});
+  await pending;
+  assert.equal(disconnects,0);
+  assert.equal(state.session,token);
+  assert.equal(state.setupToken,null);
+  callbacks.get(2)();
+  assert.equal(disconnects,1);
+});
+
+for (const [phantom,initialChain] of [[false,'0x144'],[true,'0x1']]) {
+  test('expired session during local identity read is revoked, phantom='+phantom, async () => {
+    const f=await fixture({identities:phantom?['alice']:['bob','alice'],initialChain,isMetaMask:!phantom,expireDuringLocalRead:true});
+    // Non-Phantom named login loads keys before signing; Phantom loads them after login.
+    if (!phantom) {
+      await assert.rejects(f.auth(f.provider,A),/expired/i);
+      assert.equal(f.signs(),0);
+    } else {
+      await assert.rejects(f.auth(f.provider,A,{phantom}),/session expired/i);
+      assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);
+    }
+  });
+}
+
+const actionSource = consoleSource.slice(consoleSource.indexOf('function messagingAction()'), consoleSource.indexOf('async function connectNodeSession('));
+for (const [kind, registered, readError, resume, receipt, busy, expected] of [
+  ['metamask', false, false, false, null, false, ['connect-node','create-messaging-account']],
+  ['metamask', null, true, false, null, false, ['connect-node','retry-registration']],
+  ['metamask', true, false, true, {status:'confirmed'}, false, ['connect-node','create-messaging-account']],
+  ['metamask', null, true, false, null, true, ['connect-node','retry-registration']],
+  ['phantom', false, false, true, null, false, ['connect-node']],
+  ['phantom', null, true, false, null, false, ['connect-node','retry-registration']],
+  ['metamask', true, false, false, null, false, ['connect-node']],
+]) {
+  test('messaging action retains explicit returning login: '+JSON.stringify([kind,registered,readError,resume,busy]), () => {
+    const state={walletKind:kind,networkRegistered:registered,registrationReadError:readError,resumePaidSetup:resume,registrationReceipt:receipt,authBusy:busy,walletError:'Messaging sign-in incomplete: synthetic'};
+    const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {state,awaitingRegistrationReceipt:()=>false});
+    assert.deepEqual([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]),expected);
+    if(busy) assert.equal([...html.matchAll(/<button[^>]* disabled/g)].length,expected.length);
+    if(resume&&receipt) assert.match(html,/Finish account setup/);
+  });
+}
+test('unconfirmed registration receipt prevents both actions',()=>{
+  const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {state:{},awaitingRegistrationReceipt:()=>true});
+  assert.match(html,/disabled/);
+  assert.doesNotMatch(html,/id="(?:connect-node|create-messaging-account)"/);
 });
