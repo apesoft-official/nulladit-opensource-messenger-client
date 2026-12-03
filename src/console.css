@@ -991,16 +991,16 @@ body:has(.auth-page) {
   inline-size: 32px;
   block-size: 32px;
   padding: 0;
-  border: 1px solid var(--null-line);
+  border: 1px solid color-mix(in srgb, var(--null-red) 38%, var(--null-paper));
   border-radius: 0;
-  background: var(--null-paper);
-  color: var(--null-navy);
+  background: color-mix(in srgb, var(--null-red) 18%, var(--null-paper));
+  color: color-mix(in srgb, var(--null-red) 65%, var(--null-navy));
   box-shadow: none;
   font: 18px/1 system-ui, sans-serif;
 }
 .music-corner-button:hover:not(:disabled) {
-  background: var(--null-cream);
-  border-color: var(--null-navy);
+  background: color-mix(in srgb, var(--null-red) 25%, var(--null-paper));
+  border-color: color-mix(in srgb, var(--null-red) 52%, var(--null-paper));
 }
 .music-corner-button.is-muted::after {
   content: "";
