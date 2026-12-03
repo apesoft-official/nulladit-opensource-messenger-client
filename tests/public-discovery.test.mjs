@@ -14,9 +14,12 @@ test('public discovery endpoints are built and identify the canonical site', asy
   assert.doesNotMatch(robots, /^Disallow:\s*\/\s*$/im);
   assert.ok(robots.includes(`Sitemap: ${homepage}sitemap.xml`));
   assert.ok(html.includes(`<link rel="canonical" href="${homepage}">`));
+  assert.equal(html.match(/<title>([^<]*)<\/title>/)?.[1], 'nulladit.');
   assert.match(html, /<meta name="description" content="[^"]+">/);
   const [, structuredData] = html.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/);
-  assert.equal(JSON.parse(structuredData).url, homepage);
+  const website = JSON.parse(structuredData);
+  assert.equal(website.url, homepage);
+  assert.equal(website.name, 'nulladit.');
 
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((entry) => new URL(entry[1]));
   assert.ok(urls.some((url) => url.href === homepage));
