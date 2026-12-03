@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,6 +64,18 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
 await cp(path.join(root, "public"), output, { recursive: true, filter: (source) => !source.endsWith("nulladit-config.js") });
+const musicDirectory = path.join(root, "public", "music", "swc");
+const trackNames = (await readdir(musicDirectory, { withFileTypes: true }))
+  .filter(entry => entry.isFile() && /\.mp3$/i.test(entry.name))
+  .map(entry => entry.name)
+  .sort(new Intl.Collator("en", { numeric: true }).compare);
+for (const name of trackNames) {
+  const { size } = await stat(path.join(musicDirectory, name));
+  if (size === 0 || size > 25 * 1024 * 1024) {
+    throw new Error("SWC audio must be nonempty and at most 25 MiB: " + name);
+  }
+}
+await writeFile(path.join(output, "music", "swc", "playlist.json"), JSON.stringify(trackNames) + "\n");
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
   const packageRoot = path.join(root, "node_modules", packageName);
   const targetRoot = path.join(output, "vendor", packageName);
