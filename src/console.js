@@ -1238,7 +1238,7 @@ function messagingAction() {
   }
   if (state.walletKind === 'phantom' && state.phantomSetupAddress) {
     return `<p>Continue with the same Ethereum address in a ZKsync Era wallet. Existing accounts can sign in. New accounts pay Apesoft through the registration contract.</p>
-      <p>${registrationFeeNotice}</p><button id="start-phantom-setup">Create or finish account</button> ${open}`;
+      <p>${registrationFeeNotice}</p><button id="start-phantom-setup" ${disabled}>Create or finish account</button> ${open}`;
   }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
   const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
@@ -1528,7 +1528,7 @@ function bind() {
   document.querySelector('#start-phantom-setup')?.addEventListener('click', async () => {
     const address = state.phantomSetupAddress;
     const attempt = authGeneration;
-    if (!address || !await validateSessionWallet() || attempt !== authGeneration) return;
+    if (!address || state.authBusy || !await validateSessionWallet() || attempt !== authGeneration || state.authBusy) return;
     await clearSession('Choose a ZKsync Era wallet to continue.', false);
     state.phantomSetupAddress = address;
     state.walletKind = 'metamask';
