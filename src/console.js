@@ -992,7 +992,10 @@ function scheduleSessionExpiry(expires) {
   if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer);
 
   const delay = Math.max(0, (expires * 1000) - Date.now());
-  sessionExpiryTimer = setTimeout(() => {
+  const timer = setTimeout(() => {
+    // A superseded or cancelled timer cannot expire the current authorization.
+    if (sessionExpiryTimer !== timer) return;
+    sessionExpiryTimer = null;
     if (state.setupToken && state.registrationReceipt && !registrationAttempt) {
       authGeneration++;
       state.setupToken = null;
@@ -1004,6 +1007,7 @@ function scheduleSessionExpiry(expires) {
     }
     clearSession('Session expired. Sign in again.');
   }, delay);
+  sessionExpiryTimer = timer;
 }
 
 async function validateSessionWallet(token = state.session) {
