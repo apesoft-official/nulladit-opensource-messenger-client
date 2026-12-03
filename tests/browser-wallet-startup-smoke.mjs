@@ -1,33 +1,40 @@
 import { chromium } from 'playwright';
-import { Wallet, verifyMessage } from 'ethers';
+import { getBytes, Wallet, verifyMessage } from 'ethers';
 import assert from 'node:assert/strict';
 
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
-assert.ok(['metamask', 'coinbase'].includes(kind));
+assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true }) {
   const wallet = Wallet.createRandom();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
   const localSignatures = [];
   const gatewayAttempts = [];
+  const nonce = 'a'.repeat(64);
+  const token = 'b'.repeat(64);
+  let message;
+  let expires;
 
   page.on('pageerror', error => errors.push(error.message));
 
   await page.exposeFunction('testSign', async (message, address) => {
     assert.equal(address.toLowerCase(), wallet.address.toLowerCase());
-    localSignatures.push({ message, signature: await wallet.signMessage(message) });
+    const bytes = kind === 'phantom' ? getBytes(message) : message;
+    localSignatures.push({ message, signature: await wallet.signMessage(bytes) });
     return localSignatures.at(-1).signature;
   });
 
-  await page.addInitScript(({ address, selectedKind, rememberedChoice }) => {
+  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
+    window.testAccountChange = () => events.accountsChanged?.([]);
     window.__walletCounters = { selected: 0, wrong: 0, permissions: 0 };
     const selected = {
       isMetaMask: selectedKind === 'metamask',
       isCoinbaseWallet: selectedKind === 'coinbase',
+      isPhantom: selectedKind === 'phantom',
       on: (name, fn) => { events[name] = fn; },
       request: async ({ method, params }) => {
         if (method === 'wallet_requestPermissions') {
@@ -35,7 +42,9 @@ async function runStartupFlow({ remembered }) {
           if (selectedKind !== 'metamask' || !params?.[0]?.eth_accounts) throw new Error('Unexpected account picker');
           return [{ parentCapability: 'eth_accounts' }];
         }
-        if (method === 'eth_chainId') return '0x144';
+        if (method === 'eth_chainId') {
+          return selectedKind === 'phantom' ? (wrongNetwork ? '0x89' : '0x1') : '0x144';
+        }
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;
           return [address];
@@ -46,13 +55,26 @@ async function runStartupFlow({ remembered }) {
       }
     };
     const wrong = {
-      isMetaMask: selectedKind === 'coinbase',
+      isMetaMask: selectedKind !== 'metamask',
       isCoinbaseWallet: selectedKind === 'metamask',
       on: () => {},
       request: async () => { window.__walletCounters.wrong++; throw new Error('Wrong provider selected'); }
     };
-    window.ethereum = { providers: [wrong, selected], request: wrong.request };
-  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered });
+    if (selectedKind === 'phantom') {
+      window.ethereum = wrong;
+      if (rememberedChoice) {
+        window.addEventListener('eip6963:requestProvider', () => {
+          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+            detail: { info: { rdns: 'app.phantom' }, provider: selected }
+          }));
+        });
+      } else {
+        window.phantom = { ethereum: selected };
+      }
+    } else {
+      window.ethereum = { providers: [wrong, selected], request: wrong.request };
+    }
+  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain });
 
   await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
     status: 200,
@@ -72,7 +94,47 @@ async function runStartupFlow({ remembered }) {
       await route.fulfill({ status: 204, headers });
       return;
     }
-    gatewayAttempts.push(new URL(request.url()).pathname);
+    const path = new URL(request.url()).pathname;
+    gatewayAttempts.push(path);
+    if (gatewayOnline) {
+      if (path === '/wallet/login/challenge') {
+        assert.deepEqual(request.postDataJSON(), { wallet: wallet.address });
+        if (!registered) {
+          await route.fulfill({ status: 403, headers, json: {} });
+          return;
+        }
+        expires = Math.floor(Date.now() / 1000) + 120;
+        message = [
+          'NULLADIT — Wallet Access Request',
+          'Action: Sign in to an existing NULLADIT messaging account',
+          'Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.',
+          'What this approves: A temporary messaging login session for this account.',
+          'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.',
+          'Review: Approve only if you opened https://nulladit.org and started messaging sign-in.',
+          'Origin: https://nulladit.org',
+          'Account: Existing account linked to this wallet',
+          `Wallet: ${wallet.address}`,
+          'Network: ZKsync Era Mainnet (Chain ID: 324)',
+          `Nonce: ${nonce}`,
+          `Expires (UTC): ${new Date(expires * 1000).toISOString()}`,
+        ].join('\n');
+        await route.fulfill({ headers, json: { message, nonce, expires } });
+        return;
+      }
+      if (path === '/wallet/login') {
+        const body = request.postDataJSON();
+        assert.deepEqual(body, { wallet: wallet.address, nonce, signature: localSignatures[0].signature });
+        assert.equal(Buffer.from(getBytes(localSignatures[0].message)).toString('utf8'), message);
+        assert.equal(verifyMessage(message, body.signature), wallet.address);
+        await route.fulfill({ headers, json: { token, identity: 'test-account', expires } });
+        return;
+      }
+      if (path === '/wallet/logout') {
+        assert.deepEqual(request.postDataJSON(), { token });
+        await route.fulfill({ headers, json: { revoked: true } });
+        return;
+      }
+    }
     await route.fulfill({
       status: 503,
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -86,6 +148,32 @@ async function runStartupFlow({ remembered }) {
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
+    if (wrongChain) {
+      await page.getByText(/Select Ethereum Mainnet in Phantom/).waitFor();
+      assert.ok(!gatewayAttempts.includes('/wallet/login/challenge'));
+      assert.equal(localSignatures.length, 0);
+      return;
+    }
+    if (gatewayOnline && !registered) {
+      await page.getByText(/Phantom sign-in requires an existing NULLADIT account/).waitFor();
+      assert.equal(localSignatures.length, 0);
+      assert.equal(await page.locator('#create-messaging-account').count(), 0);
+      assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
+      return;
+    }
+    if (gatewayOnline) {
+      await page.getByText('Network session active').waitFor();
+      assert.equal(localSignatures.length, 1);
+      assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
+      assert.equal(await page.locator('#create-messaging-account').count(), 0);
+      const logout = page.waitForRequest('https://node.nulladit.org/wallet/logout');
+      await page.evaluate(() => window.testAccountChange());
+      await logout;
+      await page.getByText(/Wallet account changed/).waitFor();
+      assert.deepEqual(errors, []);
+      console.log('PASS Phantom returning-account signature bytes, provider selection, and session revocation');
+      return;
+    }
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
     assert.equal(gatewayAttempts.includes('/wallet/login/challenge'), true,
       'initial wallet connection must attempt challenge-bound sign-in');
@@ -114,3 +202,9 @@ async function runStartupFlow({ remembered }) {
 
 await runStartupFlow({ remembered: true });
 await runStartupFlow({ remembered: false });
+
+if (kind === 'phantom') {
+  await runStartupFlow({ remembered: true, gatewayOnline: true });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
+  await runStartupFlow({ remembered: false, wrongChain: true });
+}

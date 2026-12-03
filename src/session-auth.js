@@ -15,6 +15,7 @@ const NODE_URL = (
 ).trim();
 
 const CHAIN_ID = 324;
+export const PHANTOM_SIGN_IN_CHAIN_ID = 1;
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 // Allow small differences between the device and gateway clocks at issuance.
 const MAX_CHALLENGE_TTL = 300;
@@ -56,9 +57,11 @@ export async function ensureEra(provider, wallet) {
   await assertWalletContext(provider, wallet);
 }
 
-async function assertWalletContext(provider, wallet) {
-  if (Number(await provider.request({method:'eth_chainId'})) !== CHAIN_ID)
-    throw new Error('Switch to ZKsync Era Mainnet and retry');
+async function assertWalletContext(provider, wallet, chainId = CHAIN_ID) {
+  if (Number(await provider.request({method:'eth_chainId'})) !== chainId)
+    throw new Error(chainId === PHANTOM_SIGN_IN_CHAIN_ID
+      ? 'Select Ethereum Mainnet in Phantom and try again'
+      : 'Switch to ZKsync Era Mainnet and retry');
   if (wallet) {
     const accounts = await provider.request({method:'eth_accounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase())
@@ -66,17 +69,24 @@ async function assertWalletContext(provider, wallet) {
   }
 }
 
-export async function signOnEra(provider, wallet, message, expires, signal) {
-  // The challenge belongs to the wallet context already established by the caller.
-  // Do not silently switch networks again after that challenge was issued.
+export function signOnEra(provider, wallet, message, expires, signal) {
+  return signWalletMessage(provider, wallet, message, expires, CHAIN_ID, signal);
+}
+
+async function signWalletMessage(provider, wallet, message, expires, chainId, signal) {
+  // Never change the signing context after the server issues the challenge.
+  const phantom = chainId === PHANTOM_SIGN_IN_CHAIN_ID;
+  const payload = phantom
+    ? '0x' + Array.from(new TextEncoder().encode(message), byte => byte.toString(16).padStart(2, '0')).join('')
+    : message;
   signal?.throwIfAborted();
-  await assertWalletContext(provider, wallet);
+  await assertWalletContext(provider, wallet, chainId);
   signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
   let signature;
   try {
-    signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+    signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
   } catch (error) {
     signal?.throwIfAborted();
     const codes = [error?.code, error?.data?.originalError?.code].map(Number);
@@ -84,8 +94,8 @@ export async function signOnEra(provider, wallet, message, expires, signal) {
       /requested account and\/or method has not been authorized/i.test(error?.message || '') ||
       /not authorized by the user/i.test(error?.data?.originalError?.message || '');
     if (!unauthorized) throw error;
-    if (provider.isMetaMask === true) {
-      await assertWalletContext(provider, wallet);
+    if (!phantom && provider.isMetaMask === true) {
+      await assertWalletContext(provider, wallet, chainId);
       signal?.throwIfAborted();
       await provider.request({
         method: 'wallet_requestPermissions',
@@ -97,12 +107,12 @@ export async function signOnEra(provider, wallet, message, expires, signal) {
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) {
       throw new Error('Connected wallet changed while restoring signature authorization');
     }
-    await assertWalletContext(provider, wallet);
+    await assertWalletContext(provider, wallet, chainId);
     signal?.throwIfAborted();
-    signature = await provider.request({method:'personal_sign',params:[message,wallet]});
+    signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
   }
   signal?.throwIfAborted();
-  await assertWalletContext(provider, wallet);
+  await assertWalletContext(provider, wallet, chainId);
   signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
@@ -461,7 +471,7 @@ export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {})
   return false;
 }
 
-export async function authenticateWallet(provider, wallet, { createAccount = false } = {}) {
+export async function authenticateWallet(provider, wallet, { createAccount = false, phantom = false } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -469,7 +479,12 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Invalid wallet address');
   }
 
-  await ensureEra(provider, wallet);
+  if (phantom && createAccount) throw new Error('Use a ZKsync Era wallet to register or finish account setup');
+  const signingChain = phantom ? PHANTOM_SIGN_IN_CHAIN_ID : CHAIN_ID;
+  // EIP-191 proves control of the EVM address. The gateway still validates
+  // the existing account and the unchanged ZKsync Era account challenge.
+  if (phantom) await assertWalletContext(provider, wallet, signingChain);
+  else await ensureEra(provider, wallet);
 
   const savedIdentities = await listIdentities();
   if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
@@ -503,7 +518,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (!selected) {
     if (createAccount) return authenticateSetupWallet(provider, wallet);
     // Recovery is limited to an identity already saved in this browser.
-    const recoverable = identities.length === 1 ? identities[0] : '';
+    const recoverable = !phantom && identities.length === 1 ? identities[0] : '';
     if (recoverable) {
       return restoreExistingAccount(provider, wallet, recoverable);
     }
@@ -524,7 +539,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
-  const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
+  const signature = await signWalletMessage(provider, wallet, challenge.message, challenge.expires, signingChain);
 
   const session = await post('/wallet/login', {
     ...(byWallet ? {} : {identity: selected}),
@@ -551,7 +566,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
       walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
     } catch { walletOnly = true; }
   }
-  try { await assertWalletContext(provider, wallet); }
+  try { await assertWalletContext(provider, wallet, signingChain); }
   catch (error) { await revokeSession(session.token); throw error; }
 
   return {
