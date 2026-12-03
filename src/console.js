@@ -809,20 +809,19 @@ function accountSetupGate() {
           Signing a name reservation does not pay the registration fee.
         </small>
       </section>
-      ${audioGridControls()}
+      ${audioGridControl()}
       ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
 
-function audioGridControls() {
+function audioGridControl() {
   return `
-    <section class="audio-grid-controls" aria-label="SWC soundtrack">
-      <button id="swc-play" class="secondary audio-grid-toggle" type="button" disabled>Play SWC</button>
-      <button id="swc-mute" class="secondary audio-grid-toggle" type="button" disabled>Mute music</button>
-      <p id="audio-grid-status" class="audio-grid-status" role="status">Loading SWC playlist…</p>
-    </section>
+    <button id="swc-music" class="music-corner-button" type="button" aria-label="Play SWC" title="Loading SWC playlist…" disabled>
+      <span aria-hidden="true">♪</span>
+    </button>
+    <span id="audio-grid-status" class="music-status" role="status">Loading SWC playlist…</span>
   `;
 }
 
@@ -831,17 +830,21 @@ function mountAudioGrid(rootSelector) {
     root: document.querySelector(rootSelector),
     canvas: document.querySelector('#audio-grid-visualizer'),
   });
-  const play = document.querySelector('#swc-play');
-  const mute = document.querySelector('#swc-mute');
+  const control = document.querySelector('#swc-music');
   const status = document.querySelector('#audio-grid-status');
   const player = getSwcPlayer();
-  play.addEventListener('click', player.togglePlay);
-  mute.addEventListener('click', player.toggleMute);
-  const unbind = player.bind(({ available, busy, playing, muted, analyser, statusMessage, title }) => {
-    play.textContent = playing ? 'Pause SWC' : 'Play SWC';
-    play.disabled = !available || busy;
-    mute.textContent = muted ? 'Unmute music' : 'Mute music';
-    mute.disabled = !available;
+  let playing = false;
+  control.addEventListener('click', () => {
+    if (playing) player.toggleMute();
+    else void player.play();
+  });
+  const unbind = player.bind(({ available, busy, playing: active, muted, analyser, statusMessage, title }) => {
+    playing = active;
+    const label = playing ? (muted ? 'Unmute music' : 'Mute music') : 'Play SWC';
+    control.setAttribute('aria-label', label);
+    control.title = statusMessage || label;
+    control.disabled = !available || busy;
+    control.classList.toggle('is-muted', playing && muted);
     status.textContent = statusMessage || title;
     grid?.setAnalyser(playing ? analyser : null);
   });
@@ -905,7 +908,7 @@ function authenticationGate() {
           account change, chain change, or server expiry.
         </small>
       </section>
-      ${audioGridControls()}
+      ${audioGridControl()}
       ${technicalSupportLink()}
       <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
@@ -1516,7 +1519,7 @@ export function renderConsole() {
           <p>${escapeHTML(state.candidate)} is your permanent NULLADIT name.</p>
           <button id="add-first-contacts" type="button">Add contacts</button>
         </section>
-        ${audioGridControls()}
+        ${audioGridControl()}
       </main>
     `;
     mountAudioGrid('.auth-page');
@@ -1655,6 +1658,7 @@ export function renderConsole() {
   document.querySelector('#app').innerHTML = `
     <div class="console-shell has-audio-grid">
       <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
+      ${audioGridControl()}
       <aside class="console-sidebar">
         <div class="brand">
           ${logo()}
@@ -1673,7 +1677,6 @@ export function renderConsole() {
           `).join('')}
         </nav>
 
-        ${audioGridControls()}
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
