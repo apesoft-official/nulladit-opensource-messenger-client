@@ -522,7 +522,7 @@ for (const scenario of ['valid','expired','wallet-change','chain-change','array-
       assert.equal(result.needsRegistration,true);
       assert.equal(result.setupToken,token);
     }else{
-      await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/Invalid account-setup session|wallet changed|network changed|chain|expired/i);
+      await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/Invalid account-setup session|wallet changed|network changed|chain|expired|Switch to ZKsync Era Mainnet and retry/i);
     }
     assert.deepEqual(f.calls,['/setup/challenge','/setup/authenticate',...(['expired','wallet-change','chain-change','wrong-wallet'].includes(scenario)?['/setup/logout']:[])]);
     assert.equal(f.signs(),1);
