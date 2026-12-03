@@ -480,3 +480,37 @@ for (const [existingSetup, revocationSucceeds] of [[true,true],[true,false],[fal
     assert.deepEqual(revocations,existingSetup?[setup]:[]);
   });
 }
+
+
+// An abandoned setup must not leave a timer that disconnects the wallet during retry.
+const expirySource = consoleSource.slice(consoleSource.indexOf('function scheduleSessionExpiry('),
+  consoleSource.indexOf('async function validateSessionWallet('));
+for (const [hasTimer, status] of [[true,403],[true,429],[false,403]]) {
+  test('failed returning login clears abandoned setup expiry '+JSON.stringify([hasTimer,status]), async () => {
+    const setup = 'c'.repeat(64);
+    const state = {wallet:A,walletProvider:{},session:null,authBusy:false,
+      networkRegistered:true,registrationReceipt:null,setupToken:setup,
+      setupExpires:2000000000,nameOffer:'synthetic',needsRegistration:true,showAccountSetup:true,tab:'messages'};
+    const pending = new Map(), revocations = [];
+    let seq = 0, disconnects = 0;
+    const sandbox = {state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+      awaitingRegistrationReceipt:()=>false,renderConsole:()=>{},
+      authenticateWallet:async()=>{throw Object.assign(new Error('Synthetic rejection'),
+        status===403?{walletOnlyLoginRejected:true}:{status});},
+      revokeSetupSession:async value=>{revocations.push(value);return true;},
+      setTimeout:fn=>{pending.set(++seq,fn);return seq;},
+      clearTimeout:id=>pending.delete(id),clearSession:()=>{disconnects++;}};
+    vm.createContext(sandbox);
+    await vm.runInContext(expirySource+'\n'+connectSource+
+      (hasTimer?'\nscheduleSessionExpiry(state.setupExpires);':'')+'\nconnectNodeSession(false)',sandbox);
+    for(const cb of pending.values()) cb();
+    assert.equal(disconnects,0);
+    assert.equal(sandbox.sessionExpiryTimer,null);
+    assert.equal(state.setupExpires,null);
+    assert.equal(state.setupToken,null);
+    assert.equal(state.nameOffer,null);
+    assert.equal(state.wallet,A);
+    assert.equal(state.showAccountSetup,false);
+    assert.deepEqual(revocations,[setup]);
+  });
+}
