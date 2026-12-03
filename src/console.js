@@ -876,7 +876,7 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          Connect your wallet to check your registration. If you already have an account, choose Open message session to sign in.
+          Choose your wallet, then follow its prompts to continue.
         </p>
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>

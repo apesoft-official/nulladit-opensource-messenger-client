@@ -145,6 +145,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
   try {
     await page.goto('http://127.0.0.1:8765/?client=1');
     assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+    assert.equal((await page.locator('.auth-copy').innerText()).trim(),
+      'Choose your wallet, then follow its prompts to continue.');
+    assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
     assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom');
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
