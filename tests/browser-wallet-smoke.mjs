@@ -295,9 +295,16 @@ try{
     }
   }
   assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
-  assert.equal(await page.locator('#connect-node').count(),0);
+  const returningSignIn = page.locator('#connect-node');
+  assert.equal(await returningSignIn.count(),1,'a tentative unregistered status must not conceal returning login');
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
+  const beforeRejectedLogin = requests.length;
+  await returningSignIn.click();
+  await page.getByRole('button',{name:'Retry message sign-in',exact:true}).waitFor();
+  assert.ok(requests.slice(beforeRejectedLogin).includes('/wallet/login/challenge'));
+  assert.ok(!requests.slice(beforeRejectedLogin).some(path=>path.startsWith('/setup/') || path==='/wallet/login'));
+  assert.equal(signed,0,'rejected returning login does not sign or enter setup');
   await page.getByRole('button',{name:'Register this wallet'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
@@ -459,12 +466,15 @@ try{
   }
   await page.evaluate(() => window.testSetReceiptStage('finalized'));
   await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
-  assert.equal(await openSession.isEnabled(), true);
+  const finishSetup = page.getByRole('button', { name: 'Finish account setup', exact: true });
+  // A confirmed local receipt permits explicit continuation, not implicit setup from login.
+  await finishSetup.waitFor();
+  assert.equal(await finishSetup.isEnabled(), true);
   assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
-  await openSession.click();
+  await finishSetup.click();
   await page.locator('#lock-setup-name').waitFor();
-  await openSession.click();
+  await page.locator('#lock-setup-name').click();
   await page.getByRole('heading', { name: 'Account ready' }).waitFor();
   assert.equal(await page.locator('.auth-card').getByRole('button').count(), 1);
   await page.getByRole('button', { name: 'Add contacts' }).click();
