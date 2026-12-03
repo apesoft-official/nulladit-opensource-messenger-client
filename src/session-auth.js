@@ -525,17 +525,25 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     (byWallet ? typeof session.identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(session.identity) : session.identity !== selected) ||
     (!Number.isInteger(session.expires) || session.expires <= Math.floor(Date.now() / 1000))
   ) {
+    if (typeof session?.token === 'string' && NONCE.test(session.token)) {
+      await revokeSession(session.token);
+    }
     throw new Error('Invalid session response');
   }
 
-  if (byWallet && savedIdentities.includes(session.identity)) {
-    try {
-      const local = await loadIdentity(session.identity);
-      walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
-    } catch { walletOnly = true; }
-  }
-  try { await assertWalletContext(provider, wallet, signingChain); }
-  catch (error) { await revokeSession(session.token); throw error; }
+  try {
+    await assertWalletContext(provider, wallet, signingChain);
+    if (byWallet && savedIdentities.includes(session.identity)) {
+      try {
+        const local = await loadIdentity(session.identity);
+        walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
+      } catch { walletOnly = true; }
+      await assertWalletContext(provider, wallet, signingChain);
+    }
+    if (session.expires <= Math.floor(Date.now() / 1000)) {
+      throw new Error('Messaging session expired while finalizing authentication');
+    }
+  } catch (error) { await revokeSession(session.token); throw error; }
 
   return {
     needsRegistration: false,
