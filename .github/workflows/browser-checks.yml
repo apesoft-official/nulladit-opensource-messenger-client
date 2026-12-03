@@ -35,6 +35,7 @@ jobs:
           NULLADIT_TEST_WALLET=phantom node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-smoke.mjs
+          NULLADIT_TEST_WALLET=metamask NULLADIT_TEST_PAID_REGISTRATION=1 node tests/browser-wallet-smoke.mjs
       # The Playwright container does not include the zip CLI.
       - uses: actions/setup-python@v5
         with:

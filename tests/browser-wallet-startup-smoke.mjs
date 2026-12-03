@@ -156,7 +156,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       if (path === '/wallet/login') {
         const body = request.postDataJSON();
         assert.deepEqual(body, { wallet: wallet.address, nonce, signature: localSignatures[0].signature });
-        assert.equal(Buffer.from(getBytes(localSignatures[0].message)).toString('utf8'), message);
+        const signedMessage = kind === 'phantom'
+          ? Buffer.from(getBytes(localSignatures[0].message)).toString('utf8')
+          : localSignatures[0].message;
+        assert.equal(signedMessage, message);
         assert.equal(verifyMessage(message, body.signature), wallet.address);
         if (!registered) {
           await route.fulfill({ status: 403, headers, json: { error: 'Request rejected' } });
@@ -186,6 +189,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
     assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom (no ZKsync Era support yet)');
     assert.equal(await page.locator('#wallet-choice option[value="coinbase"]').innerText(), 'Base Wallet (No Nulladit support yet)');
+    if (!remembered) {
+      assert.equal(await page.evaluate(() => localStorage.getItem('nulladit.wallet-kind')), null);
+    }
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
@@ -254,7 +260,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       await logout;
       await page.getByText(/Wallet account changed/).waitFor();
       assert.deepEqual(errors, []);
-      console.log('PASS Phantom returning-account signature, provider selection and session revocation: ' + discovery);
+      assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
+      assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/')),
+        ['/wallet/login/challenge', '/wallet/login', '/wallet/logout']);
+      console.log(`PASS returning account: wallet=${kind}, remembered=${remembered}, discovery=${discovery}`);
       return;
     }
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
@@ -286,8 +295,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
 await runStartupFlow({ remembered: true });
 await runStartupFlow({ remembered: false });
 
+await runStartupFlow({ remembered: true, gatewayOnline: true });
+await runStartupFlow({ remembered: false, gatewayOnline: true });
 if (kind === 'phantom') {
-  await runStartupFlow({ remembered: true, gatewayOnline: true });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false, handoff: true });
   await runStartupFlow({ remembered: false, wrongChain: true });
