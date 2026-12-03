@@ -1,7 +1,7 @@
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
-import { availableWalletKinds, selectProvider, walletLabels } from './wallet-selection.js';
+import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
@@ -58,6 +58,7 @@ const state = {
   wallet: null,
   walletProvider: null,
   walletKind: storedWalletKind(),
+  phantomSetupAddress: null,
   walletError: '',
   session: null,
   walletOnly: false,
@@ -201,7 +202,7 @@ async function checkWalletNode() {
       const kinds = availableWalletKinds();
       const kind = state.walletKind || (kinds.length === 1 ? kinds[0] : '');
       if (!kind) throw Error(kinds.length ? 'Choose a wallet in Wallet settings first.' : 'No supported browser wallet was detected.');
-      provider = selectProvider(kind);
+      provider = kind === 'phantom' ? await discoverPhantomProvider() : selectProvider(kind);
       if (!provider?.request) throw Error('The selected wallet is unavailable.');
       let accounts = await provider.request({method: 'eth_accounts'});
       if (!accounts?.length) accounts = await provider.request({method: 'eth_requestAccounts'});
@@ -861,6 +862,7 @@ function mountAudioGrid(rootSelector) {
 
 function authenticationGate() {
   if (state.showAccountSetup) return accountSetupGate();
+  const setupAddress = state.phantomSetupAddress;
   const status = state.authBusy
     ? 'Check your wallet to continue.'
     : state.needsRegistration
@@ -876,12 +878,13 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          Connect your wallet to check your registration. If you already have an account, choose Open message session to sign in.
+          ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' : 'Choose your wallet, then follow its prompts to continue.'}
         </p>
+        ${setupAddress ? `<p>Required address <code>${escapeHTML(setupAddress)}</code></p>` : ''}
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
-          ${Object.entries(walletLabels).map(([kind, label]) =>
+          ${Object.entries(walletLabels).filter(([kind]) => !setupAddress || kind !== 'phantom').map(([kind, label]) =>
             `<option value="${kind}" ${state.walletKind === kind ? 'selected' : ''}>${label}</option>`
           ).join('')}
         </select>
@@ -894,6 +897,7 @@ function authenticationGate() {
           ${state.authBusy ? 'Waiting for wallet…' : 'Connect selected wallet'}
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
+        ${setupAddress ? `<button id="cancel-phantom-setup" type="button" class="secondary" ${state.authBusy ? 'disabled' : ''}>Back to wallet selection</button>` : ''}
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
@@ -947,6 +951,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.ageConfirmed = false;
   state.wallet = null;
   state.walletProvider = null;
+  state.phantomSetupAddress = null;
   state.tab = 'messages';
   state.walletError = reason || 'Session ended.';
   state.authBusy = false;
@@ -1083,8 +1088,9 @@ async function connectBrowserWallet() {
   renderConsole();
 
   try {
-    const provider = selectProvider(state.walletKind);
     const phantom = state.walletKind === 'phantom';
+    const provider = phantom ? await discoverPhantomProvider() : selectProvider(state.walletKind);
+    if (attempt !== authGeneration) return;
     if (!provider?.request) {
       throw new Error('Compatible browser wallet not detected');
     }
@@ -1112,6 +1118,9 @@ async function connectBrowserWallet() {
     }
 
     if (attempt !== authGeneration) return;
+    if (state.phantomSetupAddress && wallet.toLowerCase() !== state.phantomSetupAddress.toLowerCase()) {
+      throw new Error('Select the same Ethereum address you used in Phantom. No payment was requested.');
+    }
     if (!phantom) await ensureEra(provider, wallet);
 
     const currentAccounts = await provider.request({method:'eth_accounts'});
@@ -1126,6 +1135,7 @@ async function connectBrowserWallet() {
     if (attempt !== authGeneration) return;
     state.wallet = wallet;
     state.walletProvider = provider;
+    state.phantomSetupAddress = null;
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
     bindProviderEvents(provider);
     scheduleWalletContextCheck(null);
@@ -1221,6 +1231,10 @@ function messagingAction() {
       : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
+  if (state.walletKind === 'phantom' && state.phantomSetupAddress) {
+    return `<p>Continue with the same Ethereum address in a ZKsync Era wallet. Existing accounts can sign in. New accounts pay Apesoft through the registration contract.</p>
+      <p>${registrationFeeNotice}</p><button id="start-phantom-setup">Create or finish account</button> ${open}`;
+  }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
   const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
@@ -1235,6 +1249,7 @@ async function connectNodeSession(createAccount = false) {
   const phantom = state.walletKind === 'phantom';
   state.authBusy = true;
   state.walletError = '';
+  state.phantomSetupAddress = null;
   renderConsole();
   try {
     const result = await authenticateWallet(provider, wallet, { createAccount, phantom });
@@ -1285,7 +1300,10 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (phantom && error?.walletOnlyLoginRejected) {
-      await clearSession('The gateway could not open a NULLADIT account for this Phantom address. Use a ZKsync Era wallet to register or finish setup.', false, false);
+      if (await validateSessionWallet() && attempt === authGeneration) {
+        state.phantomSetupAddress = wallet;
+        state.walletError = 'Messaging sign-in incomplete: the gateway could not open a NULLADIT session for this Phantom address. Local wallet access is available.';
+      }
       return;
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
@@ -1473,6 +1491,15 @@ function bind() {
     }
   }
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
+  document.querySelector('#start-phantom-setup')?.addEventListener('click', async () => {
+    const address = state.phantomSetupAddress;
+    const attempt = authGeneration;
+    if (!address || !await validateSessionWallet() || attempt !== authGeneration) return;
+    await clearSession('Choose a ZKsync Era wallet to continue.', false);
+    state.phantomSetupAddress = address;
+    state.walletKind = 'metamask';
+    renderConsole();
+  });
   document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#retry-registration')?.addEventListener('click', async () => {
     const pending = checkRegistrationStatus();
@@ -1592,6 +1619,10 @@ export function renderConsole() {
     });
     document.querySelector('#connect-and-authenticate')
       ?.addEventListener('click', connectBrowserWallet);
+    document.querySelector('#cancel-phantom-setup')?.addEventListener('click', () => {
+      state.walletKind = 'phantom';
+      void clearSession('Connect your wallet to continue.', false, false);
+    });
     document.querySelector('#open-receipt-whitelist')?.addEventListener('click', async () => {
       const receipt = state.registrationReceipt;
       if (!receipt || !await validateSessionWallet() || receipt !== state.registrationReceipt) return;
