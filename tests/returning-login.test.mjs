@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false,arrayNonce=false}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -30,7 +30,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
-      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+(body.identity??'Existing account linked to this wallet'),'Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+      return response({nonce:arrayNonce?[nonce]:nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+(body.identity??'Existing account linked to this wallet'),'Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
     }
     if(path==='/wallet/login'){if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return response({revoked:true});
@@ -50,7 +50,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
+  return {nameOffer:mod.namespace.generateNameOffer,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
@@ -476,5 +476,29 @@ for (const contextValid of [true,false]) {
     assert.equal(state.session,null);
     assert.equal(state.showAccountSetup,false);
     assert.equal(state.phantomSetupAddress,contextValid?A:null);
+  });
+}
+
+for (const identities of [['alice'], []]) {
+  const mode = identities.length ? 'saved identity' : 'wallet-only';
+  test(mode+': malformed challenge cannot initiate a signature or login', async () => {
+    const f=await fixture({identities,arrayNonce:true});
+    await assert.rejects(f.auth(f.provider,A), /Invalid login challenge/);
+    assert.equal(f.signs(),0);
+    assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  });
+  test(mode+': malformed challenge cannot establish registration lookup', async () => {
+    const f=await fixture({identities,arrayNonce:true});
+    await assert.rejects(f.lookup(A), /Invalid login challenge/);
+    assert.equal(f.signs(),0);
+    assert.deepEqual(f.calls,['/wallet/login/challenge']);
+  });
+}
+for (const invalid of [[token], null, 'invalid']) {
+  test('invalid setup authorization blocks name request: '+JSON.stringify(invalid),async()=>{
+    const f=await fixture();
+    await assert.rejects(f.nameOffer(invalid), /Invalid setup token/);
+    assert.deepEqual(f.calls,[]);
+    assert.equal(f.signs(),0);
   });
 }
