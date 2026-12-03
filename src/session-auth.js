@@ -270,12 +270,26 @@ async function authenticateSetupWallet(provider, wallet) {
   });
 
   if (
-    !NONCE.test(result?.token || '') ||
-    !ADDRESS.test(result?.wallet || '') ||
+    typeof result?.token !== 'string' ||
+    !NONCE.test(result.token) ||
+    typeof result?.wallet !== 'string' ||
+    !ADDRESS.test(result.wallet) ||
     result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    (!Number.isInteger(result?.expires) || result.expires <= now)
+    (!Number.isInteger(result?.expires) || result.expires <= Math.floor(Date.now() / 1000))
   ) {
+    if (typeof result?.token === 'string' && NONCE.test(result.token)) {
+      await revokeSetupSession(result.token);
+    }
     throw new Error('Invalid account-setup session');
+  }
+
+  try {
+    await assertWalletContext(provider, wallet);
+    if (result.expires <= Math.floor(Date.now() / 1000))
+      throw new Error('Account-setup session expired while finalizing authentication');
+  } catch (error) {
+    await revokeSetupSession(result.token);
+    throw error;
   }
 
   return {
@@ -295,9 +309,11 @@ export async function generateNameOffer(setupToken) {
   });
 
   if (
-    !NONCE.test(result?.offer_token || '') ||
+    typeof result?.offer_token !== 'string' ||
+    !NONCE.test(result.offer_token) ||
     typeof result?.network_name !== 'string' ||
     !Number.isInteger(result?.expires_at) ||
+    result.expires_at <= Math.floor(Date.now() / 1000) ||
     result.locked !== false
   ) {
     throw new Error('Invalid network-name offer');
