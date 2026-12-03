@@ -184,7 +184,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     assert.equal((await page.locator('.auth-copy').innerText()).trim(),
       'Choose your wallet, then follow its prompts to continue.');
     assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
-    assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom');
+    assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom (no ZKsync Era)');
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
