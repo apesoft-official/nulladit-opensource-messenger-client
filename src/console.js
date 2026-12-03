@@ -1,6 +1,6 @@
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
-import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
+import { ensureEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
 import { availableWalletKinds, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
@@ -8,7 +8,7 @@ import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from '.
 import { showHistoryTransferAvailability } from './chat-history.js';
 import { getSwcPlayer } from './swc-player.js';
 import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
-import { publishWalletContextInvalidation, subscribeWalletContextInvalidation } from './wallet-context.js';
+import { assertWalletContext, publishWalletContextInvalidation, subscribeWalletContextInvalidation } from './wallet-context.js';
 import {
   authenticateWallet,
   generateNameOffer,
@@ -1064,9 +1064,6 @@ async function connectBrowserWallet() {
     const accounts = await provider.request({
       method: state.walletKind === 'metamask' && !manualMetaMaskSignIn ? 'eth_accounts' : 'eth_requestAccounts',
     });
-    if (state.walletKind === 'metamask' && accounts?.length > 1) {
-      throw new Error('Choose one MetaMask account for nulladit.org, then connect again.');
-    }
     const wallet = accounts?.[0];
 
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
@@ -1074,17 +1071,8 @@ async function connectBrowserWallet() {
     }
 
     if (attempt !== authGeneration) return;
-    if (!phantom) await ensureEra(provider, wallet);
-
-    const currentAccounts = await provider.request({method:'eth_accounts'});
-    const currentChain = await provider.request({method:'eth_chainId'});
-    if (phantom && Number(currentChain) !== PHANTOM_SIGN_IN_CHAIN_ID) {
-      throw new Error('Select Ethereum Mainnet in Phantom and try again.');
-    }
-    if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
-        Number(currentChain) !== (phantom ? PHANTOM_SIGN_IN_CHAIN_ID : 324)) {
-      throw new Error('Wallet changed during authentication');
-    }
+    if (phantom) await assertWalletContext(provider, wallet, PHANTOM_SIGN_IN_CHAIN_ID);
+    else await ensureEra(provider, wallet);
     if (attempt !== authGeneration) return;
     state.wallet = wallet;
     state.walletProvider = provider;
@@ -1614,9 +1602,12 @@ export function renderConsole() {
             signal: controller.signal,
           });
 
-          if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
+          if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
+            await revokeSession(result.session.token);
+            return;
+          }
           state.session = result.session.token;
-          state.sessionWallet = state.wallet;
+          state.sessionWallet = wallet;
           state.identity = result.identity;
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;

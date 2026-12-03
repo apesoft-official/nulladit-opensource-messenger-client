@@ -32,6 +32,7 @@ page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathn
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
+let wrongSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
@@ -42,6 +43,7 @@ await page.exposeFunction('testSign',async(message,address)=>{
     receiptSignatures++;
     return (wrongReceiptSigner ? other : wallet).signMessage(message);
   }
+  if (wrongSigner) return other.signMessage(message);
   signed++; return wallet.signMessage(message);
 });
 await page.addInitScript(({address,other,kind})=>{
@@ -65,7 +67,7 @@ await page.addInitScript(({address,other,kind})=>{
     if(method==='eth_requestAccounts'){account=address;return [account];}
     if(method==='eth_accounts'){
       if (window.testTemporaryWalletReadFailure) throw Error('Temporary provider error');
-      return [account];
+      return window.testMultipleAccounts && kind === 'metamask' && account === address ? [address, other] : [account];
     }
     if(method==='personal_sign')return window.testSign(...params);
     if(method==='eth_getBalance')return '0xde0b6b3a7640000';
@@ -190,6 +192,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();
+  await page.evaluate(() => { window.testMultipleAccounts = true; });
   await page.locator('#connect-and-authenticate').click();
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
@@ -266,6 +269,13 @@ try{
   assert.equal(await page.locator('#connect-node').count(),0);
   assert.equal(requests.includes('/wallet/login'),false);
   assert.equal(signed,0);
+  const beforeWrongSigner = requests.length;
+  wrongSigner = true;
+  await page.getByRole('button',{name:'Register this wallet'}).click();
+  await page.getByText(/Signature belongs to a different wallet/).waitFor();
+  assert.deepEqual(requests.slice(beforeWrongSigner), ['/setup/challenge']);
+  assert.equal(await page.locator('#lock-setup-name').count(), 0);
+  wrongSigner = false;
   await page.getByRole('button',{name:'Register this wallet'}).click();
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
@@ -397,7 +407,7 @@ try{
   await page.locator('#age-confirmation').check();
   wrongReceiptSigner = true;
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText('Signature belongs to a different wallet. Connect the wallet that paid and try again.', { exact: true }).waitFor();
+  await page.getByText('Signature belongs to a different wallet. Select the wallet you connected and try again.', { exact: true }).waitFor();
   assert.equal(receiptSignatures, 1);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
   assert.equal(await page.locator('#lock-setup-name').count(), 0);
@@ -432,6 +442,12 @@ try{
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   await openSession.click();
   await page.locator('#lock-setup-name').waitFor();
+  const beforeWrongNameSigner = requests.length;
+  wrongSigner = true;
+  await openSession.click();
+  await page.getByText(/Signature belongs to a different wallet/).waitFor();
+  assert.ok(!requests.slice(beforeWrongNameSigner).includes('/setup/register'));
+  wrongSigner = false;
   await openSession.click();
   await page.getByRole('heading', { name: 'Account ready' }).waitFor();
   assert.equal(await page.locator('.auth-card').getByRole('button').count(), 1);
@@ -470,12 +486,18 @@ try{
     };
     function assertSingle(records){if(records.length!==1)throw Error('Expected exactly one stored identity');}
   }));
-  const original=await readDeviceKey(), beforeReturn=requests.length;
+  const original=await readDeviceKey(), beforeWrongLoginSigner=requests.length;
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();
+  wrongSigner = true;
   await page.locator('#connect-and-authenticate').click();
+  await page.getByText(/Signature belongs to a different wallet/).waitFor();
+  assert.ok(!requests.slice(beforeWrongLoginSigner).includes('/wallet/login'));
+  const beforeReturn = requests.length;
+  wrongSigner = false;
+  await page.getByRole('button',{name:'Retry message sign-in',exact:true}).click();
   await page.locator('.chat-panel').waitFor();
   assert.equal(signed,6,'connecting a registered wallet immediately requests its challenge signature');
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);

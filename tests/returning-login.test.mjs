@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
+const contextSource = await readFile(new URL('../src/wallet-context.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
 async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
@@ -44,7 +45,19 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     this.setExport('registrationDomain','test');
   },{context});
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
-  await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
+  const walletContext = new vm.SourceTextModule(contextSource, {context});
+  const walletSignature = new vm.SyntheticModule(['verifyPersonalSignature'], function () {
+    this.setExport('verifyPersonalSignature', (_message, signature, wallet) => {
+      assert.equal(signature, 'synthetic-signature');
+      assert.equal(wallet, A);
+    });
+  }, {context});
+  await mod.link(specifier => ({
+    './key-storage.js': storage,
+    './crypto.js': crypto,
+    './wallet-context.js': walletContext,
+    './wallet-signature.js': walletSignature,
+  })[specifier]);
   await mod.evaluate();
   return {lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
