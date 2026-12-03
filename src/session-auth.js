@@ -481,6 +481,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   else await ensureEra(provider, wallet);
 
   const savedIdentities = await validatedSavedIdentities();
+  // Local storage can yield while the user switches accounts or networks.
+  // Reject stale context before sending any account lookup or setup request.
+  await assertWalletContext(provider, wallet, signingChain);
   const identities = savedIdentities;
 
   // On a fresh browser, the gateway locates an existing account from the
