@@ -3,6 +3,7 @@ import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
+import { chatHistoryTransfer } from './chat-history.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
 let contactScope = '';
@@ -186,7 +187,10 @@ export function messengerView(state, esc) {
       <p role="status">${esc(feedback)}</p><p id="auto-inbox-status" role="status">${esc(lastSyncError || "Inbox updates automatically")}</p>
     </aside>
     <section class="chat-panel">
-      <header class="chat-head"><h2>${esc(selected || 'Select a contact')}</h2></header>
+      <header class="chat-head">
+        <h2>${esc(selected || 'Select a contact')}</h2>
+        ${chatHistoryTransfer}
+      </header>
       <div class="chat-body">
         ${history.some(m=>m.peer===selected&&!m.order)?'<p>Earlier messages have no recorded Era block.</p>':''}
         ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
