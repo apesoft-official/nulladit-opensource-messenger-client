@@ -1,20 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {auroraUpdateView, noticeCountdown} from '../src/aurora-update.js';
+import { auroraUpdateView, noticeCountdown } from '../src/aurora-update.js';
 
-test('proposal notice starts at publication, expires after thirty days and never restarts', () => {
-  const opened = Date.parse('2026-12-03T04:55:30Z');
-  const closed = Date.parse('2027-01-02T04:55:30Z');
-  assert.equal(noticeCountdown(opened-1), 'Scheduled');
-  assert.equal(noticeCountdown(opened), '30d 0h 0m remaining');
-  assert.equal(noticeCountdown(closed-1), '0d 0h 1m remaining');
-  assert.equal(noticeCountdown(closed), 'Notice period ended');
-  assert.equal(noticeCountdown(closed+86_400_000), 'Notice period ended');
+const opened = Date.parse('2026-12-03T04:55:30Z');
+const closed = opened + 30 * 86_400_000;
+const transactionHash = '0x' + 'a'.repeat(64);
+const opening = { chainId: 324, transactionHash, blockTimestamp: opened / 1000 };
+
+test('the timer and explorer link are absent until a verified opening is recorded', () => {
+  for (const record of [null, { ...opening, chainId: 1 }, { ...opening, transactionHash: '' },
+    { ...opening, blockTimestamp: 0 }]) {
+    assert.match(noticeCountdown(closed, record), /Awaiting a verified/);
+    assert.doesNotMatch(auroraUpdateView(record), /id="aurora-notice-countdown"|explorer\.zksync\.io\/tx\//);
+  }
 });
 
-test('proposal distinguishes the vote and pilot and exposes only an inert installation control', () => {
+test('the recorded ZKsync block determines the countdown and direct transaction link', () => {
+  assert.equal(noticeCountdown(opened - 1, opening), 'Scheduled');
+  assert.equal(noticeCountdown(opened, opening), '30d 0h 0m remaining');
+  assert.equal(noticeCountdown(closed - 1, opening), '0d 0h 1m remaining');
+  assert.equal(noticeCountdown(closed, opening), 'Voting period ended');
+
+  const html = auroraUpdateView(opening);
+  assert.ok(html.includes('href="https://explorer.zksync.io/tx/' + transactionHash + '"'));
+  assert.ok(html.includes(new Date(closed).toISOString()));
+});
+
+test('the proposal links to clean GitHub test results and keeps installation disabled', () => {
   const html = auroraUpdateView();
-  assert.match(html, /Awaiting a verified election/);
+  assert.match(html, /Awaiting a verified Aurora Passage election-opening transaction/);
   assert.match(html, /Public delivery with the candidate is pending/);
-  assert.match(html, /<button type="button" disabled>Install update \(Aurora Covenant\) on my node<\/button>/);
+  assert.match(html, /<button type="button" disabled>Install update \(Aurora Passage\) on my node<\/button>/);
+  const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => new URL(url));
+  assert.ok(links.some(url => url.pathname.endsWith('aurora-passage-test-results.md')));
+  assert.ok(links.every(url => url.hostname === 'github.com' && url.search === ''));
 });

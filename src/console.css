@@ -391,6 +391,17 @@ h3 {
   border-radius: 14px;
 }
 
+.node-updates {
+  border-top: 1px solid var(--null-teal);
+  margin-top: 0.8rem;
+  padding-top: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.node-updates h4 { margin: 0 0 0.35rem; }
+.node-updates ul { margin: 0.45rem 0 0; padding-inline-start: 1.2rem; }
+.node-updates li + li { margin-top: 0.6rem; }
+
 .node-card h3,
 .node-card p {
   margin-bottom: 7px;
