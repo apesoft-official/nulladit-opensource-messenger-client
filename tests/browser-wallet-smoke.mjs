@@ -199,7 +199,7 @@ try{
     await page.setViewportSize(viewport);
     const control = page.locator('#swc-music');
     assert.equal(await control.count(), 1);
-    const box = await control.boundingBox();
+    const box = await control.evaluate(element => element.getBoundingClientRect().toJSON());
     assert.equal(box.width, 32);
     assert.equal(box.height, 32);
     assert.ok(box.y >= 0 && box.y < 20 && viewport.width - box.x - box.width <= 16);
