@@ -494,6 +494,13 @@ h3 {
   border-bottom: 1px solid var(--line);
 }
 
+.chat-history-transfer {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+
 .chat-body {
   min-height: 0;
   overflow: auto;

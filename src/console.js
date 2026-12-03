@@ -4,6 +4,7 @@ import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
+import { showHistoryTransferAvailability } from './chat-history.js';
 import { attachLocalAudioGridVisualizer, stopLocalAudioGridResponse } from './audio-grid-visualizer.js';
 import { publishWalletContextInvalidation, subscribeWalletContextInvalidation } from './wallet-context.js';
 import {
@@ -1407,6 +1408,14 @@ function bind() {
   }
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  const historyStatus = document.querySelector('#chat-history-status');
+  if (historyStatus) {
+    try {
+      void showHistoryTransferAvailability(historyStatus, nodeBase());
+    } catch {
+      historyStatus.textContent = 'Could not check the connected node for Aurora Passage.';
+    }
+  }
   document.querySelector('#connect-node')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#check-my-contacts')?.addEventListener('click', () => connectNodeSession(false));
   document.querySelector('#retry-registration')?.addEventListener('click', async () => {
