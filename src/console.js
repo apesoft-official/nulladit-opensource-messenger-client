@@ -1332,6 +1332,7 @@ async function connectNodeSession(createAccount = false) {
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
+    if (setupToken) void revokeSetupSession(setupToken);
     if (phantom && error?.walletOnlyLoginRejected) {
       if (await validateSessionWallet() && attempt === authGeneration) {
         state.phantomSetupAddress = wallet;
@@ -1347,7 +1348,6 @@ async function connectNodeSession(createAccount = false) {
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
     state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
-    if (setupToken) void revokeSetupSession(setupToken);
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
   }
