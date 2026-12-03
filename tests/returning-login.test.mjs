@@ -557,3 +557,31 @@ for (const outcome of ['success', 403, 429]) {
     } else assert.equal(pending.size,0);
   });
 }
+
+
+// Returning login must never accept a setup result, even if an auth adapter
+// accidentally returns one. No name request or registration state may follow.
+test('returning console refuses unexpected setup authorization', async () => {
+  const setup='c'.repeat(64), requests=[], revocations=[];
+  const state={wallet:A,walletProvider:{},session:null,authBusy:false,
+    networkRegistered:true,registrationReceipt:null,setupToken:null,
+    setupExpires:null,tab:'messages'};
+  const sandbox={state,authGeneration:0,sessionExpiryTimer:null,
+    awaitingRegistrationReceipt:()=>false,renderConsole:()=>{},
+    registrar:A,validateSessionWallet:async()=>true,
+    authenticateWallet:async()=>({needsRegistration:true,setupToken:setup,
+      setupExpires:2000000000,messagingRegistrar:A}),
+    revokeSetupSession:async value=>{revocations.push(value);},
+    generateNameOffer:async()=>{requests.push('/setup/name');return {network_name:'Synthetic',offer_token:token};},
+    watchRegistrationReceipt:()=>{},savedRegistrationHash:()=>null,scheduleSessionExpiry:()=>{}};
+  vm.createContext(sandbox);
+  await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(revocations,[setup]);
+  assert.equal(state.session,null);
+  assert.equal(state.wallet,A);
+  assert.equal(state.setupToken,null);
+  assert.equal(state.showAccountSetup,false);
+  assert.equal(state.needsRegistration,false);
+  assert.match(state.walletError,/Messaging sign-in incomplete/);
+});
