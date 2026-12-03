@@ -286,6 +286,8 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       }
       await logout;
       await page.getByText(status).waitFor();
+      await page.getByText('Network session active', { exact: true }).waitFor({ state: 'hidden' });
+      assert.equal(localSignatures.length, 1, 'session termination must not request a new signature');
       assert.deepEqual(errors, []);
       assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
       assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/')),
@@ -331,6 +333,9 @@ const returningWallet = Wallet.createRandom();
 await runStartupFlow({ remembered: true, gatewayOnline: true, wallet: returningWallet });
 await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet });
 await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet });
+if (kind !== 'phantom') {
+  await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'signOut' });
+}
 if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false, handoff: true });
