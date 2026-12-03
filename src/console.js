@@ -1,4 +1,4 @@
-import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
+import {auroraUpdateView, startAuroraGovernance, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
 import { availableWalletKinds, selectProvider, walletLabels } from './wallet-selection.js';
@@ -1487,10 +1487,13 @@ function bind() {
 }
 
 let stopNoticeClock;
+let stopAuroraGovernance;
 
 export function renderConsole() {
   stopNoticeClock?.();
   stopNoticeClock = undefined;
+  stopAuroraGovernance?.();
+  stopAuroraGovernance = undefined;
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
   const accountReady = state.showAccountReady && state.session;
@@ -1685,6 +1688,8 @@ export function renderConsole() {
   `;
   const notice = document.getElementById('aurora-notice-countdown');
   if (notice) stopNoticeClock = startNoticeClock(notice);
+  const voteStatus = document.getElementById('aurora-vote-status');
+  if (voteStatus) stopAuroraGovernance = startAuroraGovernance(document, voteStatus);
   mountAudioGrid('.console-shell');
   bind();
   if (LOCAL_OPERATOR_MODE && !localHealthAutoCheckStarted) {
