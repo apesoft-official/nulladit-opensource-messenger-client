@@ -1,7 +1,7 @@
 export const walletLabels = Object.freeze({
   metamask: 'MetaMask',
   coinbase: 'Coinbase Wallet',
-  phantom: 'Phantom · existing accounts',
+  phantom: 'Phantom',
 });
 const walletIds = {metamask: 'io.metamask', coinbase: 'com.coinbase.wallet', phantom: 'app.phantom'};
 const announced = new Map();

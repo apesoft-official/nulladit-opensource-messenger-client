@@ -99,10 +99,6 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     if (gatewayOnline) {
       if (path === '/wallet/login/challenge') {
         assert.deepEqual(request.postDataJSON(), { wallet: wallet.address });
-        if (!registered) {
-          await route.fulfill({ status: 403, headers, json: {} });
-          return;
-        }
         expires = Math.floor(Date.now() / 1000) + 120;
         message = [
           'NULLADIT — Wallet Access Request',
@@ -126,6 +122,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         assert.deepEqual(body, { wallet: wallet.address, nonce, signature: localSignatures[0].signature });
         assert.equal(Buffer.from(getBytes(localSignatures[0].message)).toString('utf8'), message);
         assert.equal(verifyMessage(message, body.signature), wallet.address);
+        if (!registered) {
+          await route.fulfill({ status: 403, headers, json: { error: 'Request rejected' } });
+          return;
+        }
         await route.fulfill({ headers, json: { token, identity: 'test-account', expires } });
         return;
       }
@@ -145,6 +145,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
   try {
     await page.goto('http://127.0.0.1:8765/?client=1');
     assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+    assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom');
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
@@ -155,8 +156,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       return;
     }
     if (gatewayOnline && !registered) {
-      await page.getByText(/Phantom sign-in requires an existing NULLADIT account/).waitFor();
-      assert.equal(localSignatures.length, 0);
+      await page.getByText(/gateway could not open a NULLADIT account for this Phantom address/).waitFor();
+      assert.equal(localSignatures.length, 1);
+      assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/')),
+        ['/wallet/login/challenge', '/wallet/login']);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
       assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
       return;

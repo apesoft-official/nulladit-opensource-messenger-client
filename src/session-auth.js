@@ -496,7 +496,10 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   let selected = null;
   let challenge = null;
 
-  for (const candidate of createAccount ? identities : [...identities, null]) {
+  // Phantom always uses the address-only challenge. The gateway can match
+  // the account after the wallet signs, even when this browser has saved keys.
+  const candidates = phantom ? [null] : createAccount ? identities : [...identities, null];
+  for (const candidate of candidates) {
     byWallet = candidate === null;
     const identity = candidate || 'Existing account linked to this wallet';
     try {
@@ -509,7 +512,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
       break;
     } catch (error) {
       // Do not interpret network, throttling or server failures as a missing account.
-      if (error.status !== 403) throw error;
+      if (phantom || error.status !== 403) throw error;
     }
   }
 
