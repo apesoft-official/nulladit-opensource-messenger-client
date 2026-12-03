@@ -420,3 +420,27 @@ for (const [phantom,initialChain] of [[false,'0x144'],[true,'0x1']]) {
     }
   });
 }
+
+const actionSource = consoleSource.slice(consoleSource.indexOf('function messagingAction()'), consoleSource.indexOf('async function connectNodeSession('));
+for (const [kind, registered, readError, resume, receipt, busy, expected] of [
+  ['metamask', false, false, false, null, false, ['connect-node','create-messaging-account']],
+  ['metamask', null, true, false, null, false, ['connect-node','retry-registration']],
+  ['metamask', true, false, true, {status:'confirmed'}, false, ['connect-node','create-messaging-account']],
+  ['metamask', null, true, false, null, true, ['connect-node','retry-registration']],
+  ['phantom', false, false, true, null, false, ['connect-node']],
+  ['phantom', null, true, false, null, false, ['connect-node','retry-registration']],
+  ['metamask', true, false, false, null, false, ['connect-node']],
+]) {
+  test('messaging action retains explicit returning login: '+JSON.stringify([kind,registered,readError,resume,busy]), () => {
+    const state={walletKind:kind,networkRegistered:registered,registrationReadError:readError,resumePaidSetup:resume,registrationReceipt:receipt,authBusy:busy,walletError:'Messaging sign-in incomplete: synthetic'};
+    const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {state,awaitingRegistrationReceipt:()=>false});
+    assert.deepEqual([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]),expected);
+    if(busy) assert.equal([...html.matchAll(/<button[^>]* disabled/g)].length,expected.length);
+    if(resume&&receipt) assert.match(html,/Finish account setup/);
+  });
+}
+test('unconfirmed registration receipt prevents both actions',()=>{
+  const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {state:{},awaitingRegistrationReceipt:()=>true});
+  assert.match(html,/disabled/);
+  assert.doesNotMatch(html,/id="(?:connect-node|create-messaging-account)"/);
+});
