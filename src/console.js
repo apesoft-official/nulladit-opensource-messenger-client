@@ -319,6 +319,11 @@ function activeNodesView() {
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
         ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
       </div>
+      <article class="card">
+        <h3>Windows installer discovery</h3>
+        <div class="metric">0 nodes discoverable</div>
+        <p>The currently published Windows Node Preview 0.1.15 has no trusted peers configured, so its “Found nodes” list is empty. This page reports the same count. Frankfurt is shown separately as a gateway health check and is not counted as a node unless its response verifies a public node identity and running status.</p>
+      </article>
       <article class="card selection-card">
         <label class="toggle-row">
           <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
