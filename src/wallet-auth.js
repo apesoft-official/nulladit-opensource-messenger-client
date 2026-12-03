@@ -3,6 +3,8 @@
 
 import { loadIdentity } from './key-storage.js';
 import { signPayload } from './crypto.js';
+import { signOnEra } from './session-auth.js';
+import { assertWalletContext } from './wallet-context.js';
 
 const DEVICE_DOMAIN = 'NULLADIT:wallet-link:v1:';
 
@@ -21,8 +23,8 @@ export async function linkWallet({
     throw new Error('Invalid wallet address');
   }
 
-  if (!Number.isSafeInteger(chainId) || chainId < 1) {
-    throw new Error('Invalid chain ID');
+  if (chainId !== 324) {
+    throw new Error('Switch to ZKsync Era Mainnet and retry');
   }
 
   const url = new URL(nodeURL);
@@ -62,23 +64,7 @@ export async function linkWallet({
     return response.json();
   };
 
-  const accounts = await provider.request({
-    method: 'eth_accounts'
-  });
-
-  if (!accounts.some(
-    address => address.toLowerCase() === wallet.toLowerCase()
-  )) {
-    throw new Error('Connected wallet changed');
-  }
-
-  const currentChain = await provider.request({
-    method: 'eth_chainId'
-  });
-
-  if (Number.parseInt(currentChain, 16) !== chainId) {
-    throw new Error('Wallet network changed');
-  }
+  await assertWalletContext(provider, wallet);
 
   const challenge = await post('/wallet/challenge', {
     identity, wallet, chain_id: chainId
@@ -125,10 +111,7 @@ export async function linkWallet({
     throw new Error('Invalid wallet challenge');
   }
 
-  const walletSignature = await provider.request({
-    method: 'personal_sign',
-    params: [challenge.message, wallet]
-  });
+  const walletSignature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
 
   const devicePayload = {
     identity,
@@ -143,6 +126,7 @@ export async function linkWallet({
     devicePayload
   );
 
+  await assertWalletContext(provider, wallet);
   const result = await post('/wallet/link', {
     ...devicePayload,
     wallet_signature: walletSignature,

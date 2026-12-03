@@ -1,6 +1,6 @@
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
-import { ensureEra, signOnEra, nodeBase } from './session-auth.js';
+import { ensureEra, nodeBase } from './session-auth.js';
 import { availableWalletKinds, selectProvider } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
@@ -1062,9 +1062,6 @@ async function connectBrowserWallet() {
     const accounts = await provider.request({
       method: state.walletKind === 'metamask' && !manualMetaMaskSignIn ? 'eth_accounts' : 'eth_requestAccounts',
     });
-    if (state.walletKind === 'metamask' && accounts?.length > 1) {
-      throw new Error('Choose one MetaMask account for nulladit.org, then connect again.');
-    }
     const wallet = accounts?.[0];
 
     if (!/^0x[a-fA-F0-9]{40}$/.test(wallet || '')) {
@@ -1074,9 +1071,6 @@ async function connectBrowserWallet() {
     if (attempt !== authGeneration) return;
     await ensureEra(provider, wallet);
 
-    const currentAccounts = await provider.request({method:'eth_accounts'});
-    const currentChain = await provider.request({method:'eth_chainId'});
-    if (currentAccounts?.[0]?.toLowerCase() !== wallet.toLowerCase() || Number.parseInt(currentChain,16) !== 324) throw new Error('Wallet changed during authentication');
     if (attempt !== authGeneration) return;
     state.wallet = wallet;
     state.walletProvider = provider;
@@ -1596,9 +1590,12 @@ export function renderConsole() {
             signal: controller.signal,
           });
 
-          if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
+          if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
+            await revokeSession(result.session.token);
+            return;
+          }
           state.session = result.session.token;
-          state.sessionWallet = state.wallet;
+          state.sessionWallet = wallet;
           state.identity = result.identity;
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;

@@ -1,3 +1,16 @@
+export async function assertWalletContext(provider, wallet) {
+  if (Number(await provider.request({ method: 'eth_chainId' })) !== 324) {
+    throw new Error('Switch to ZKsync Era Mainnet and retry');
+  }
+  if (!wallet) return;
+  const accounts = await provider.request({ method: 'eth_accounts' });
+  const selected = provider.isMetaMask === true ? provider.selectedAddress : undefined;
+  if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+      (typeof selected === 'string' && selected.toLowerCase() !== wallet.toLowerCase())) {
+    throw new Error('Connected wallet changed');
+  }
+}
+
 const CHANNEL_NAME = 'nulladit-wallet-context-v1';
 const STORAGE_KEY = 'nulladit.wallet-context-invalidated';
 const INVALIDATION_TYPE = 'wallet-context-invalidated';

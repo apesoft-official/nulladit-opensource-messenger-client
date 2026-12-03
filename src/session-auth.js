@@ -9,6 +9,8 @@ import {
   registrationDomain,
   signPayload
 } from './crypto.js';
+import { verifyPersonalSignature } from './wallet-signature.js';
+import { assertWalletContext } from './wallet-context.js';
 
 const NODE_URL = (
   window.NULLADIT_CONFIG?.nodeUrl || 'https://node.nulladit.org'
@@ -56,16 +58,6 @@ export async function ensureEra(provider, wallet) {
   await assertWalletContext(provider, wallet);
 }
 
-async function assertWalletContext(provider, wallet) {
-  if (Number(await provider.request({method:'eth_chainId'})) !== CHAIN_ID)
-    throw new Error('Switch to ZKsync Era Mainnet and retry');
-  if (wallet) {
-    const accounts = await provider.request({method:'eth_accounts'});
-    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase())
-      throw new Error('Connected wallet changed');
-  }
-}
-
 export async function signOnEra(provider, wallet, message, expires, signal) {
   // The challenge belongs to the wallet context already established by the caller.
   // Do not silently switch networks again after that challenge was issued.
@@ -106,6 +98,7 @@ export async function signOnEra(provider, wallet, message, expires, signal) {
   signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
+  verifyPersonalSignature(message, signature, wallet);
   return signature;
 }
 
@@ -261,10 +254,12 @@ async function authenticateSetupWallet(provider, wallet) {
     !NONCE.test(result?.token || '') ||
     !ADDRESS.test(result?.wallet || '') ||
     result.wallet.toLowerCase() !== wallet.toLowerCase() ||
-    (!Number.isInteger(result?.expires) || result.expires <= now)
+    (!Number.isInteger(result?.expires) || result.expires <= Math.floor(Date.now()/1000))
   ) {
     throw new Error('Invalid account-setup session');
   }
+  try { await assertWalletContext(provider, wallet); }
+  catch (error) { await revokeSetupSession(result.token); throw error; }
 
   return {
     needsRegistration: true,
@@ -345,6 +340,8 @@ export async function registerTesterAccount({
   await assertWalletContext(provider, wallet);
   signal?.throwIfAborted();
   const identity = identityForName(networkName);
+  const lockMessage = permanentNameMessage(wallet, identity, networkName, offerToken);
+  const walletSignature = await signOnEra(provider, wallet, lockMessage, undefined, signal);
   let record = await loadIdentity(identity);
 
   if (!record) {
@@ -356,11 +353,6 @@ export async function registerTesterAccount({
   if (!record?.keys?.signing?.privateKey) {
     throw new Error('Local device keys unavailable');
   }
-
-  const lockMessage = permanentNameMessage(
-    wallet, identity, networkName, offerToken
-  );
-  const walletSignature = await signOnEra(provider, wallet, lockMessage, undefined, signal);
 
   const publicKeys = await exportPublicKeys(record.keys);
   const payload = {
@@ -396,6 +388,8 @@ export async function registerTesterAccount({
   ) {
     throw new Error('Account registration was not confirmed');
   }
+  try { await assertWalletContext(provider, wallet); }
+  catch (error) { await revokeSession(result.session.token); throw error; }
 
   return result;
 }
@@ -419,6 +413,7 @@ async function restoreExistingAccount(provider, wallet, identity) {
     registrationDomain,
     payload,
   );
+  await assertWalletContext(provider, wallet);
   const result = await post('/setup/restore', {
     setup_token: setup.setupToken,
     identity,
@@ -433,6 +428,8 @@ async function restoreExistingAccount(provider, wallet, identity) {
       result.session.expires <= Math.floor(Date.now() / 1000)) {
     throw new Error('Replacement gateway did not confirm account recovery.');
   }
+  try { await assertWalletContext(provider, wallet); }
+  catch (error) { await revokeSession(result.session.token); throw error; }
   return {
     needsRegistration: false,
     walletOnly: false,
