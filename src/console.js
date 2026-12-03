@@ -1248,6 +1248,12 @@ async function connectNodeSession(createAccount = false) {
     if (attempt !== authGeneration) return;
     const setupToken = state.setupToken;
     state.setupToken = null;
+    // The abandoned setup no longer owns an expiry timer. Do not let it disconnect a retry.
+    if (state.setupExpires != null && sessionExpiryTimer !== null) {
+      clearTimeout(sessionExpiryTimer);
+      sessionExpiryTimer = null;
+    }
+    state.setupExpires = null;
     state.nameOffer = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
