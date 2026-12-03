@@ -309,6 +309,43 @@ function myNodeView() {
   `;
 }
 
+function publicUpdateText(value, maxLength) {
+  if (typeof value !== 'string' || value.length > maxLength ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return '';
+  return value.trim();
+}
+
+function nodeUpdatesView(health) {
+  const runtime = health?.status === 'experimental-local-preview' ? 'Experimental local preview' : '';
+  const reports = Array.isArray(health?.installed_updates) ? health.installed_updates : null;
+  const rows = reports?.slice(0, 64).flatMap(update => {
+    const title = publicUpdateText(update?.title, 120);
+    const flagged = update?.government_ordered === true;
+    if (!title && !flagged) return [];
+    const version = publicUpdateText(update.version, 80);
+    const jurisdiction = flagged ? publicUpdateText(update.claimed_jurisdiction, 120) : '';
+    const orderStatus = flagged
+      ? statusPill('Government-ordered update', 'danger')
+      : update.government_ordered === false
+        ? '<small>No government-order flag reported.</small>'
+        : '<small>Government-order status unavailable.</small>';
+    return [`<li>
+      <strong>${escapeHTML(title || 'Update title unavailable')}</strong>
+      ${version ? `<small>Version ${escapeHTML(version)}</small>` : ''}
+      ${orderStatus}
+      ${flagged ? `<small>Claimed jurisdiction: ${escapeHTML(jurisdiction || 'Unspecified')}</small>` : ''}
+    </li>`];
+  });
+  return `<section class="node-updates" aria-label="Installed updates">
+    <h4>Installed updates</h4>
+    ${runtime ? `<small>Reported runtime: ${runtime}</small>` : ''}
+    ${rows?.length
+      ? `<small>Reported by this endpoint.</small><ul>${rows.join('')}</ul>`
+      : '<p>Installed update details and government-order status are unavailable.</p>'}
+    ${reports?.length > 64 ? '<small>This endpoint reported more than 64 updates. The list is incomplete.</small>' : ''}
+  </section>`;
+}
+
 function activeNodesView() {
   const frankfurt = state.frankfurtHealth;
   const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
@@ -332,13 +369,14 @@ function activeNodesView() {
             ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small></div>
+          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small>
+          ${nodeUpdatesView(frankfurt?.updateReport)}</div>
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
         </article>
         <article class="node-card">
           <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
             <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
-            <small>When a trusted directory is connected, independent operators will appear by permanent registered name only. Their encryption keys are never shown here. No names or availability are claimed without a verified directory response.</small></div>
+            <small>Update details will appear on each node’s card when its operator is listed and its endpoint reports them.</small></div>
         </article>
       </div>
     </div>
@@ -1296,11 +1334,16 @@ async function refreshActiveNodes() {
     if (!data || data.service !== 'NULLADIT') {
       throw new Error('Frankfurt returned an unrecognized health response.');
     }
+    const updateReport = {
+      status: data.status,
+      installed_updates: data.installed_updates,
+    };
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
       state.frankfurtHealth = {
         endpointReachable: true,
         node_enabled: false,
+        updateReport,
         statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
       };
       state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
@@ -1309,6 +1352,7 @@ async function refreshActiveNodes() {
     const publicMode = data.network_mode === 'public';
     state.frankfurtHealth = {
       node: data.node,
+      updateReport,
       node_enabled: data.node_enabled && publicMode,
       statusText: !data.node_enabled
         ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
