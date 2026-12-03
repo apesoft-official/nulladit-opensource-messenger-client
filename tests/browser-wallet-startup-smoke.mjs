@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal" }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false }) {
   const wallet = Wallet.createRandom();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -16,6 +16,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
   const token = 'b'.repeat(64);
   let message;
   let expires;
+  let eraRegistrationCheck = false;
 
   page.on('pageerror', error => errors.push(error.message));
 
@@ -26,7 +27,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     return localSignatures.at(-1).signature;
   });
 
-  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode }) => {
+  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode, testHandoff }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
@@ -62,6 +63,21 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     };
     if (selectedKind === 'phantom') {
       window.ethereum = wrong;
+      if (testHandoff) {
+        window.testEraAddress = '0x' + '5'.repeat(40);
+        window.testEraMethods = [];
+        window.ethereum = {
+          isMetaMask: true,
+          request: async ({ method, params }) => {
+            window.testEraMethods.push(method);
+            if (method === 'wallet_requestPermissions') return [{ parentCapability: 'eth_accounts' }];
+            if (method === 'eth_accounts') return [window.testEraAddress];
+            if (method === 'eth_chainId') return '0x144';
+            if (method === 'eth_call' && params[0].data.startsWith('0x38463969')) return '0x' + '0'.repeat(64);
+            throw new Error('Unexpected MetaMask method during handoff: ' + method);
+          },
+        };
+      }
       const announce = provider => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
         detail: { info: { rdns: 'app.phantom' }, provider }
       }));
@@ -90,7 +106,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     } else {
       window.ethereum = { providers: [wrong, selected], request: wrong.request };
     }
-  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery });
+  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery, testHandoff: handoff });
 
   await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
     status: 200,
@@ -115,6 +131,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     if (gatewayOnline) {
       if (path === '/wallet/login/challenge') {
         assert.deepEqual(request.postDataJSON(), { wallet: wallet.address });
+        if (eraRegistrationCheck) {
+          await route.fulfill({ status: 403, headers, json: { error: 'Request rejected' } });
+          return;
+        }
         expires = Math.floor(Date.now() / 1000) + 120;
         message = [
           'NULLADIT — Wallet Access Request',
@@ -194,6 +214,28 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         ['/wallet/login/challenge', '/wallet/login']);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
       assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
+      if (handoff) {
+        await page.getByText(/New accounts pay Apesoft through the registration contract/).waitFor();
+        await page.getByRole('button', { name: 'Create or finish account' }).click();
+        await page.getByText(wallet.address, { exact: true }).waitFor();
+        assert.equal(await page.locator('#wallet-choice option[value="phantom"]').count(), 0);
+        assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
+        await page.locator('#age-confirmation').check();
+        await page.locator('#connect-and-authenticate').click();
+        await page.getByText(/Select the same Ethereum address you used in Phantom/).waitFor();
+        assert.equal(await page.evaluate(() => window.testEraMethods.includes('eth_chainId')), false);
+        assert.equal(gatewayAttempts.filter(path => path === '/wallet/login/challenge').length, 1);
+        eraRegistrationCheck = true;
+        await page.evaluate(address => { window.testEraAddress = address; }, wallet.address);
+        await page.locator('#connect-and-authenticate').click();
+        await page.getByRole('button', { name: 'Register this wallet' }).waitFor();
+        await page.getByText(/Messaging sign-in incomplete: This wallet was not matched/).waitFor();
+        assert.equal(await page.evaluate(() => window.testEraMethods.includes('eth_sendTransaction')), false);
+        assert.equal(localSignatures.length, 1);
+        assert.deepEqual(errors, []);
+        console.log('PASS Phantom handoff rejects a different address and enters standard ZKsync Era registration for the matching address');
+        return;
+      }
       await page.evaluate(() => window.testAccountChange());
       await page.getByText(/Wallet account changed/).waitFor();
       assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
@@ -246,6 +288,7 @@ await runStartupFlow({ remembered: false });
 if (kind === 'phantom') {
   await runStartupFlow({ remembered: true, gatewayOnline: true });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false, handoff: true });
   await runStartupFlow({ remembered: false, wrongChain: true });
   await runStartupFlow({ remembered: true, gatewayOnline: true, discovery: 'late-announce' });
   await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'late-injection' });
