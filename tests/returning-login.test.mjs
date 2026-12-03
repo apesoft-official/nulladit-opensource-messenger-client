@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144', setupMode=null, nameMode='valid'}={}) {
+async function fixture({identities=['alice'], failList=false, status=200, malformedText=false, arrayNonce=false, rejectNamed=false, failLoad=false, expireLoad=false, loginStatusOnce=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringAuthorization=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, invalidSessionToken=false, logoutFails=false, initialChain='0x144', changeOnRejectedChallenge=null, setupMode=null, nameMode='valid'}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -22,7 +22,7 @@ async function fixture({identities=['alice'], failList=false, status=200, malfor
     const path=url.pathname, body=JSON.parse(options.body);calls.push(path);
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
-      if(status!==200)return response({},status);
+      if(status!==200){if(changeOnRejectedChallenge==='wallet')wallet=B;if(changeOnRejectedChallenge==='chain')chain='0x1';return response({},status);}
       if(rejectNamed && body.identity!==undefined)return response({},403);
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
@@ -404,6 +404,19 @@ for (const rejection of ['challenge', 'signed-login']) {
       assert.equal(state.showAccountSetup,false);
       assert.equal(state.needsRegistration,false);
       assert.match(state.walletError,/Messaging sign-in incomplete/);
+    });
+  }
+}
+
+// A rejected named challenge must not permit further requests after context changes.
+for (const changeOnRejectedChallenge of ['wallet','chain']) {
+  for (const createAccount of [false,true]) {
+    test('rejected challenge stops after '+changeOnRejectedChallenge+' change (create='+createAccount+')',async()=>{
+      const f=await fixture({identities:['alice','bob'],status:403,changeOnRejectedChallenge,setupMode:'valid'});
+      await assert.rejects(f.auth(f.provider,A,{createAccount}),changeOnRejectedChallenge==='wallet'?/Connected wallet changed/:/Switch to ZKsync Era/);
+      assert.deepEqual(f.calls,['/wallet/login/challenge']);
+      assert.equal(f.signs(),0);
+      if(changeOnRejectedChallenge==='chain')assert.equal(await f.provider.request({method:'eth_chainId'}),'0x1');
     });
   }
 }
