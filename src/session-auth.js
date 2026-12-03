@@ -205,7 +205,8 @@ function validateChallenge(challenge, identity, wallet) {
 
   if (
     !challenge ||
-    !NONCE.test(challenge.nonce || '') ||
+    typeof challenge.nonce !== 'string' ||
+    !NONCE.test(challenge.nonce) ||
     !Number.isInteger(challenge.expires) ||
     challenge.expires <= now ||
     challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
@@ -245,7 +246,8 @@ async function authenticateSetupWallet(provider, wallet) {
   const now = Math.floor(Date.now() / 1000);
 
   if (
-    !NONCE.test(challenge?.nonce || '') ||
+    typeof challenge?.nonce !== 'string' ||
+    !NONCE.test(challenge.nonce) ||
     !Number.isInteger(challenge?.expires) ||
     challenge.expires <= now ||
     challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
@@ -285,6 +287,9 @@ async function authenticateSetupWallet(provider, wallet) {
 }
 
 export async function generateNameOffer(setupToken) {
+  if (typeof setupToken !== 'string' || !NONCE.test(setupToken)) {
+    throw new Error('Invalid setup token');
+  }
   const result = await post('/setup/name', {
     token: setupToken,
   });
