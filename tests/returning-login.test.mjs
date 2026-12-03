@@ -187,3 +187,27 @@ test('Phantom requests an address-only challenge even with a saved identity', as
   assert.equal(result.walletOnly, false);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
 });
+
+
+// An abandoned expiration callback must not end the newer authorization.
+const expiryConsoleSource = await readFile(new URL('../src/console.js', import.meta.url),'utf8');
+const expiryOwnershipSource = expiryConsoleSource.match(/function scheduleSessionExpiry\(expires\) \{[\s\S]*?\n\}/)?.[0];
+assert.ok(expiryOwnershipSource);
+for (const mode of ['cancelled','replaced','current','receipt']) {
+  test('session expiry ownership on integration base: '+mode, () => {
+    let seq=0, disconnects=0, renders=0;
+    const callbacks=new Map();
+    const state={setupToken:'synthetic', registrationReceipt:mode==='receipt'?{}:null,setupExpires:2000000000,nameOffer:{}};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+      renderConsole(){renders++},clearSession(){disconnects++},
+      setTimeout(fn){callbacks.set(++seq,fn);return seq},clearTimeout(){}};
+    vm.createContext(sandbox);
+    vm.runInContext(expiryOwnershipSource+'\nscheduleSessionExpiry(2000000000)',sandbox);
+    if(mode==='cancelled'){sandbox.sessionExpiryTimer=null;state.setupToken=null}
+    if(mode==='replaced'){state.setupToken=null;vm.runInContext('scheduleSessionExpiry(2000000100)',sandbox)}
+    callbacks.get(1)();
+    assert.equal(disconnects,mode==='current'?1:0);
+    if(mode==='replaced'){callbacks.get(2)();assert.equal(disconnects,1)}
+    if(mode==='receipt'){assert.equal(renders,1);assert.equal(state.setupToken,null);assert.equal(state.registrationReceipt!==null,true)}
+  });
+}
