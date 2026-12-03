@@ -89,12 +89,51 @@ test('missing existing keys never requests signature or generates replacements',
 test('expired challenge never signs',async()=>{const f=await fixture({expired:true});await assert.rejects(f.auth(f.provider,A),/Invalid login challenge/);assert.equal(f.signs(),0);});
 test('wrong connected wallet fails before challenge',async()=>{const f=await fixture();f.setWallet(B);await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,[]);});
 test('wallet switch during signature blocks login',async()=>{const f=await fixture({changeAfterSign:true});await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,['/wallet/login/challenge']);});
+for (const [code, outcome] of [[4001, 'cancelled'], [4200, 'unsupported'], [4900, 'disconnected']]) {
+  test(`a ${outcome} signature creates no session and does not prompt again`, async () => {
+    const f = await fixture();
+    const request = f.provider.request;
+    const rejection = Object.assign(new Error(outcome), { code });
+    let prompts = 0;
+    f.provider.request = async args => {
+      if (args.method !== 'personal_sign') return request(args);
+      prompts++;
+      throw rejection;
+    };
+    await assert.rejects(f.auth(f.provider, A), { code });
+    assert.equal(prompts, 1);
+    assert.equal(f.permissionRequests(), 0);
+    assert.equal(f.authorizationRequests(), 0);
+    assert.deepEqual(f.calls, ['/wallet/login/challenge']);
+  });
+}
 test('MetaMask authorization error refreshes account permission and retries once',async()=>{const f=await fixture({unauthorizedFirstSign:true});const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(f.signs(),2);assert.equal(f.permissionRequests(),1);assert.equal(f.authorizationRequests(),1);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
 test('Coinbase authorization recovery avoids unsupported permission method',async()=>{const f=await fixture({unauthorizedFirstSign:true,isMetaMask:false});const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(f.signs(),2);assert.equal(f.permissionRequests(),0);assert.equal(f.authorizationRequests(),1);});
 test('nested MetaMask 4100 error refreshes permission',async()=>{const f=await fixture({unauthorizedFirstSign:true,unauthorizedShape:'nested'});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.permissionRequests(),1);assert.equal(f.signs(),2);});
 test('MetaMask authorization message without a code refreshes permission',async()=>{const f=await fixture({unauthorizedFirstSign:true,unauthorizedShape:'message'});assert.equal((await f.auth(f.provider,A)).identity,'alice');assert.equal(f.permissionRequests(),1);assert.equal(f.signs(),2);});
 test('wallet switch during login revokes returned session',async()=>{const f=await fixture({changeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/wallet changed/i);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
 test('network switch to Era preserves existing login',async()=>{const f=await fixture({initialChain:'0x1'});assert.equal((await f.auth(f.provider,A)).identity,'alice');});
+for (const addNetwork of [false, true]) {
+  test(`declining to ${addNetwork ? 'add' : 'switch to'} Era stops sign-in before any signature`, async () => {
+    const f = await fixture({ initialChain: '0x1' });
+    const request = f.provider.request;
+    const prompts = [];
+    f.provider.request = async call => {
+      if (!call.method.startsWith('wallet_')) return request(call);
+      prompts.push(call.method);
+      if (addNetwork && call.method === 'wallet_switchEthereumChain') {
+        throw Object.assign(new Error('Unknown chain'), { code: 4902 });
+      }
+      throw Object.assign(new Error('Network request cancelled'), { code: 4001 });
+    };
+    await assert.rejects(f.auth(f.provider, A), { code: 4001 });
+    assert.deepEqual(prompts, addNetwork
+      ? ['wallet_switchEthereumChain', 'wallet_addEthereumChain']
+      : ['wallet_switchEthereumChain']);
+    assert.equal(f.signs(), 0);
+    assert.deepEqual(f.calls, []);
+  });
+}
 test('explicit creation cannot replace matched account',async()=>{const f=await fixture();await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.equal(f.signs(),0);});
 test('only explicit creation reaches setup for missing identities',async()=>{const f=await fixture({identities:[]});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/setup\/challenge/);assert.deepEqual(f.calls,['/setup/challenge']);});
 test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
