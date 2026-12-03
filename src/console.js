@@ -1222,6 +1222,10 @@ async function connectNodeSession(createAccount = false) {
     }
 
     state.walletOnly = result.walletOnly === true;
+    // A successful signed messaging login supersedes tentative registration reads.
+    state.networkRegistered = true;
+    state.registrationReadError = false;
+    state.resumePaidSetup = false;
     clearSavedRegistrationHash(wallet);
     stopRegistrationReceiptWatch();
     state.session = result.token;
