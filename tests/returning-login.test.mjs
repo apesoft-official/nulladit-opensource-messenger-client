@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,expireDuringLocalRead=false}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -40,7 +40,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
-    this.setExport('loadIdentity',async()=>missingKeys?null:{keys});
+    this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
     this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
@@ -101,8 +101,8 @@ test('wallet switch during login revokes returned session',async()=>{const f=awa
 test('network switch to Era preserves existing login',async()=>{const f=await fixture({initialChain:'0x1'});assert.equal((await f.auth(f.provider,A)).identity,'alice');});
 test('explicit creation cannot replace matched account',async()=>{const f=await fixture();await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/already has/);assert.equal(f.signs(),0);});
 test('only explicit creation reaches setup for missing identities',async()=>{const f=await fixture({identities:[]});await assert.rejects(f.auth(f.provider,A,{createAccount:true}),/setup\/challenge/);assert.deepEqual(f.calls,['/setup/challenge']);});
-test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
-test('session for different account is rejected without setup',async()=>{const f=await fixture({wrongSessionIdentity:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);});
+test('expired returned session is rejected without setup',async()=>{const f=await fixture({expiredSession:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
+test('session for different account is rejected without setup',async()=>{const f=await fixture({wrongSessionIdentity:true});await assert.rejects(f.auth(f.provider,A),/Invalid session response/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
 
 test('challenge expiring during wallet approval is never submitted',async()=>{const f=await fixture({expireDuringSign:true});await assert.rejects(f.auth(f.provider,A),/expired while awaiting wallet approval/);assert.equal(f.signs(),1);assert.deepEqual(f.calls,['/wallet/login/challenge']);});
 test('network switch during login revokes the returned session',async()=>{const f=await fixture({chainChangeAfterLogin:true});await assert.rejects(f.auth(f.provider,A),/Switch to ZKsync Era/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);});
@@ -406,3 +406,17 @@ test('obsolete setup expiration cannot disconnect an in-flight returning login',
   callbacks.get(2)();
   assert.equal(disconnects,1);
 });
+
+for (const [phantom,initialChain] of [[false,'0x144'],[true,'0x1']]) {
+  test('expired session during local identity read is revoked, phantom='+phantom, async () => {
+    const f=await fixture({identities:phantom?['alice']:['bob','alice'],initialChain,isMetaMask:!phantom,expireDuringLocalRead:true});
+    // Non-Phantom named login loads keys before signing; Phantom loads them after login.
+    if (!phantom) {
+      await assert.rejects(f.auth(f.provider,A),/expired/i);
+      assert.equal(f.signs(),0);
+    } else {
+      await assert.rejects(f.auth(f.provider,A,{phantom}),/session expired/i);
+      assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login','/wallet/logout']);
+    }
+  });
+}
