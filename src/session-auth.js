@@ -94,23 +94,27 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
       /requested account and\/or method has not been authorized/i.test(error?.message || '') ||
       /not authorized by the user/i.test(error?.data?.originalError?.message || '');
     if (!unauthorized) throw error;
+    const assertRecoveryCurrent = () => {
+      signal?.throwIfAborted();
+      if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
+        throw new Error('Signing challenge expired while restoring wallet authorization; request a fresh challenge');
+    };
+    assertRecoveryCurrent();
     if (!phantom && provider.isMetaMask === true) {
       await assertWalletContext(provider, wallet, chainId);
-      signal?.throwIfAborted();
+      assertRecoveryCurrent();
       await provider.request({
         method: 'wallet_requestPermissions',
         params: [{eth_accounts: {}}],
       });
     }
-    signal?.throwIfAborted();
+    assertRecoveryCurrent();
     const accounts = await provider.request({method:'eth_requestAccounts'});
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) {
       throw new Error('Connected wallet changed while restoring signature authorization');
     }
     await assertWalletContext(provider, wallet, chainId);
-    signal?.throwIfAborted();
-    if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
-      throw new Error('Signing challenge expired while restoring wallet authorization; request a fresh challenge');
+    assertRecoveryCurrent();
     signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
   }
   signal?.throwIfAborted();
