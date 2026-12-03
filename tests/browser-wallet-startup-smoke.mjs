@@ -335,6 +335,7 @@ await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returning
 await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet });
 if (kind !== 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'signOut' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, wallet: returningWallet, endSession: 'disconnect' });
 }
 if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
