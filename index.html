@@ -102,10 +102,11 @@ if (new URLSearchParams(location.search).get('client') === '1') {
 </script><script>
 (() => {
   const landing = document.getElementById('landing');
+  const app = document.getElementById('app');
   const trusted = () => location.origin === 'https://nulladit.org';
   function guard(event) {
     const link = event.target.closest?.('a[href]');
-    if (!link || !landing.contains(link)) return;
+    if (!link || (!landing.contains(link) && !(app.contains(link) && link.hasAttribute('data-url-check')))) return;
     if (event.type === 'auxclick' && event.button !== 1) return;
     if (!trusted()) {
       event.preventDefault();
@@ -123,6 +124,8 @@ if (new URLSearchParams(location.search).get('client') === '1') {
   document.getElementById('destination-continue').addEventListener('click', () => document.getElementById('destination-dialog').close());
   landing.addEventListener('click', guard, true);
   landing.addEventListener('auxclick', guard, true);
+  app.addEventListener('click', guard, true);
+  app.addEventListener('auxclick', guard, true);
 })();
 </script><script>
 (() => {
