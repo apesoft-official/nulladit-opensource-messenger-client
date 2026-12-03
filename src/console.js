@@ -1283,10 +1283,17 @@ async function connectNodeSession(createAccount = false) {
       state.needsRegistration = true;
       state.setupToken = result.setupToken;
       state.setupExpires = result.setupExpires;
+      if (result.setupExpires <= Math.floor(Date.now() / 1000)) {
+        throw Error('Account-setup authorization expired. Restart account setup.');
+      }
       const offer = await generateNameOffer(result.setupToken);
       if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
         await revokeSetupSession(result.setupToken);
         return;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      if (result.setupExpires <= now || offer.expires_at <= now) {
+        throw Error('Account-setup authorization or name offer expired. Restart account setup.');
       }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
