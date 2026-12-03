@@ -410,9 +410,20 @@ export async function registerTesterAccount({
   return result;
 }
 
+async function validatedSavedIdentities() {
+  const identities = await listIdentities();
+  if (!Array.isArray(identities)) throw new Error('Local identity storage unavailable');
+  for (const identity of identities) {
+    if (typeof identity !== 'string' || !/^[A-Za-z0-9_-]{3,32}$/.test(identity)) {
+      throw new Error('Local identity storage unavailable');
+    }
+  }
+  return identities;
+}
+
 // Some existing messaging accounts predate the on-chain registrar.
 export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {}) {
-  const identities = await listIdentities();
+  const identities = await validatedSavedIdentities();
   const candidates = includeWalletOnly ? [...identities, null] : identities;
   for (const identity of candidates) {
     try {
@@ -443,8 +454,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   if (phantom) await assertWalletContext(provider, wallet, signingChain);
   else await ensureEra(provider, wallet);
 
-  const savedIdentities = await listIdentities();
-  if (!Array.isArray(savedIdentities)) throw new Error('Local identity storage unavailable');
+  const savedIdentities = await validatedSavedIdentities();
   const identities = savedIdentities;
 
   // On a fresh browser, the gateway locates an existing account from the
