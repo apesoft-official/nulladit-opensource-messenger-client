@@ -447,3 +447,36 @@ for (const [networkRegistered, registrationReadError, resumePaidSetup] of [
     assert.equal(state.resumePaidSetup,false);
   });
 }
+
+ 
+// A completed login must not retain an earlier setup authorization or name screen.
+for (const [existingSetup, revocationSucceeds] of [[true,true],[true,false],[false,true]]) {
+  test('returning login clears superseded setup '+JSON.stringify([existingSetup,revocationSucceeds]), async () => {
+    const setup = 'c'.repeat(64);
+    const state = {wallet:A,walletProvider:{},session:null,authBusy:false,
+      networkRegistered:true,registrationReadError:false,resumePaidSetup:existingSetup,
+      registrationReceipt:null,setupToken:existingSetup?setup:null,
+      setupExpires:existingSetup?2000000000:null,nameOffer:existingSetup?'synthetic-offer':null,
+      needsRegistration:existingSetup,showAccountSetup:existingSetup,tab:'messages'};
+    const revocations=[], requests=[];
+    const noop=()=>{};
+    const sandbox={state,authGeneration:0,awaitingRegistrationReceipt:()=>false,
+      renderConsole:noop,authenticateWallet:async(_provider,_wallet,options)=>{
+        requests.push(options.createAccount);
+        return {needsRegistration:false,walletOnly:false,identity:'alice',token,expires:2000000000};
+      },clearSavedRegistrationHash:noop,stopRegistrationReceiptWatch:noop,
+      scheduleSessionExpiry:noop,scheduleWalletContextCheck:noop,
+      revokeSetupSession:async value=>{revocations.push(value);return revocationSucceeds;}};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(requests,[false]);
+    assert.equal(state.session,token);
+    assert.equal(state.identity,'alice');
+    assert.equal(state.setupToken,null);
+    assert.equal(state.setupExpires,null);
+    assert.equal(state.nameOffer,null);
+    assert.equal(state.needsRegistration,false);
+    assert.equal(state.showAccountSetup,false);
+    assert.deepEqual(revocations,existingSetup?[setup]:[]);
+  });
+}
