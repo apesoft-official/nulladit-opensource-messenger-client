@@ -100,13 +100,15 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
         throw new Error('Signing challenge expired while restoring wallet authorization; request a fresh challenge');
     };
     assertRecoveryCurrent();
+    await assertWalletContext(provider, wallet, chainId);
+    assertRecoveryCurrent();
     if (!phantom && provider.isMetaMask === true) {
-      await assertWalletContext(provider, wallet, chainId);
-      assertRecoveryCurrent();
       await provider.request({
         method: 'wallet_requestPermissions',
         params: [{eth_accounts: {}}],
       });
+      assertRecoveryCurrent();
+      await assertWalletContext(provider, wallet, chainId);
     }
     assertRecoveryCurrent();
     const accounts = await provider.request({method:'eth_requestAccounts'});
