@@ -78,7 +78,7 @@ function createPlayer() {
     muted = !muted;
     storage('localStorage', MUTED_KEY, String(muted));
     if (output) output.gain.value = muted ? 0 : VOLUME;
-    else for (const deck of decks) deck.muted = muted;
+    else if (playing) decks[active].muted = muted;
     sync();
   }
 

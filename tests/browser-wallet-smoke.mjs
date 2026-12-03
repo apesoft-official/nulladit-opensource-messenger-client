@@ -194,8 +194,11 @@ try{
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  await page.getByRole('button', { name: 'Mute music', exact: true }).click();
   await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
   await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Unmute music', exact: true }).click();
+  assert.ok(await page.evaluate(() => window.testSwc.gains[0].gain.value > 0 && !window.testSwc.decks[0].muted));
   await page.getByRole('button', { name: 'Mute music', exact: true }).click();
   const mutedAt = await page.evaluate(() => window.testSwc.decks[0].currentTime);
   await page.waitForFunction(start => {
