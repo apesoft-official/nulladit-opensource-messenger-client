@@ -34,7 +34,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     if(path==='/setup/challenge')return response({},403);
     throw Error('Unexpected request '+path);
   };
-  const context=vm.createContext({URL,fetch,AbortSignal,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
+  const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
     this.setExport('loadIdentity',async()=>missingKeys?null:{keys});
@@ -182,4 +182,21 @@ test('contact and messaging retries share the challenge cooldown', async () => {
   await assert.rejects(f.lookup(A), /Try again in/);
   assert.deepEqual(f.calls, ['/wallet/login/challenge']);
   assert.equal(f.signs(), 0);
+});
+
+test('Phantom requests an address-only challenge even with a saved identity', async () => {
+  const f = await fixture({ initialChain: '0x1', isMetaMask: false });
+  const request = f.provider.request;
+  f.provider.request = async call => {
+    if (call.method === 'personal_sign') {
+      assert.match(call.params[0], /^0x[0-9a-f]+$/);
+      assert.match(Buffer.from(call.params[0].slice(2), 'hex').toString('utf8'),
+        /Account: Existing account linked to this wallet/);
+    }
+    return request(call);
+  };
+  const result = await f.auth(f.provider, A, { phantom: true });
+  assert.equal(result.identity, 'alice');
+  assert.equal(result.walletOnly, false);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
 });

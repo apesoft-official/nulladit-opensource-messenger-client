@@ -1,6 +1,8 @@
-export async function assertWalletContext(provider, wallet) {
-  if (Number(await provider.request({ method: 'eth_chainId' })) !== 324) {
-    throw new Error('Switch to ZKsync Era Mainnet and retry');
+export async function assertWalletContext(provider, wallet, chainId = 324) {
+  if (Number(await provider.request({ method: 'eth_chainId' })) !== chainId) {
+    throw new Error(chainId === 1
+      ? 'Select Ethereum Mainnet in Phantom and try again'
+      : 'Switch to ZKsync Era Mainnet and retry');
   }
   if (!wallet) return;
   const accounts = await provider.request({ method: 'eth_accounts' });
