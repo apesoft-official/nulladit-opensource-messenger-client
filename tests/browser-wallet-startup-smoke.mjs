@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, wallet = Wallet.createRandom() }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, endSession = "accountsChanged", wallet = Wallet.createRandom() }) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
@@ -31,6 +31,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
+    window.testWalletEvent = (name, ...args) => events[name]?.(...args);
     window.__walletCounters = { selected: 0, wrong: 0, permissions: 0 };
     const selected = {
       isMetaMask: selectedKind === 'metamask',
@@ -271,14 +272,25 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
       const logout = page.waitForRequest('https://node.nulladit.org/wallet/logout');
-      await page.evaluate(() => window.testAccountChange());
+      const events = {
+        accountsChanged: { args: [[]], status: /Wallet account changed/ },
+        chainChanged: { args: ['0x89'], status: /Phantom left Ethereum Mainnet/ },
+        disconnect: { args: [], status: /Wallet disconnected/ },
+        signOut: { status: /Signed out/ },
+      };
+      const { args, status } = events[endSession];
+      if (endSession === 'signOut') {
+        await page.getByRole('button', { name: 'Sign out' }).click();
+      } else {
+        await page.evaluate(({ name, args }) => window.testWalletEvent(name, ...args), { name: endSession, args });
+      }
       await logout;
-      await page.getByText(/Wallet account changed/).waitFor();
+      await page.getByText(status).waitFor();
       assert.deepEqual(errors, []);
       assert.ok(gatewayAttempts.every(path => !path.startsWith('/setup/')));
       assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/')),
         ['/wallet/login/challenge', '/wallet/login', '/wallet/logout']);
-      console.log(`PASS returning account: wallet=${kind}, remembered=${remembered}, discovery=${discovery}`);
+      console.log(`PASS returning account: wallet=${kind}, remembered=${remembered}, discovery=${discovery}, endSession=${endSession}`);
       return;
     }
     await page.getByText(/Messaging sign-in incomplete:/).waitFor({ timeout: 10000 });
@@ -323,8 +335,8 @@ if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false });
   await runStartupFlow({ remembered: false, gatewayOnline: true, registered: false, handoff: true });
   await runStartupFlow({ remembered: false, wrongChain: true });
-  await runStartupFlow({ remembered: true, gatewayOnline: true, discovery: 'late-announce' });
-  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'late-injection' });
-  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated' });
+  await runStartupFlow({ remembered: true, gatewayOnline: true, discovery: 'late-announce', endSession: 'chainChanged' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'late-injection', endSession: 'disconnect' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated', endSession: 'signOut' });
   await runStartupFlow({ remembered: false, discovery: 'solana-only' });
 }
