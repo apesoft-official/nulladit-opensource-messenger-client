@@ -1676,6 +1676,7 @@ export function renderConsole() {
         ${audioGridControls()}
         <div class="sidebar-foot">
           ${statusPill('Mining paused', 'warning')}
+          ${audioGridControls()}
           <small>Experimental preview · decentralized network not live</small><button id="logout">Sign out</button>
           ${technicalSupportLink()}
         </div>

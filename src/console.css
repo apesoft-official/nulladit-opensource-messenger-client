@@ -1084,3 +1084,27 @@ body:has(.auth-page) {
 }
 .persistent-support-link:hover,
 .persistent-support-link:focus-visible { color: #c40000; }
+
+
+/* Keep the audio-response stop control reachable beside the navigation while
+   wallet extension panels cover the right side of the console. */
+.sidebar-foot .audio-grid-controls {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  margin: 12px 0;
+  text-align: left;
+}
+.sidebar-foot .audio-grid-controls .audio-grid-toggle {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px;
+  font-size: 10px;
+  letter-spacing: 0;
+  white-space: normal;
+}
+.sidebar-foot .audio-grid-controls .audio-grid-status {
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.35;
+}
