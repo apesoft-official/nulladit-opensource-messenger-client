@@ -275,6 +275,8 @@ async function authenticateSetupWallet(provider, wallet) {
     typeof result?.wallet !== 'string' ||
     !ADDRESS.test(result.wallet) ||
     result.wallet.toLowerCase() !== wallet.toLowerCase() ||
+    typeof result.messaging_registrar !== 'string' ||
+    !ADDRESS.test(result.messaging_registrar) ||
     (!Number.isInteger(result?.expires) || result.expires <= Math.floor(Date.now() / 1000))
   ) {
     if (typeof result?.token === 'string' && NONCE.test(result.token)) {
@@ -312,6 +314,7 @@ export async function generateNameOffer(setupToken) {
     typeof result?.offer_token !== 'string' ||
     !NONCE.test(result.offer_token) ||
     typeof result?.network_name !== 'string' ||
+    !/^[A-Za-z0-9 -]{3,32}$/.test(result.network_name) ||
     !Number.isInteger(result?.expires_at) ||
     result.expires_at <= Math.floor(Date.now() / 1000) ||
     result.locked !== false
