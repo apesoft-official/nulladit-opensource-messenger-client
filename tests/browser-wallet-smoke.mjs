@@ -194,10 +194,19 @@ try{
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
-  await page.getByRole('button', { name: 'Mute music', exact: true }).click();
+  const desktopViewport = page.viewportSize();
+  for (const viewport of [desktopViewport, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(() => {
+      const controls = document.querySelectorAll('#swc-music');
+      const box = controls[0]?.getBoundingClientRect();
+      return controls.length === 1 && box.width === 32 && box.height === 32 &&
+        box.y >= 0 && box.y < 20 && window.innerWidth - box.right <= 16;
+    }, undefined, { timeout: 5000 });
+  }
+  await page.setViewportSize(desktopViewport);
   await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
-  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Unmute music', exact: true }).click();
+  await page.getByRole('button', { name: 'Mute music', exact: true }).waitFor();
   assert.ok(await page.evaluate(() => window.testSwc.gains[0].gain.value > 0 && !window.testSwc.decks[0].muted));
   await page.getByRole('button', { name: 'Mute music', exact: true }).click();
   const mutedAt = await page.evaluate(() => window.testSwc.decks[0].currentTime);
@@ -210,7 +219,6 @@ try{
   }, mutedAt);
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor({timeout:6000});
-  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Unmute music', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.testSwc.decks[0].paused), false);
   await page.evaluate(() => { window.testSwc.decks[0].currentTime = 11; });
@@ -219,16 +227,16 @@ try{
   await page.getByRole('button', { name: 'Unmute music', exact: true }).click();
   assert.ok(await page.evaluate(() => window.testSwc.gains[0].gain.value > 0));
   assert.equal(await page.evaluate(() => window.testSwc.captureRequests), 0);
-  await page.getByRole('button', { name: 'Pause SWC', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.testSwc.decks[1].paused), true);
+  await page.getByRole('button', { name: 'Mute music', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.testSwc.decks[1].paused), false);
   assert.equal(await page.locator('#create-messaging-account').count(),0);
   await page.reload();
   await page.getByRole('button', { name: 'Play SWC', exact: true }).waitFor();
   assert.ok(await page.evaluate(() => window.testSwc.decks.every(deck => deck.paused)));
   await page.getByRole('button', { name: 'Play SWC', exact: true }).click();
-  await page.getByRole('button', { name: 'Pause SWC', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Unmute music', exact: true }).waitFor();
   assert.match(await page.evaluate(() => window.testSwc.decks[0].src), /02%20-%20Test\.mp3$/);
-  await page.getByRole('button', { name: 'Pause SWC', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.testSwc.gains[0].gain.value), 0);
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();

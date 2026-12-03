@@ -101,17 +101,8 @@ function createPlayer() {
     decks[1 - active].pause();
   }
 
-  async function togglePlay() {
-    if (!tracks.length || busy) return;
-    if (playing) {
-      decks[active].pause();
-      stopFade();
-      fadeAttempted = false;
-      playing = false;
-      rememberPosition();
-      sync();
-      return;
-    }
+  async function play() {
+    if (!tracks.length || busy || playing) return;
     busy = true;
     statusMessage = '';
     sync();
@@ -237,7 +228,7 @@ function createPlayer() {
       sync();
       return () => { if (update === render) update = null; };
     },
-    togglePlay,
+    play,
     toggleMute,
   };
 }
