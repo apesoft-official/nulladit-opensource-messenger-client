@@ -1,10 +1,11 @@
 const HEALTH_CHECK_TTL = 30_000;
+const VORTICAVIUM_EVIDENCE_URL = 'https://github.com/apesoft-official/nulladit-pelavium/blob/e0891e6f4faee04e1771676d555eb89615578ee6/research/CRYPTOTHERMAL-POOL-COST-HYPOTHESIS.md#prior-project-evidence-not-a-result-of-the-proposed-pool';
 let lastCheck;
 
 export const chatHistoryTransfer = `
   <div class="chat-history-transfer">
     <button type="button" class="secondary" disabled aria-describedby="chat-history-description chat-history-status">Merge chat history to another device</button>
-    <em id="chat-history-description">send message history through vorticavium wormhole to another device</em>
+    <em id="chat-history-description">send message history through <a href="${VORTICAVIUM_EVIDENCE_URL}" data-url-check>vorticavium</a> wormhole to another device</em>
     <small id="chat-history-status" role="status">Checking the connected node for Aurora Passage…</small>
   </div>`;
 
