@@ -444,3 +444,16 @@ test('unconfirmed registration receipt prevents both actions',()=>{
   assert.match(html,/disabled/);
   assert.doesNotMatch(html,/id="(?:connect-node|create-messaging-account)"/);
 });
+
+for (const busy of [false,true]) {
+  test('Phantom explicit same-address continuation preserves returning login, busy='+busy,()=>{
+    const state={walletKind:'phantom',phantomSetupAddress:A,networkRegistered:false,
+      registrationReadError:false,resumePaidSetup:false,registrationReceipt:null,
+      authBusy:busy,walletError:'Messaging sign-in incomplete: synthetic'};
+    const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {
+      state,awaitingRegistrationReceipt:()=>false,registrationFeeNotice:'Synthetic fee notice'});
+    assert.deepEqual([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]),['start-phantom-setup','connect-node']);
+    assert.match(html,/same Ethereum address/);
+    assert.equal([...html.matchAll(/<button[^>]* disabled/g)].length,busy?2:0);
+  });
+}
