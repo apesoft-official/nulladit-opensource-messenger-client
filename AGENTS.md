@@ -7,3 +7,11 @@ For every relevant engineering sweep, execute the constitution's mandatory dual-
 ## Canadian law research requirement
 
 Before relevant client, authentication, telemetry, messaging, or installer changes, read the latest `docs/legal/` Canadian-law research note. Identify the affected personal data, purpose, consent or other legal assumption, collection and retention behavior, security controls, and any interception or disclosure issue. Apply data minimization and update tests or documentation when behavior changes. Flag legal questions for qualified Canadian counsel; do not treat this note as legal approval or technical evidence. Keep public research free of private implementation details, credentials, user data, and security-sensitive operations.
+
+## Public research index
+
+When the project owner declares a new NULLADIT research project, update the
+Research section in `index.html` as part of that work. Add the project name, a
+short description, its current research or deployment status, and a link to
+public documentation when available. Check the entry and its link in the
+built homepage, then verify the entry on nulladit.org after publication.
