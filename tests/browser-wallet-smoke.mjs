@@ -167,7 +167,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
     registeredIdentity=id;
-    result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:feeExempt,session:{token:session,expires}};
+    if (!feeExempt) {
+      assert.equal(await page.evaluate(() => window.__registrationPaid && window.testReceiptStage === 'finalized'), true);
+    }
+    result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:feeExempt,
+      registration_verified:!feeExempt,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
     if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
     assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
