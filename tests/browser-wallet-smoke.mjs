@@ -33,6 +33,7 @@ page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.tex
 let offers=0, signed=0, approved=false, sent=0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
+let healthUpdates;
 let healthResponse={service:'NULLADIT',status:'experimental-local-preview'};
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
@@ -177,7 +178,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
-  else if(path==='/health')result=healthResponse;
+  else if(path==='/health')result={...healthResponse,installed_updates:healthUpdates};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
@@ -255,24 +256,55 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
       await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
-      await page.locator('#refresh-active-nodes:not([disabled])').waitFor();
+      const refresh = page.locator('#refresh-active-nodes:not([disabled])');
+      await refresh.waitFor();
+      await page.getByText('Installed update details and government-order status are unavailable.').waitFor();
+      healthUpdates = [
+        { title: 'Runtime release', version: '2.3.1', government_ordered: false },
+        { title: 'Update A', government_ordered: true, claimed_jurisdiction: 'Example jurisdiction' },
+        { title: 'Update B', government_ordered: true, claimed_jurisdiction: '<img src=x>' },
+        { title: 'Update C', government_ordered: true },
+        { title: 'Update D' },
+      ];
+      await refresh.click();
+      const updates = page.getByRole('region', { name: 'Installed updates' });
+      await updates.getByText('Version 2.3.1', { exact: true }).waitFor();
+      assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 3);
+      assert.equal(await updates.getByText('No government-order flag reported.', { exact: true }).count(), 1);
+      assert.equal(await updates.getByText('Government-order status unavailable.', { exact: true }).count(), 1);
+      for (const jurisdiction of ['Example jurisdiction', '<img src=x>', 'Unspecified']) {
+        await updates.getByText('Claimed jurisdiction: ' + jurisdiction, { exact: true }).waitFor();
+      }
+      assert.equal(await updates.locator('img').count(), 0, 'a reported jurisdiction must render as text');
+      healthUpdates = undefined;
+      await refresh.click();
+      await updates.getByText('Installed update details and government-order status are unavailable.').waitFor();
+      assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 0);
       healthResponse={service:'NULLADIT',status:'unexpected'};
-      await page.locator('#refresh-active-nodes').click();
+      await refresh.click();
       await page.getByText('Frankfurt returned an unrecognized health response.',{exact:true}).waitFor();
       healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:true,network_mode:'public'};
-      await page.locator('#refresh-active-nodes').click();
+      await refresh.click();
       await page.getByText(/Identity, enrollment and eligibility remain unverified/).waitFor();
       await page.getByText('Reports public mode; identity unverified',{exact:true}).waitFor();
       healthResponse={service:'NULLADIT',status:'experimental-local-preview',node:'a'.repeat(64),node_enabled:true,network_mode:'public'};
-      await page.locator('#refresh-active-nodes').click();
+      await refresh.click();
       await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
       assert.equal(await page.getByText('Reports public mode; identity unverified',{exact:true}).count(),0);
       healthResponse={service:'NULLADIT',node:'a'.repeat(64),node_enabled:false,network_mode:'public'};
-      await page.locator('#refresh-active-nodes').click();
+      await refresh.click();
       await page.getByText(/node runtime reports stopped/).waitFor();
       healthResponse={service:'NULLADIT',status:'experimental-local-preview'};
-      await page.locator('#refresh-active-nodes').click();
+      await refresh.click();
       await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
+    }
+    if(tab==='updates') {
+      await page.getByText(/Awaiting a verified Aurora Passage election-opening transaction/).waitFor();
+      assert.equal(await page.locator('#aurora-notice-countdown').count(), 0);
+      const results = page.getByRole('link', { name: 'Frozen candidate and Frankfurt staging results' });
+      const evidenceUrl = new URL(await results.getAttribute('href'));
+      assert.equal(evidenceUrl.hostname, 'github.com');
+      assert.equal(evidenceUrl.search, '');
     }
     if(tab==='wallet'){
       await page.locator('#read-balances').evaluate(button => button.click());
