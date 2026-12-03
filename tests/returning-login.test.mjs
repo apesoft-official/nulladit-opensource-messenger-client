@@ -363,3 +363,46 @@ for (const identities of [null, 'alice', {}, [null], [42], ['alice', {}], Array(
     });
   }
 }
+
+for (const status of [403,429]) {
+  test('rejected returning login abandons obsolete setup timer: '+status, async () => {
+    const setup='c'.repeat(64), cancelled=[], revocations=[];
+    const state={wallet:A,walletProvider:{},session:null,authBusy:false,networkRegistered:true,
+      registrationReceipt:null,setupToken:setup,setupExpires:2000000000,nameOffer:'synthetic',tab:'messages'};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:17,awaitingRegistrationReceipt:()=>false,
+      renderConsole:()=>{},authenticateWallet:async()=>{throw Object.assign(Error('Synthetic HTTP '+status),{status});},
+      clearTimeout:id=>cancelled.push(id),revokeSetupSession:async value=>revocations.push(value)};
+    vm.createContext(sandbox);
+    await vm.runInContext(connectSource+'\nconnectNodeSession(false)',sandbox);
+    assert.deepEqual(cancelled,[17]);
+    assert.equal(sandbox.sessionExpiryTimer,null);
+    assert.equal(state.setupExpires,null);
+    assert.equal(state.setupToken,null);
+    assert.equal(state.wallet,A);
+    assert.deepEqual(revocations,[setup]);
+    assert.match(state.walletError,/Messaging sign-in incomplete/);
+  });
+}
+test('obsolete setup expiration cannot disconnect an in-flight returning login', async()=>{
+  const state={wallet:A,walletProvider:{},session:null,authBusy:false,networkRegistered:true,
+    registrationReceipt:null,setupToken:'c'.repeat(64),setupExpires:2000000000,nameOffer:'synthetic',tab:'messages'};
+  let finish,disconnects=0,seq=0;
+  const callbacks=new Map();
+  const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+    awaitingRegistrationReceipt:()=>false,renderConsole:()=>{},
+    authenticateWallet:()=>new Promise(resolve=>{finish=resolve}),
+    setTimeout:fn=>{callbacks.set(++seq,fn);return seq},clearTimeout:()=>{},
+    clearSession:()=>{disconnects++;},revokeSetupSession:async()=>true,
+    clearSavedRegistrationHash:()=>{},stopRegistrationReceiptWatch:()=>{},scheduleWalletContextCheck:()=>{}};
+  vm.createContext(sandbox);
+  vm.runInContext(expiryOwnershipSource+'\n'+connectSource+'\nscheduleSessionExpiry(2000000000)',sandbox);
+  const pending=vm.runInContext('connectNodeSession(false)',sandbox);
+  callbacks.get(1)();
+  finish({needsRegistration:false,walletOnly:false,identity:'alice',token,expires:2000000100});
+  await pending;
+  assert.equal(disconnects,0);
+  assert.equal(state.session,token);
+  assert.equal(state.setupToken,null);
+  callbacks.get(2)();
+  assert.equal(disconnects,1);
+});
