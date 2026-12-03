@@ -585,3 +585,31 @@ test('returning console refuses unexpected setup authorization', async () => {
   assert.equal(state.needsRegistration,false);
   assert.match(state.walletError,/Messaging sign-in incomplete/);
 });
+
+
+// A callback belonging to a cancelled or replaced timer must never end
+// the current session. Simulate a callback already handed to the event queue.
+for (const mode of ['cancelled','replaced','current']) {
+  test('session expiry callback ownership: '+mode, () => {
+    let seq=0, disconnects=0;
+    const callbacks=new Map();
+    const state={setupToken:'synthetic',registrationReceipt:null};
+    const sandbox={state,authGeneration:0,sessionExpiryTimer:null,registrationAttempt:null,
+      renderConsole(){},clearSession(){disconnects++},
+      setTimeout(fn){callbacks.set(++seq,fn);return seq;},clearTimeout(){}};
+    vm.createContext(sandbox);
+    vm.runInContext(expirySource+'\nscheduleSessionExpiry(2000000000)',sandbox);
+    const stale=callbacks.get(1);
+    if(mode==='cancelled'){sandbox.sessionExpiryTimer=null;state.setupToken=null;}
+    if(mode==='replaced'){
+      state.setupToken=null;
+      vm.runInContext('scheduleSessionExpiry(2000000100)',sandbox);
+    }
+    stale();
+    assert.equal(disconnects,mode==='current'?1:0);
+    if(mode==='replaced'){
+      callbacks.get(2)();
+      assert.equal(disconnects,1);
+    }
+  });
+}
