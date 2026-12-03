@@ -482,6 +482,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     } catch (error) {
       // Do not interpret network, throttling or server failures as a missing account.
       if (error.status !== 403) throw error;
+      // Stop this attempt if the wallet or chain changed while a challenge was pending.
+      // Do not issue another lookup or silently switch the network back for setup.
+      await assertWalletContext(provider, wallet);
     }
   }
 
