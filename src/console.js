@@ -1201,6 +1201,11 @@ async function connectNodeSession(createAccount = false) {
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
+      // A sign-in request never authorizes account setup or name selection.
+      if (!createAccount) {
+        await revokeSetupSession(result.setupToken);
+        throw Error('Unexpected setup authorization during messaging sign-in. Retry existing account login.');
+      }
       if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
