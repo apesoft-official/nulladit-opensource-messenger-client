@@ -1226,6 +1226,14 @@ async function connectNodeSession(createAccount = false) {
     state.networkRegistered = true;
     state.registrationReadError = false;
     state.resumePaidSetup = false;
+    // A completed login supersedes any earlier setup authorization and name offer.
+    const supersededSetupToken = state.setupToken;
+    state.setupToken = null;
+    state.setupExpires = null;
+    state.nameOffer = null;
+    state.needsRegistration = false;
+    state.showAccountSetup = false;
+    if (supersededSetupToken) void revokeSetupSession(supersededSetupToken);
     clearSavedRegistrationHash(wallet);
     stopRegistrationReceiptWatch();
     state.session = result.token;
