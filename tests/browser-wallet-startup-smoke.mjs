@@ -260,9 +260,14 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         accountsChanged: { args: [[]], status: /Wallet account changed/ },
         chainChanged: { args: ['0x89'], status: /Phantom left Ethereum Mainnet/ },
         disconnect: { args: [], status: /Wallet disconnected/ },
+        signOut: { status: /Signed out/ },
       };
       const { args, status } = events[endSession];
-      await page.evaluate(({ name, args }) => window.testWalletEvent(name, ...args), { name: endSession, args });
+      if (endSession === 'signOut') {
+        await page.getByRole('button', { name: 'Sign out' }).click();
+      } else {
+        await page.evaluate(({ name, args }) => window.testWalletEvent(name, ...args), { name: endSession, args });
+      }
       await logout;
       await page.getByText(status).waitFor();
       assert.deepEqual(errors, []);
@@ -324,6 +329,6 @@ if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, wrongChain: true });
   await runStartupFlow({ remembered: true, gatewayOnline: true, discovery: 'late-announce', endSession: 'chainChanged' });
   await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'late-injection', endSession: 'disconnect' });
-  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated' });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated', endSession: 'signOut' });
   await runStartupFlow({ remembered: false, discovery: 'solana-only' });
 }
