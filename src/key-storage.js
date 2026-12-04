@@ -60,7 +60,7 @@ export async function saveIdentity(identity, keys) {
 
 // Generate outside IndexedDB. A serialized read/write transaction then
 // chooses the stored identity or creates it, without replacing existing keys.
-export async function getOrCreateIdentity(identity, generate, wallet = null) {
+export async function getOrCreateIdentity(identity, generate, wallet = null, signal) {
   if (!/^[A-Za-z0-9_-]{3,32}$/.test(identity)) throw new Error('Invalid identity');
   if (wallet !== null && !/^0x[0-9a-f]{40}$/i.test(wallet)) throw new Error('Invalid wallet');
   const owner = wallet?.toLowerCase() ?? null;
@@ -73,9 +73,11 @@ export async function getOrCreateIdentity(identity, generate, wallet = null) {
     return record;
   };
 
+  signal?.throwIfAborted();
   const existing = await loadIdentity(identity);
   if (existing) return checked(existing);
   const fresh = checked({ identity, keys: await generate(), ...(owner ? { wallet: owner } : {}) });
+  signal?.throwIfAborted();
   const db = await openDatabase();
   try {
     const record = await new Promise((resolve, reject) => {
@@ -84,11 +86,18 @@ export async function getOrCreateIdentity(identity, generate, wallet = null) {
       const request = store.get(identity);
       let selected;
       request.onsuccess = () => {
-        selected = request.result ?? fresh;
-        if (!request.result) store.add(fresh, identity);
+        if (signal?.aborted) {
+          tx.abort();
+          return;
+        }
+        selected = request.result;
+        if (selected === undefined) {
+          selected = fresh;
+          store.add(fresh, identity);
+        }
       };
       tx.oncomplete = () => resolve(selected);
-      tx.onabort = () => reject(tx.error || new Error('Storage transaction aborted'));
+      tx.onabort = () => reject(signal?.reason ?? tx.error ?? new Error('Storage transaction aborted'));
     });
     return checked(record);
   } finally {

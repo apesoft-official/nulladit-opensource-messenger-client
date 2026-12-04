@@ -43,6 +43,21 @@ try {
     const { loadIdentity } = await import('/key-storage.js');
     return loadIdentity('fresh-user');
   }), stored[0]);
+  const cancelled = await pages[0].evaluate(async wallet => {
+    const { getOrCreateIdentity, loadIdentity } = await import('/key-storage.js');
+    const controller = new AbortController();
+    try {
+      await getOrCreateIdentity('cancelled-user', async () => {
+        controller.abort();
+        return { signing: { privateKey: 'sign' }, encryption: { privateKey: 'encrypt' } };
+      }, wallet, controller.signal);
+      throw Error('Cancelled setup unexpectedly completed');
+    } catch (error) {
+      if (error.name !== 'AbortError') throw error;
+    }
+    return loadIdentity('cancelled-user');
+  }, wallet);
+  assert.equal(cancelled, null);
   const originalRace = await pages[0].evaluate(async () => {
     const { loadIdentity, saveIdentity } = await import('/key-storage.js');
     const attempts = [1, 2].map(async id => {

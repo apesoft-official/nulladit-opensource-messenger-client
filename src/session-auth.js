@@ -355,7 +355,7 @@ export async function registerTesterAccount({
   await assertWalletContext(provider, wallet);
   signal?.throwIfAborted();
   const identity = identityForName(networkName);
-  const record = await getOrCreateIdentity(identity, generateIdentity, wallet);
+  const record = await getOrCreateIdentity(identity, generateIdentity, wallet, signal);
   signal?.throwIfAborted();
 
   if (!record) {

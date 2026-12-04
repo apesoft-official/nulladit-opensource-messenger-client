@@ -82,6 +82,16 @@ export async function registrationReceiptStatus(provider, wallet, hash, { onIncl
 }
 
 export async function registerOnEra(provider, wallet, confirmQuote, signal) {
+  const locks = globalThis.navigator?.locks;
+  if (locks) {
+    return locks.request(pendingKey(wallet), { signal }, () =>
+      submitRegistration(provider, wallet, confirmQuote, signal)
+    );
+  }
+  return submitRegistration(provider, wallet, confirmQuote, signal);
+}
+
+async function submitRegistration(provider, wallet, confirmQuote, signal) {
   async function checkWallet() {
     signal?.throwIfAborted();
     const accounts = await provider.request({method:'eth_accounts'});
