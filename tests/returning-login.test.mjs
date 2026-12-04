@@ -34,10 +34,10 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     throw Error('Unexpected request '+path);
   };
   const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
-  const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','saveIdentity'],function(){
+  const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','getOrCreateIdentity'],function(){
     this.setExport('listIdentities',async()=>identities);
     this.setExport('loadIdentity',async()=>missingKeys?null:{keys});
-    this.setExport('saveIdentity',async()=>{throw Error('Unexpected key write');});
+    this.setExport('getOrCreateIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
     for(const key of ['exportPublicKeys','generateIdentity','signPayload'])this.setExport(key,()=>{throw Error('Unexpected key operation');});

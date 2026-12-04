@@ -109,20 +109,25 @@ export async function registerOnEra(provider, wallet, confirmQuote, signal) {
   }
   const lookup = registrationLookup(wallet);
   const key = pendingKey(wallet);
-  const pending = savedRegistrationHash(wallet);
-  if (await read(registrar,lookup)) {
-    if (!await read(registrar,lookup,'finalized')) {
-      if (pending) return { hash: pending };
-      throw Error('Payment recorded. Wait for finality and retry without paying again.');
+  async function existingRegistration() {
+    const pending = savedRegistrationHash(wallet);
+    if (await read(registrar,lookup)) {
+      if (!await read(registrar,lookup,'finalized')) {
+        if (pending) return { hash: pending };
+        throw Error('Payment recorded. Wait for finality and retry without paying again.');
+      }
+      return {};
     }
-    return;
+    if (pending) {
+      if (await registrationReceiptStatus(provider, wallet, pending) !== 'failed') return { hash: pending };
+      if (savedRegistrationHash(wallet) !== pending) throw Error('Registration changed. Retry account setup.');
+      localStorage.removeItem(key);
+    } else if (localStorage.getItem(key)) {
+      throw Error('Saved registration transaction could not be verified.');
+    }
   }
-  if (pending) {
-    if (await registrationReceiptStatus(provider, wallet, pending) !== 'failed') return { hash: pending };
-    localStorage.removeItem(key);
-  } else if (localStorage.getItem(key)) {
-    throw Error('Saved registration transaction could not be verified.');
-  }
+  const existing = await existingRegistration();
+  if (existing) return existing.hash ? existing : undefined;
   const exemption = await read(registrar,'0x398daa85' + word(wallet));
   if (exemption > 1n) throw Error('Invalid exemption response.');
   const fee = exemption ? 0n : await read(pricing,'0x5b9d2b61');
@@ -140,6 +145,9 @@ export async function registerOnEra(provider, wallet, confirmQuote, signal) {
   if (await read(registrar,'0x7ce91411') !== BigInt(pricing) ||
       await read(registrar,'0x61d027b3') !== BigInt(treasury) ||
       await read(pricing,'0x4ce27318') !== 10n) throw Error('Registration configuration changed. No transaction sent.');
+  // Another tab or device may have paid while the quote was open.
+  const updated = await existingRegistration();
+  if (updated) return updated.hash ? updated : undefined;
   await checkWallet();
   signal?.throwIfAborted();
   const deadline = Math.floor(Date.now()/1000) + 300;
