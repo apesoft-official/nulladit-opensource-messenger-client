@@ -43,3 +43,14 @@ test('the plain-text index lists the public repositories and every homepage rese
     assert.ok(index.includes(`[${name}](${url})`), `Missing research entry ${name}`);
   }
 });
+
+test('public NSELCBA research has a matching source link and bounded status', async () => {
+  const [html, index] = await Promise.all(['index.html', 'llms.txt'].map(read));
+  const source = 'https://github.com/apesoft-official/nulladit-pelavium/blob/main/docs/NSELCBA-COMPATIBILITY-REVIEW.md';
+  const entry = html.match(/<li id="nselcba-research">[\s\S]*?<\/li>/)?.[0];
+  assert.ok(entry?.includes('<strong>NSELCBA</strong>'));
+  assert.ok(entry.includes(`href="${source}"`));
+  assert.ok(entry.includes('production integration remain unverified'));
+  assert.ok(index.includes(`[NSELCBA](${source})`));
+  assert.ok(index.includes('production integration remain unverified'));
+});
