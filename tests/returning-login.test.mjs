@@ -22,7 +22,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     const path=url.pathname, body=JSON.parse(options.body);calls.push(path);
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
-      if(challengeResponse)return challengeResponse();
+      if(challengeResponse){const override=challengeResponse();if(override)return override;}
       if(status!==200){
         if(changeOnRejectedChallenge==='wallet')wallet=B;
         if(changeOnRejectedChallenge==='chain')chain='0x1';
@@ -699,4 +699,18 @@ test('overlapping challenge throttles preserve the longest retry deadline',async
   assert.ok(Number(error.message.match(/in (\d+) seconds/)?.[1])>=590);
   assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
   assert.equal(f.signs(),0);
+});
+
+// A concurrent challenge throttle also applies to a signed login still awaiting approval.
+test('in-flight wallet signature cannot submit login during a concurrent gateway cooldown',async()=>{
+  let requests=0;
+  const f=await fixture({challengeResponse:()=>++requests===1?null:{ok:false,status:429,headers:{get:()=> '60'}}});
+  const request=f.provider.request;
+  f.provider.request=async call=>{
+    if(call.method==='personal_sign') await assert.rejects(f.lookup(A),/429/);
+    return request(call);
+  };
+  await assert.rejects(f.auth(f.provider,A),/429/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(f.signs(),1);
 });
