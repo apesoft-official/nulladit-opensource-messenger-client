@@ -4,6 +4,10 @@
 
 A network should not require its participants to depend on one vendor's interface. NOMC is the public client development surface for independently built messenger applications, websites and client-only device installers that communicate over the same NULLADIT protocol.
 
+## Chat history research
+
+[Exact Transit and chat history](docs/EXACT-TRANSIT.md) explains NULLADIT's proposed checks for importing an authorized archive between enrolled devices.
+
 ## Developer pathways
 - Rebuild updated device installers for supported platforms from a clean public checkout.
 - Host an independent website or build a standalone application using versioned public interfaces.
