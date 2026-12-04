@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200}={}) {
+async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -22,6 +22,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
     const path=url.pathname, body=JSON.parse(options.body);calls.push(path);
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
     if(path==='/wallet/login/challenge'){
+      if(challengeResponse)return challengeResponse();
       if(status!==200){
         if(changeOnRejectedChallenge==='wallet')wallet=B;
         if(changeOnRejectedChallenge==='chain')chain='0x1';
@@ -675,3 +676,27 @@ for (const [mode,identities,phantom,initialChain] of [['saved identity',['alice'
 
 // A rate-limited signed login must not solicit another signature during the cooldown.
 test('signed login throttling prevents immediate retry challenge',async()=>{const f=await fixture({loginStatus:429});await assert.rejects(f.auth(f.provider,A),/429/);await assert.rejects(f.auth(f.provider,A),/429/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);});
+
+// A late, shorter 429 must not shorten an existing gateway cooldown.
+test('overlapping challenge throttles preserve the longest retry deadline',async()=>{
+  const pending=[];
+  let bothStarted;
+  const started=new Promise(resolve=>{bothStarted=resolve;});
+  const f=await fixture({identities:[],challengeResponse:()=>new Promise(resolve=>{
+    pending.push(resolve);
+    if(pending.length===2)bothStarted();
+  })});
+  const first=f.lookup(A).catch(error=>error);
+  const second=f.lookup(A).catch(error=>error);
+  await started;
+  const throttled=seconds=>({ok:false,status:429,headers:{get:()=>String(seconds)}});
+  pending[0](throttled(600));
+  assert.match((await first).message,/429/);
+  pending[1](throttled(1));
+  assert.match((await second).message,/429/);
+  const error=await f.lookup(A).catch(error=>error);
+  assert.equal(error.status,429);
+  assert.ok(Number(error.message.match(/in (\d+) seconds/)?.[1])>=590);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
+});
