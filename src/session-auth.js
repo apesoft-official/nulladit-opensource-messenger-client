@@ -169,7 +169,8 @@ async function post(path, body) {
   if ((isChallenge || path === '/wallet/login') && response.status === 429) {
     const retry = response.headers?.get('Retry-After')?.trim();
     const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
-    challengeRetryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
+    // An overlapping, late response must not shorten an active cooldown.
+    challengeRetryAt = Math.max(challengeRetryAt, Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000));
     throw challengeCooldown();
   }
   if (!response.ok) {
