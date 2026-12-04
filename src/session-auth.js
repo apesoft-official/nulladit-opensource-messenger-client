@@ -152,7 +152,8 @@ function challengeCooldown() {
 
 async function post(path, body) {
   const isChallenge = path.endsWith('/challenge');
-  if (isChallenge && Date.now() < challengeRetryAt) throw challengeCooldown();
+  const isLoginRequest = isChallenge || path === '/wallet/login';
+  if (isLoginRequest && Date.now() < challengeRetryAt) throw challengeCooldown();
   const url = nodeBase();
   url.pathname = path;
 
@@ -166,7 +167,7 @@ async function post(path, body) {
         signal: AbortSignal.timeout(15000),
   });
 
-  if ((isChallenge || path === '/wallet/login') && response.status === 429) {
+  if (isLoginRequest && response.status === 429) {
     const retry = response.headers?.get('Retry-After')?.trim();
     const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
     // An overlapping, late response must not shorten an active cooldown.
