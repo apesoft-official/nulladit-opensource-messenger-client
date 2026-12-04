@@ -459,10 +459,10 @@ try{
   }
   await page.evaluate(() => window.testSetReceiptStage('finalized'));
   await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
-  assert.equal(await openSession.isEnabled(), true);
+  await page.getByRole('button', {name: 'Open message session', exact: true}).waitFor();
   assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
-  await openSession.click();
+  await page.getByRole('button', {name: 'Finish account setup', exact: true}).click();
   await page.locator('#lock-setup-name').waitFor();
   await openSession.click();
   await page.getByRole('heading', { name: 'Account ready' }).waitFor();
@@ -540,6 +540,25 @@ try{
       window.dispatchEvent(new Event('online'));
     });
   }
+  // A different tab may have finished setup while this profile retained its receipt.
+  await page.evaluate(address => {
+    const registrar = '0x18918563bf8876db7951321ee5ef7318d8685706';
+    localStorage.setItem(['nulladit-registration', 324, registrar, address.toLowerCase()].join(':'), '0x'+'e'.repeat(64));
+    window.testSetReceiptStage('included');
+  }, wallet.address);
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.getByText(awaitingFinalization, {exact: true}).waitFor();
+  await page.evaluate(() => window.testSetReceiptStage('finalized'));
+  const beforeReceiptLogin = requests.length;
+  await page.getByRole('button', {name: 'Open message session', exact: true}).click();
+  await page.locator('.chat-panel').waitFor();
+  assert.deepEqual(await readDeviceKey(), original);
+  assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
+  assert.deepEqual(requests.slice(beforeReceiptLogin).filter(path => path.startsWith('/setup/') || path.startsWith('/wallet/')),
+    ['/wallet/login/challenge', '/wallet/login']);
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);

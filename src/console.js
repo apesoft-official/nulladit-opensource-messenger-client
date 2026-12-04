@@ -1224,21 +1224,21 @@ function messagingAction() {
     return '<button id="retry-registration">Retry registration check</button>';
   }
   const disabled = state.authBusy ? 'disabled' : '';
+  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   const sessionAction = state.authBusy
     ? 'Signing in…'
     : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
-      : state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Open message session';
+      : state.registrationReceipt?.status === 'confirmed' && !resumeSetup ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
-  const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   if (state.walletKind === 'phantom' && state.phantomSetupAddress) {
     return `<p>Continue with the same Ethereum address in a ZKsync Era wallet. Existing accounts can sign in. New accounts pay Apesoft through the registration contract.</p>
       <p>${registrationFeeNotice}</p><button id="start-phantom-setup">Create or finish account</button> ${open}`;
   }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
-  const label = resumeSetup ? (state.registrationReceipt?.status === 'confirmed' ? 'Use account' : 'Finish account setup') : 'Register this wallet';
+  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
-  return resumeSetup && state.networkRegistered && !state.registrationReceipt ? create + open : create;
+  return resumeSetup && state.networkRegistered ? open + create : create;
 }
 
 async function connectNodeSession(createAccount = false) {
