@@ -166,7 +166,7 @@ async function post(path, body) {
         signal: AbortSignal.timeout(15000),
   });
 
-  if (isChallenge && response.status === 429) {
+  if ((isChallenge || path === '/wallet/login') && response.status === 429) {
     const retry = response.headers?.get('Retry-After')?.trim();
     const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
     challengeRetryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
