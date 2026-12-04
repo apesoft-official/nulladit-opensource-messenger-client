@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
+async function fixture({identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144'}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return Date.now()+offset; } }
   const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
@@ -21,6 +21,8 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   const fetch=async(url, options)=>{
     const path=url.pathname, body=JSON.parse(options.body);calls.push(path);
     const response=(data,status=200)=>({ok:status===200,status,json:async()=>data});
+    const override = respondToRequest?.(path);
+    if (override) return override;
     if(path==='/wallet/login/challenge'){
       if(status!==200)return response({},status);
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
@@ -46,7 +48,7 @@ async function fixture({identities=['alice'], status=200, missingKeys=false, cha
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
+  return {advance:ms=>offset+=ms,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
@@ -186,4 +188,32 @@ test('Phantom requests an address-only challenge even with a saved identity', as
   assert.equal(result.identity, 'alice');
   assert.equal(result.walletOnly, false);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+test('a refused login followed by a throttled contact check can recover after Retry-After', async () => {
+  let rejectLogin = true;
+  let throttleNextChallenge = false;
+  const f = await fixture({
+    identities: [],
+    respondToRequest(path) {
+      if (path === '/wallet/login' && rejectLogin) {
+        rejectLogin = false;
+        throttleNextChallenge = true;
+        return {ok: false, status: 403, json: async () => ({})};
+      }
+      if (path === '/wallet/login/challenge' && throttleNextChallenge) {
+        throttleNextChallenge = false;
+        return {ok: false, status: 429, headers: new Headers({'Retry-After': '8'}), json: async () => ({})};
+      }
+    },
+  });
+  await assert.rejects(f.auth(f.provider, A), error => error.status === 403 && error.walletOnlyLoginRejected);
+  await assert.rejects(f.lookup(A), error => error.status === 429);
+  f.advance(6000);
+  await assert.rejects(f.auth(f.provider, A), error => error.status === 429);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login', '/wallet/login/challenge']);
+  assert.equal(f.signs(), 1);
+  f.advance(2100);
+  assert.equal((await f.auth(f.provider, A)).identity, 'alice');
+  assert.equal(f.signs(), 2);
 });
