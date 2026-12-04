@@ -714,3 +714,33 @@ test('in-flight wallet signature cannot submit login during a concurrent gateway
   assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
   assert.equal(f.signs(),1);
 });
+
+test('concurrent gateway cooldown before a returning-user signature prevents the prompt',async()=>{
+  let requests=0, triggered=false;
+  const f=await fixture({challengeResponse:()=>++requests===1?null:{ok:false,status:429,headers:{get:()=> '60'}}});
+  const request=f.provider.request;
+  f.provider.request=async call=>{
+    if(call.method==='eth_accounts' && f.calls.length===1 && !triggered){
+      triggered=true;
+      await assert.rejects(f.lookup(A),/429/);
+    }
+    return request(call);
+  };
+  await assert.rejects(f.auth(f.provider,A),/429/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(f.signs(),0);
+});
+test('concurrent gateway cooldown during rejected signature prevents permission recovery',async()=>{
+  let requests=0;
+  const f=await fixture({unauthorizedFirstSign:true,challengeResponse:()=>++requests===1?null:{ok:false,status:429,headers:{get:()=> '60'}}});
+  const request=f.provider.request;
+  f.provider.request=async call=>{
+    if(call.method==='personal_sign' && f.signs()===0) await assert.rejects(f.lookup(A),/429/);
+    return request(call);
+  };
+  await assert.rejects(f.auth(f.provider,A),/429/);
+  assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login/challenge']);
+  assert.equal(f.signs(),1);
+  assert.equal(f.permissionRequests(),0);
+  assert.equal(f.authorizationRequests(),0);
+});
