@@ -1,0 +1,20 @@
+# NULLADIT
+
+> NULLADIT is an encrypted messaging project by Apesoft Canada. The project publishes its messenger client source, a reference for verified deployed encryption, and experimental cryptography research.
+
+## Official resources
+
+- [Official NULLADIT site](https://nulladit.org/): Browser messenger entry point, documentation, research and current installer status.
+- [NOMC — NULLADIT Open Source Messenger Client](https://github.com/apesoft-official/nulladit-opensource-messenger-client): Public client source, build instructions and compatibility documentation.
+- [NODSEL — NULLADIT Deployed Open Source Encryption Logic](https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic): Designated reference for deployed encryption. Check the evidence for the exact release before attributing any protection to it.
+- [NULLADIT whitepaper](https://nulladit.org/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf): Dated architecture and governance overview.
+- [NULLADIT Constitution](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/CONSTITUTION.md): Public client engineering and release rules.
+- [NULLADIT architecture and preview status](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/ARCHITECTURE.md): Public architecture reference.
+
+## Public research
+
+- [PELAVIUM](https://github.com/apesoft-official/nulladit-pelavium): Experimental research into messaging metadata privacy, encrypted envelopes and cover traffic. The proposed shielded pool remains experimental.
+- [VESTIGIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md): Proposed privacy-preserving evidence and accountability research. Production authority remains unverified.
+- [INVICTAVIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/INVICTAVIUM.md): Post-quantum account and messaging research. Production integration remains unverified.
+- [VORTICAVIUM](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/VORTICAVIUM.md): Experimental research into private message-history transfer between authorized devices.
+- [Nonce Hypothesis](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md): Theoretical model with reproducible simulations that test its implementation.
