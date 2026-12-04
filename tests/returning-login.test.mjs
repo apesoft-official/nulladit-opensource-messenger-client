@@ -672,3 +672,6 @@ for (const [mode,identities,phantom,initialChain] of [['saved identity',['alice'
     });
   }
 }
+
+// A rate-limited signed login must not solicit another signature during the cooldown.
+test('signed login throttling prevents immediate retry challenge',async()=>{const f=await fixture({loginStatus:429});await assert.rejects(f.auth(f.provider,A),/429/);await assert.rejects(f.auth(f.provider,A),/429/);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);});
