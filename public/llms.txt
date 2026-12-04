@@ -18,3 +18,4 @@
 - [INVICTAVIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/INVICTAVIUM.md): Post-quantum account and messaging research. Production integration remains unverified.
 - [VORTICAVIUM](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/VORTICAVIUM.md): Experimental research into private message-history transfer between authorized devices.
 - [Nonce Hypothesis](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md): Theoretical model with reproducible simulations that test its implementation.
+- [NSELCBA](https://github.com/apesoft-official/nulladit-pelavium/blob/main/docs/NSELCBA-COMPATIBILITY-REVIEW.md): Research into voluntary node-service exchange attestations. Standalone deployment reconciled by project CI; independent review and production integration remain unverified. Not a legal classification or mining authorization.
