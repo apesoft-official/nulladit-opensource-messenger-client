@@ -73,7 +73,7 @@ export function signOnEra(provider, wallet, message, expires, signal) {
   return signWalletMessage(provider, wallet, message, expires, CHAIN_ID, signal);
 }
 
-async function signWalletMessage(provider, wallet, message, expires, chainId, signal) {
+async function signWalletMessage(provider, wallet, message, expires, chainId, signal, beforePrompt) {
   // Never change the signing context after the server issues the challenge.
   const phantom = chainId === PHANTOM_SIGN_IN_CHAIN_ID;
   const payload = phantom
@@ -84,6 +84,7 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
   signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired; request a fresh challenge');
+  beforePrompt?.();
   let signature;
   try {
     signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
@@ -96,6 +97,7 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
     if (!unauthorized) throw error;
     const assertRecoveryCurrent = () => {
       signal?.throwIfAborted();
+      beforePrompt?.();
       if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
         throw new Error('Signing challenge expired while restoring wallet authorization; request a fresh challenge');
     };
@@ -544,7 +546,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
-  const signature = await signWalletMessage(provider, wallet, challenge.message, challenge.expires, signingChain);
+  const signature = await signWalletMessage(provider, wallet, challenge.message, challenge.expires, signingChain, undefined, () => {
+    if (Date.now() < challengeRetryAt) throw challengeCooldown();
+  });
 
   const session = await post('/wallet/login', {
     ...(byWallet ? {} : {identity: selected}),
