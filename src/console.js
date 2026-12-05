@@ -1297,8 +1297,13 @@ async function connectNodeSession(createAccount = false) {
   state.walletError = '';
   state.phantomSetupAddress = null;
   renderConsole();
+  let requestingName = false;
   try {
-    const result = await authenticateWallet(provider, wallet, { createAccount, phantom });
+    const resumeName = createAccount && state.setupToken && !state.nameOffer &&
+      state.setupExpires > Math.floor(Date.now() / 1000);
+    const result = resumeName
+      ? { needsRegistration: true, setupToken: state.setupToken, setupExpires: state.setupExpires }
+      : await authenticateWallet(provider, wallet, { createAccount, phantom });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -1307,7 +1312,7 @@ async function connectNodeSession(createAccount = false) {
         await revokeSetupSession(result.setupToken);
         throw Error('Unexpected setup authorization during messaging sign-in. Retry existing account login.');
       }
-      if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
+      if (!resumeName && (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase())) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
       }
@@ -1321,7 +1326,9 @@ async function connectNodeSession(createAccount = false) {
       if (result.setupExpires <= Math.floor(Date.now() / 1000)) {
         throw Error('Account-setup authorization expired. Restart account setup.');
       }
+      requestingName = true;
       const offer = await generateNameOffer(result.setupToken);
+      requestingName = false;
       if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
         await revokeSetupSession(result.setupToken);
         return;
@@ -1364,6 +1371,11 @@ async function connectNodeSession(createAccount = false) {
 
   } catch (error) {
     if (attempt !== authGeneration) return;
+    if (requestingName && error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+      if (sessionExpiryTimer == null) scheduleSessionExpiry(state.setupExpires);
+      state.walletError = 'Account creation incomplete: ' + error.message + '. Retry registration to load your name.';
+      return;
+    }
     const setupToken = state.setupToken;
     state.setupToken = null;
     if (state.setupExpires != null && sessionExpiryTimer != null) {
@@ -1736,6 +1748,10 @@ export function renderConsole() {
           if (attempt !== authGeneration) return;
           state.walletError =
             error?.message || 'Name generation failed.';
+          if (error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+            renderConsole();
+            return;
+          }
           await clearSession(state.walletError);
         }
       });

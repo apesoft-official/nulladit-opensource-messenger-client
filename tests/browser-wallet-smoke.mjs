@@ -63,6 +63,7 @@ page.on('response',r=>{
 });
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let throttleFirstNameOffer = true;
 let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
@@ -190,7 +191,19 @@ await page.route('https://node.nulladit.org/**',async route=>{
     result={token,wallet:wallet.address,expires:expireNextSetup ? expires-112 : expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};
     expireNextSetup = false;
   }
-  else if(path==='/setup/name'){offers++;result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};}
+  else if(path==='/setup/name'){
+    if (throttleFirstNameOffer) {
+      throttleFirstNameOffer = false;
+      return route.fulfill({status:429,json:{},headers:{
+        'Access-Control-Allow-Origin':'http://127.0.0.1:4173',
+        'Access-Control-Allow-Credentials':'true',
+        'Access-Control-Expose-Headers':'Retry-After',
+        'Retry-After':'3',
+      }});
+    }
+    offers++;
+    result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};
+  }
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
     const message=['NULLADIT — Permanent Account Name Request','Action: Permanently reserve the displayed NULLADIT name','Purpose: Attach this permanent public network name to your NULLADIT account.','What this approves: The exact account and name shown below become permanently bound to this wallet.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.','Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.','Origin: https://nulladit.org','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Network: ZKsync Era Mainnet (Chain ID: 324)','Offer token (one-time request ID; not a payment): '+body.offer_token].join('\n');
@@ -363,7 +376,24 @@ try{
   assert.ok(requests.slice(beforeRejectedLogin).includes('/wallet/login/challenge'));
   assert.ok(!requests.slice(beforeRejectedLogin).some(path=>path.startsWith('/setup/') || path==='/wallet/login'));
   assert.equal(signed,0,'rejected returning login does not sign or enter setup');
-  await page.getByRole('button',{name:'Register this wallet'}).click();
+  if (kind === 'metamask') await page.setViewportSize({width:390,height:844});
+  const beforeSetup = requests.length;
+  const register = page.getByRole('button',{name:'Register this wallet',exact:true});
+  await register.click();
+  await page.getByText(/Account creation incomplete:.*429/).waitFor();
+  assert.equal(await page.locator('#generate-setup-name').count(), 0);
+  const retryReadyAt = Date.now() + 3100;
+  await register.click();
+  await page.getByText(/Account creation incomplete:.*429/).waitFor();
+  assert.deepEqual(requests.slice(beforeSetup).filter(path=>path.startsWith('/setup/')),
+    ['/setup/challenge','/setup/authenticate','/setup/name']);
+  await page.waitForFunction(deadline => Date.now() >= deadline, retryReadyAt);
+  await register.click();
+  await page.getByRole('heading',{name:'Cedar Loon 4828'}).waitFor({timeout:5000});
+  assert.equal(signed,1);
+  assert.deepEqual(requests.slice(beforeSetup).filter(path=>path.startsWith('/setup/')),
+    ['/setup/challenge','/setup/authenticate','/setup/name','/setup/name']);
+  assert.equal(await page.evaluate(()=>window.testPaymentRequests),0);
   await page.locator('#generate-setup-name').click();
   await page.getByRole('heading',{name:'Cedar Loon 4829'}).waitFor();
   await page.locator('#lock-setup-name').click();
