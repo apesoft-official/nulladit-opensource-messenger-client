@@ -3,6 +3,9 @@ import { Wallet, verifyMessage } from 'ethers';
 import assert from 'node:assert/strict';
 const kind=process.env.NULLADIT_TEST_WALLET||'metamask';
 assert.ok(['metamask','coinbase'].includes(kind));
+const feeExempt = process.env.NULLADIT_TEST_PAID_REGISTRATION !== '1';
+const feeWei = feeExempt ? 0n : 10n ** 16n;
+const feeLabel = feeExempt ? 'US$0.00 · fee-exempt (0.0 ETH)' : 'US$10.00 (0.01 ETH)';
 const wallet=Wallet.createRandom();
 const other=Wallet.createRandom();
 const browser=await chromium.launch({headless:true});
@@ -28,7 +31,36 @@ for (let offset = 44; offset < soundtrack.length; offset += 2) {
 }
 await page.route('**/music/swc/playlist.json', route => route.fulfill({ json: ['01 - Test.mp3', '02 - Test.mp3'] }));
 await page.route('**/music/swc/*.mp3', route => route.fulfill({ contentType: 'audio/wav', body: soundtrack }));
-page.on('requestfailed',r=>console.error('Request failed',new URL(r.url()).pathname,r.failure()?.errorText));
+// Keep CI diagnostic labels fixed: never emit arbitrary URLs, query strings, request bodies or identifiers.
+function diagnosticClass(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.origin === 'http://127.0.0.1:4173') {
+      if (u.pathname === '/') return 'fixture-page';
+      if (u.pathname === '/music/swc/playlist.json') return 'fixture-playlist';
+      if (u.pathname.startsWith('/music/swc/')) return 'fixture-audio';
+      return 'fixture-static';
+    }
+    if (u.origin === 'https://node.nulladit.org') {
+      const routes = ['/setup/challenge','/setup/authenticate','/setup/name','/setup/register','/wallet/login/challenge','/wallet/login','/contacts','/submit','/inbox','/health'];
+      return routes.includes(u.pathname) ? `fixture-gateway:${u.pathname}` : 'fixture-gateway:other';
+    }
+    if (u.origin === 'https://api.coinbase.com') return 'fixture-price';
+  } catch {}
+  return 'other-resource';
+}
+for (const [url,label] of [
+  ['http://127.0.0.1:4173/?token=secret','fixture-page'],
+  ['https://node.nulladit.org/contacts?wallet=secret','fixture-gateway:/contacts'],
+  ['https://node.nulladit.org/secret-id','fixture-gateway:other'],
+  ['https://example.invalid/secret','other-resource'],
+  ['not-a-url','other-resource'],
+  ['http://127.0.0.1:4173/music/swc/secret.mp3','fixture-audio']
+]) assert.equal(diagnosticClass(url),label);
+page.on('requestfailed',r=>console.error('Request failed',diagnosticClass(r.url()),r.resourceType()));
+page.on('response',r=>{
+  if(r.status() >= 400) console.error('HTTP diagnostic',r.status(),diagnosticClass(r.url()),r.request().resourceType());
+});
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
@@ -45,7 +77,7 @@ await page.exposeFunction('testSign',async(message,address)=>{
   }
   signed++; return wallet.signMessage(message);
 });
-await page.addInitScript(({address,other,kind})=>{
+await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
   const events={}; let account=other, chain='0x1'; window.__registrationPaid=sessionStorage.getItem("test-paid")==="yes"; window.__permissionRequests=0;
   window.testReceiptStage = sessionStorage.getItem('test-receipt-stage') || 'pending';
   window.testSetReceiptStage = stage => {
@@ -85,10 +117,14 @@ await page.addInitScript(({address,other,kind})=>{
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
       const registered = window.__registrationPaid && (params[1]==='latest' || window.testReceiptStage==='finalized');
-      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registered?'0x1':'0x0','0x398daa85':'0x1'};
+      const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registered?'0x1':'0x0','0x398daa85':feeExempt?'0x1':'0x0'};
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
-    if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5' && params[0].data.slice(0,10)==='0x4ce27318') return '0x'+(10n).toString(16).padStart(64,'0');
+    if(method==='eth_call' && params[0].to.toLowerCase()==='0xdebbc5932516c6fc083b2f2b8aad823402f148b5') {
+      const prices = { '0x4ce27318': 10n, '0x5b9d2b61': BigInt(feeWei) };
+      const price = prices[params[0].data.slice(0,10)];
+      if (price !== undefined) return '0x' + price.toString(16).padStart(64,'0');
+    }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x332a8e2cee5398d52616fcabf87966010c5a7a82') {
       const selector=params[0].data.slice(0,10);
       if(selector==='0x95d89b41') return '0x'+(32n).toString(16).padStart(64,'0')+(6n).toString(16).padStart(64,'0')+'4e554c4c3232'.padEnd(64,'0');
@@ -139,7 +175,7 @@ await page.addInitScript(({address,other,kind})=>{
   window.SpeechSynthesisUtterance = class {
     constructor(text) { this.text = text; }
   };
-},{address:wallet.address,other:other.address,kind});
+},{address:wallet.address,other:other.address,kind,feeExempt,feeWei:feeWei.toString()});
 await page.route('https://node.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'content-type'}});return;}
@@ -160,7 +196,11 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
     registeredIdentity=id;
-    result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:true,session:{token:session,expires}};
+    if (!feeExempt) {
+      assert.equal(await page.evaluate(() => window.__registrationPaid && window.testReceiptStage === 'finalized'), true);
+    }
+    result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:feeExempt,
+      registration_verified:!feeExempt,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
     if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
     assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
@@ -187,6 +227,11 @@ await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.
 }));
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
+  assert.deepEqual(await page.evaluate(async () => ({
+    walletChoice: localStorage.getItem('nulladit.wallet-kind'),
+    paymentState: sessionStorage.getItem('test-paid'),
+    hasDeviceKeys: (await indexedDB.databases()).some(db => db.name === 'nulladit-preview-identity-v1'),
+  })), { walletChoice: null, paymentState: null, hasDeviceKeys: false });
   assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
@@ -313,7 +358,7 @@ try{
   await paymentReview.waitFor();
   await paymentReview.getByText('Register one NULLADIT messaging account',{exact:true}).waitFor();
   await paymentReview.getByText('ZKsync Era Mainnet · Chain ID 324',{exact:true}).waitFor();
-  await paymentReview.getByText('US$0.00 · fee-exempt (0.0 ETH)',{exact:true}).waitFor();
+  await paymentReview.getByText(feeLabel,{exact:true}).waitFor();
   await paymentReview.getByText('Official NULLADIT Messaging Registration smart contract (wallet recipient)',{exact:true}).waitFor();
   await paymentReview.getByText('0x18918563bf8876db7951321ee5ef7318d8685706',{exact:true}).waitFor();
   await paymentReview.getByText('0x36d65a0c504ff318be9ee6c04531d2ebc8217906',{exact:true}).waitFor();
@@ -418,7 +463,8 @@ try{
   const registrationTransaction=await page.evaluate(()=>({paid:window.__registrationPaid,transaction:window.__registrationTransaction}));
   assert.equal(registrationTransaction.paid,true);
   assert.equal(registrationTransaction.transaction.to.toLowerCase(),'0x18918563bf8876db7951321ee5ef7318d8685706');
-  assert.equal(BigInt(registrationTransaction.transaction.value),0n);
+  assert.equal(BigInt(registrationTransaction.transaction.value),feeWei);
+  assert.equal(BigInt('0x' + registrationTransaction.transaction.data.slice(10, 74)), feeWei);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
   await page.evaluate(() => window.testSetReceiptStage('included'));
   await page.getByText(awaitingFinalization, { exact: true }).waitFor();
@@ -553,5 +599,5 @@ try{
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('Browser wallet signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed');
+  console.log(`Browser wallet (${kind}, ${feeExempt ? 'fee-exempt' : 'paid'}) signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed`);
 }catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
