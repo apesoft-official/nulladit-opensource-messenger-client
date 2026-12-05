@@ -303,7 +303,7 @@ for (const [networkRegistered, registrationReadError, resumePaidSetup] of [
   });
 }
 
- 
+
 // A completed login must not retain an earlier setup authorization or name screen.
 for (const [existingSetup, revocationSucceeds] of [[true,true],[true,false],[false,true]]) {
   test('returning login clears superseded setup '+JSON.stringify([existingSetup,revocationSucceeds]), async () => {

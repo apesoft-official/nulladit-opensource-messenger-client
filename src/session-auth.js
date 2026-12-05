@@ -394,12 +394,6 @@ export async function registerTesterAccount({
   const record = await getOrCreateIdentity(identity, generateIdentity, wallet, signal);
   signal?.throwIfAborted();
 
-  if (!record) {
-    const keys = await generateIdentity();
-    await saveIdentity(identity, keys);
-    record = await loadIdentity(identity);
-  }
-
   if (!record?.keys?.signing?.privateKey) {
     throw new Error('Local device keys unavailable');
   }
