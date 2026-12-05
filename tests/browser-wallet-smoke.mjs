@@ -63,6 +63,7 @@ page.on('response',r=>{
 });
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
@@ -213,7 +214,19 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }else if(path==='/contacts'){
     assert.equal(body.session_token,session);
     if(body.signed){assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
-    else result={identity:registeredIdentity,contacts:[]};
+    else {
+      approvalReads++;
+      if (throttleApprovalRead) {
+        throttleApprovalRead = false;
+        return route.fulfill({status:429,json:{},headers:{
+          'Access-Control-Allow-Origin':'http://127.0.0.1:4173',
+          'Access-Control-Allow-Credentials':'true',
+          'Access-Control-Expose-Headers':'Retry-After',
+          'Retry-After':'60',
+        }});
+      }
+      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:true}]:[]};
+    }
   }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
@@ -542,6 +555,7 @@ try{
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
   await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  await page.getByText('test-recipient · Added you back',{exact:true}).waitFor();
   await page.locator('[data-tab=messages]').click();
   await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
@@ -571,13 +585,25 @@ try{
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
+  await page.getByText('Network session active',{exact:true}).waitFor();
+  const beforeApprovalRead = approvalReads;
+  throttleApprovalRead = true;
   await page.locator('[data-tab=contacts]').click();
+  const throttleNotice = page.getByText('Contact approvals are rate-limited. Wait before refreshing.', {exact:true});
+  await throttleNotice.waitFor();
+  assert.equal(await page.locator('.contact-panel strong').textContent(), original.identity);
+  await page.locator('#show-key').click();
+  await page.getByText(original.key,{exact:true}).waitFor();
+  await page.locator('#refresh-approvals').click();
+  assert.equal(approvalReads, beforeApprovalRead + 1);
   assert.equal(await page.locator('#withdraw-contact').count(),1,'approved contact restored after reload');
   await page.locator('[data-tab=wallet]').evaluate(button => button.click());
   await page.getByText(/Era block 4660|NULL22 contract identity could not be verified/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
   assert.equal(signed,6,'one login challenge signature is added on return');
   await page.locator('[data-tab=contacts]').evaluate(button => button.click());
+  await throttleNotice.waitFor();
+  assert.equal(approvalReads, beforeApprovalRead + 1, 'returning to Contacts must not retry during cooldown');
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();

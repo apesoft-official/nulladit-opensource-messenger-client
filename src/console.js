@@ -65,6 +65,7 @@ const state = {
   accountSnapshot: null,
   accountSnapshotBusy: false,
   accountSnapshotError: '',
+  contactApprovals: null,
   sessionWallet: null,
   identity: null,
   sessionExpires: null,
@@ -154,32 +155,56 @@ function contactWhitelistView() {
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
-async function refreshApprovals() {
+function showApprovals() {
   const output = document.querySelector('#approval-status');
-  if (!output || !state.session) return;
+  const button = document.querySelector('#refresh-approvals');
+  const approvals = state.contactApprovals;
+  if (!output || !button || approvals?.token !== state.session) return;
+  button.disabled = approvals.pending;
+  const rows = approvals.contacts?.map(contact => {
+    const row = document.createElement('p');
+    const status = contact.mutual === true ? 'Added you back' :
+      contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
+    row.textContent = contact.identity + ' · ' + status;
+    return row;
+  });
+  if (rows?.length && !approvals.message) output.replaceChildren(...rows);
+  else output.textContent = approvals.message || 'No saved messaging contacts.';
+}
+
+async function refreshApprovals() {
   const token = state.session;
   const identity = state.identity;
+  if (!token || state.sessionExpires * 1000 <= Date.now()) return;
+  const previous = state.contactApprovals;
+  if (previous?.token === token && (previous.pending || previous.retryAt > Date.now())) return;
+
+  const approvals = { token, pending: true, message: 'Checking approvals…' };
+  state.contactApprovals = approvals;
+  showApprovals();
   try {
     const response = await fetch(new URL('/contacts', nodeBase()), {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({session_token: token}), credentials: 'include',
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
     });
+    if (response.status === 429) {
+      const retry = response.headers.get('Retry-After')?.trim();
+      const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      approvals.retryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
+      approvals.message = 'Contact approvals are rate-limited. Wait before refreshing.';
+      return;
+    }
     if (!response.ok) throw Error();
     const result = await response.json();
     if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
-    if (!output.isConnected || token !== state.session) return;
-    const rows = result.contacts.map(contact => {
-      const row = document.createElement('p');
-      const status = contact.mutual === true ? 'Added you back' :
-        contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
-      row.textContent = contact.identity + ' · ' + status;
-      return row;
-    });
-    output.replaceChildren(...rows);
-    if (!rows.length) output.textContent = 'No saved messaging contacts.';
+    approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
+    approvals.message = '';
   } catch {
-    if (output.isConnected && token === state.session) output.textContent = 'Approval status unavailable. Refresh to retry.';
+    approvals.message = 'Approval status unavailable. Refresh to retry.';
+  } finally {
+    approvals.pending = false;
+    if (state.session === token && state.sessionExpires * 1000 > Date.now()) showApprovals();
   }
 }
 
@@ -946,6 +971,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.networkRegistered = null;
   state.resumePaidSetup = false;
   state.accountSnapshot = null;
+  state.contactApprovals = null;
   state.identity = null;
   state.sessionExpires = null;
   state.ageConfirmed = false;
@@ -1531,9 +1557,12 @@ function bind() {
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
     document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
-    void refreshApprovals();
+    if (state.contactApprovals?.token === state.session) showApprovals();
+    else void refreshApprovals();
   }
-  if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
+  if (state.session && (!state.walletOnly || state.tab === 'contacts')) {
+    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
+  }
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {
