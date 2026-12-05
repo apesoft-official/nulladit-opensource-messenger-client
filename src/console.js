@@ -1150,7 +1150,11 @@ async function connectBrowserWallet() {
       await connectNodeSession();
       return;
     }
-    await checkRegistrationStatus();
+    // Automatic sign-in performs its own gateway account lookup. The
+    // registration read must not spend a login challenge before that attempt.
+    await checkRegistrationStatus({
+      lookupGateway: manualMetaMaskSignIn || Boolean(savedRegistrationHash(wallet)),
+    });
     if (attempt !== authGeneration) return;
     const savedHash = savedRegistrationHash(wallet);
     if (savedHash) {
@@ -1185,7 +1189,7 @@ async function connectBrowserWallet() {
   }
 }
 
-async function checkRegistrationStatus() {
+async function checkRegistrationStatus({lookupGateway = true} = {}) {
   const wallet = state.wallet, generation = authGeneration;
   state.networkRegistered = null;
   state.registrationReadError = false;
@@ -1200,6 +1204,11 @@ async function checkRegistrationStatus() {
   if (chainRegistered) {
     state.networkRegistered = true;
     rememberSignedTransaction();
+    return;
+  }
+  if (!lookupGateway) {
+    state.networkRegistered = chainReadFailed ? null : false;
+    state.registrationReadError = chainReadFailed;
     return;
   }
   try {
@@ -1351,6 +1360,9 @@ async function connectNodeSession(createAccount = false) {
         error?.walletOnlyLoginRejected)) {
       // Generic login rejection does not establish that a wallet lacks a name.
       state.resumePaidSetup = state.registrationReceipt?.status === 'confirmed';
+    }
+    if (!createAccount && error?.status === 429 && state.networkRegistered !== true) {
+      state.registrationReadError = true;
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
