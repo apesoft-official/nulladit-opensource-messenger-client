@@ -65,6 +65,7 @@ const state = {
   accountSnapshot: null,
   accountSnapshotBusy: false,
   accountSnapshotError: '',
+  contactApprovals: null,
   sessionWallet: null,
   identity: null,
   sessionExpires: null,
@@ -154,32 +155,56 @@ function contactWhitelistView() {
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
-async function refreshApprovals() {
+function showApprovals() {
   const output = document.querySelector('#approval-status');
-  if (!output || !state.session) return;
+  const button = document.querySelector('#refresh-approvals');
+  const approvals = state.contactApprovals;
+  if (!output || !button || approvals?.token !== state.session) return;
+  button.disabled = approvals.pending;
+  const rows = approvals.contacts?.map(contact => {
+    const row = document.createElement('p');
+    const status = contact.mutual === true ? 'Added you back' :
+      contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
+    row.textContent = contact.identity + ' · ' + status;
+    return row;
+  });
+  if (rows?.length && !approvals.message) output.replaceChildren(...rows);
+  else output.textContent = approvals.message || 'No saved messaging contacts.';
+}
+
+async function refreshApprovals() {
   const token = state.session;
   const identity = state.identity;
+  if (!token || state.sessionExpires * 1000 <= Date.now()) return;
+  const previous = state.contactApprovals;
+  if (previous?.token === token && (previous.pending || previous.retryAt > Date.now())) return;
+
+  const approvals = { token, pending: true, message: 'Checking approvals…' };
+  state.contactApprovals = approvals;
+  showApprovals();
   try {
     const response = await fetch(new URL('/contacts', nodeBase()), {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({session_token: token}), credentials: 'include',
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
     });
+    if (response.status === 429) {
+      const retry = response.headers.get('Retry-After')?.trim();
+      const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      approvals.retryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
+      approvals.message = 'Contact approvals are rate-limited. Wait before refreshing.';
+      return;
+    }
     if (!response.ok) throw Error();
     const result = await response.json();
     if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
-    if (!output.isConnected || token !== state.session) return;
-    const rows = result.contacts.map(contact => {
-      const row = document.createElement('p');
-      const status = contact.mutual === true ? 'Added you back' :
-        contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
-      row.textContent = contact.identity + ' · ' + status;
-      return row;
-    });
-    output.replaceChildren(...rows);
-    if (!rows.length) output.textContent = 'No saved messaging contacts.';
+    approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
+    approvals.message = '';
   } catch {
-    if (output.isConnected && token === state.session) output.textContent = 'Approval status unavailable. Refresh to retry.';
+    approvals.message = 'Approval status unavailable. Refresh to retry.';
+  } finally {
+    approvals.pending = false;
+    if (state.session === token && state.sessionExpires * 1000 > Date.now()) showApprovals();
   }
 }
 
@@ -946,6 +971,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.networkRegistered = null;
   state.resumePaidSetup = false;
   state.accountSnapshot = null;
+  state.contactApprovals = null;
   state.identity = null;
   state.sessionExpires = null;
   state.ageConfirmed = false;
@@ -1150,7 +1176,11 @@ async function connectBrowserWallet() {
       await connectNodeSession();
       return;
     }
-    await checkRegistrationStatus();
+    // Automatic sign-in performs its own gateway account lookup. The
+    // registration read must not spend a login challenge before that attempt.
+    await checkRegistrationStatus({
+      lookupGateway: manualMetaMaskSignIn || Boolean(savedRegistrationHash(wallet)),
+    });
     if (attempt !== authGeneration) return;
     const savedHash = savedRegistrationHash(wallet);
     if (savedHash) {
@@ -1185,7 +1215,7 @@ async function connectBrowserWallet() {
   }
 }
 
-async function checkRegistrationStatus() {
+async function checkRegistrationStatus({lookupGateway = true} = {}) {
   const wallet = state.wallet, generation = authGeneration;
   state.networkRegistered = null;
   state.registrationReadError = false;
@@ -1200,6 +1230,11 @@ async function checkRegistrationStatus() {
   if (chainRegistered) {
     state.networkRegistered = true;
     rememberSignedTransaction();
+    return;
+  }
+  if (!lookupGateway) {
+    state.networkRegistered = chainReadFailed ? null : false;
+    state.registrationReadError = chainReadFailed;
     return;
   }
   try {
@@ -1262,8 +1297,13 @@ async function connectNodeSession(createAccount = false) {
   state.walletError = '';
   state.phantomSetupAddress = null;
   renderConsole();
+  let requestingName = false;
   try {
-    const result = await authenticateWallet(provider, wallet, { createAccount, phantom });
+    const resumeName = createAccount && state.setupToken && !state.nameOffer &&
+      state.setupExpires > Math.floor(Date.now() / 1000);
+    const result = resumeName
+      ? { needsRegistration: true, setupToken: state.setupToken, setupExpires: state.setupExpires }
+      : await authenticateWallet(provider, wallet, { createAccount, phantom });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -1272,7 +1312,7 @@ async function connectNodeSession(createAccount = false) {
         await revokeSetupSession(result.setupToken);
         throw Error('Unexpected setup authorization during messaging sign-in. Retry existing account login.');
       }
-      if (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase()) {
+      if (!resumeName && (!registrar || result.messagingRegistrar?.toLowerCase() !== registrar.toLowerCase())) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
       }
@@ -1286,7 +1326,9 @@ async function connectNodeSession(createAccount = false) {
       if (result.setupExpires <= Math.floor(Date.now() / 1000)) {
         throw Error('Account-setup authorization expired. Restart account setup.');
       }
+      requestingName = true;
       const offer = await generateNameOffer(result.setupToken);
+      requestingName = false;
       if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
         await revokeSetupSession(result.setupToken);
         return;
@@ -1329,6 +1371,11 @@ async function connectNodeSession(createAccount = false) {
 
   } catch (error) {
     if (attempt !== authGeneration) return;
+    if (requestingName && error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+      if (sessionExpiryTimer == null) scheduleSessionExpiry(state.setupExpires);
+      state.walletError = 'Account creation incomplete: ' + error.message + '. Retry registration to load your name.';
+      return;
+    }
     const setupToken = state.setupToken;
     state.setupToken = null;
     if (state.setupExpires != null && sessionExpiryTimer != null) {
@@ -1349,8 +1396,17 @@ async function connectNodeSession(createAccount = false) {
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
-      // Generic login rejection does not establish that a wallet lacks a name.
-      state.resumePaidSetup = state.registrationReceipt?.status === 'confirmed';
+      // A finalized payment can outlive this browser's saved receipt. Offer
+      // explicit setup only after a challenge lookup failed to find an account.
+      let canResume = state.registrationReceipt?.status === 'confirmed';
+      if (!canResume && !phantom && error.code === 'ACCOUNT_NOT_SET_UP' && state.networkRegistered === true) {
+        canResume = await hasNetworkRegistration(provider, wallet, 'finalized').catch(() => false);
+        if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
+      }
+      state.resumePaidSetup = canResume;
+    }
+    if (!createAccount && error?.status === 429 && state.networkRegistered !== true) {
+      state.registrationReadError = true;
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
@@ -1519,9 +1575,12 @@ function bind() {
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
     document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
-    void refreshApprovals();
+    if (state.contactApprovals?.token === state.session) showApprovals();
+    else void refreshApprovals();
   }
-  if (state.session && (!state.walletOnly || state.tab === 'contacts')) bindMessenger(state, renderConsole, validateSessionWallet);
+  if (state.session && (!state.walletOnly || state.tab === 'contacts')) {
+    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
+  }
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {
@@ -1689,6 +1748,10 @@ export function renderConsole() {
           if (attempt !== authGeneration) return;
           state.walletError =
             error?.message || 'Name generation failed.';
+          if (error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+            renderConsole();
+            return;
+          }
           await clearSession(state.walletError);
         }
       });
