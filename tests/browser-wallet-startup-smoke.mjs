@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
-async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, endSession = "accountsChanged", enrollment = false, legacyRegistration = false, wallet = Wallet.createRandom() }) {
+async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, endSession = "accountsChanged", enrollment = false, legacyRegistration = false, missingAccount = false, finalizedRegistration = true, wallet = Wallet.createRandom() }) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   const errors = [];
@@ -41,7 +41,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     enrollmentRequests.push(transaction);
   });
 
-  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode, testHandoff, connectionOutcome, enrollment, txHash, legacyRegistration }) => {
+  await page.addInitScript(({ address, selectedKind, rememberedChoice, wrongNetwork, discoveryMode, testHandoff, connectionOutcome, enrollment, txHash, legacyRegistration, finalizedRegistration }) => {
     if (rememberedChoice) localStorage.setItem('nulladit.wallet-kind', selectedKind);
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
@@ -73,7 +73,10 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
           if (connectionOutcome === 'multiple') return [address, '0x' + '2'.repeat(40)];
           return [address];
         }
-        if (method === 'eth_call' && params[0].data.startsWith('0x38463969')) return '0x' + (legacyRegistration ? '0' : '1').padStart(64, '0');
+        if (method === 'eth_call' && params[0].data.startsWith('0x38463969')) {
+          const registered = !legacyRegistration && (params[1] !== 'finalized' || finalizedRegistration);
+          return '0x' + Number(registered).toString(16).padStart(64, '0');
+        }
         if (method === 'personal_sign') return window.testSign(...params);
         // No transaction reaches a real provider; this path exists only in the disposable fixture.
         if (method === 'eth_sendTransaction' && enrollment && window.testEnrollmentOutcome) {
@@ -137,7 +140,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     } else {
       window.ethereum = { providers: [wrong, selected], request: wrong.request };
     }
-  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery, testHandoff: handoff, connectionOutcome, enrollment, txHash, legacyRegistration });
+  }, { address: wallet.address, selectedKind: kind, rememberedChoice: remembered, wrongNetwork: wrongChain, discoveryMode: discovery, testHandoff: handoff, connectionOutcome, enrollment, txHash, legacyRegistration, finalizedRegistration });
 
   await page.route('http://127.0.0.1:8765/health', route => route.fulfill({
     status: 200,
@@ -171,7 +174,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
           await route.fulfill({ status: 429, headers: { ...headers, 'Retry-After': '60' }, json: {} });
           return;
         }
-        if (eraRegistrationCheck) {
+        if (eraRegistrationCheck || missingAccount) {
           await route.fulfill({ status: 403, headers, json: { error: 'Request rejected' } });
           return;
         }
@@ -244,6 +247,18 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     await page.locator('#wallet-choice').selectOption(kind);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
+    if (missingAccount) {
+      await page.getByText(/This wallet was not matched to a messaging account/).waitFor();
+      const finishSetup = page.getByRole('button', {name: 'Finish account setup', exact: true});
+      if (finalizedRegistration) await finishSetup.waitFor({timeout: 5000});
+      else assert.equal(await finishSetup.count(), 0);
+      assert.equal(await page.getByRole('button', {name: 'Register this wallet', exact: true}).count(), 0);
+      assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/') || path.startsWith('/setup/')),
+        ['/wallet/login/challenge']);
+      assert.equal(localSignatures.length, 0);
+      console.log(`PASS ${kind} pending account setup respects registration finality and remains explicit`);
+      return;
+    }
     if (connectionOutcome) {
       const expected = { cancelled: /Wallet request cancelled/, empty: /Wallet did not provide a valid address/, multiple: /Choose one MetaMask account/ };
       await page.getByText(expected[connectionOutcome]).waitFor();
@@ -386,6 +401,8 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
 }
 
 if (kind !== 'phantom') {
+  await runStartupFlow({ remembered: false, gatewayOnline: true, missingAccount: true });
+  await runStartupFlow({ remembered: false, gatewayOnline: true, missingAccount: true, finalizedRegistration: false });
   await runStartupFlow({ remembered: false, gatewayOnline: true, legacyRegistration: true });
 }
 

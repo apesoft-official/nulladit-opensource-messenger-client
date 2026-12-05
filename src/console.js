@@ -1384,8 +1384,14 @@ async function connectNodeSession(createAccount = false) {
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
-      // Generic login rejection does not establish that a wallet lacks a name.
-      state.resumePaidSetup = state.registrationReceipt?.status === 'confirmed';
+      // A finalized payment can outlive this browser's saved receipt. Offer
+      // explicit setup only after a challenge lookup failed to find an account.
+      let canResume = state.registrationReceipt?.status === 'confirmed';
+      if (!canResume && !phantom && error.code === 'ACCOUNT_NOT_SET_UP' && state.networkRegistered === true) {
+        canResume = await hasNetworkRegistration(provider, wallet, 'finalized').catch(() => false);
+        if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
+      }
+      state.resumePaidSetup = canResume;
     }
     if (!createAccount && error?.status === 429 && state.networkRegistered !== true) {
       state.registrationReadError = true;

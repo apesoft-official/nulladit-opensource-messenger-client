@@ -261,7 +261,13 @@ for (const rejection of ['challenge', 'signed-login']) {
         ? {code:'ACCOUNT_NOT_SET_UP'} : {walletOnlyLoginRejected:true});
       const requests=[];
       const sandbox = {state, authGeneration:0, awaitingRegistrationReceipt:()=>false,
-        renderConsole:()=>{}, authenticateWallet:async(_provider,_wallet,options)=>{
+        renderConsole:()=>{}, validateSessionWallet:async()=>true,
+        hasNetworkRegistration:async(_provider,wallet,block)=>{
+          assert.equal(wallet,A);
+          assert.equal(block,'finalized');
+          return false;
+        },
+        authenticateWallet:async(_provider,_wallet,options)=>{
           requests.push(options.createAccount); throw error;
         }, savedRegistrationHash:()=>null, revokeSetupSession:async()=>{throw Error('Unexpected setup revocation');}};
       vm.createContext(sandbox);
