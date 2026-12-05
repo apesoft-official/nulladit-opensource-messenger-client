@@ -22,8 +22,12 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build
-      - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs tests/wallet-context.test.mjs
+      - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs tests/wallet-context.test.mjs tests/registration-payment.test.mjs tests/public-discovery.test.mjs
       - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
+      - run: |
+          for engine in chromium firefox webkit; do
+            NULLADIT_TEST_BROWSER="$engine" node tests/browser-identity-recovery.mjs
+          done
       - name: Verify preinstalled Chromium
         run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
@@ -35,6 +39,7 @@ jobs:
           NULLADIT_TEST_WALLET=phantom node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-smoke.mjs
+          NULLADIT_TEST_WALLET=metamask NULLADIT_TEST_PAID_REGISTRATION=1 node tests/browser-wallet-smoke.mjs
       # The Playwright container does not include the zip CLI.
       - uses: actions/setup-python@v5
         with:

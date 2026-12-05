@@ -10,15 +10,21 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   let sends=0,finalized=false;
   const controller = new AbortController();
   let invalidateBeforePayment = false;
+  let activeWallet = wallet;
+  let activeChain = '0x144';
+  let resultHash = hash;
+  let rejectPayment = false;
   const provider={request:async({method,params})=>{
     if(method==='eth_getCode') return '0x6000';
-    if(method==='eth_accounts') return [wallet];
-    if(method==='eth_chainId') return '0x144';
+    if(method==='eth_accounts') return [activeWallet];
+    if(method==='eth_chainId') return activeChain;
     if(method==='eth_getTransactionReceipt') return null;
     if(method==='eth_sendTransaction'){
       assert.equal(params[0].to,registrar);
       assert.equal(BigInt(params[0].value),exempt?0n:500n);
-      sends++;return '0x'+'a'.repeat(64);
+      sends++;
+      if (rejectPayment) throw Object.assign(new Error('Payment rejected'), { code: 4001 });
+      return resultHash;
     }
     assert.equal(method,'eth_call');
     if (invalidateBeforePayment && params[0].data === '0x7ce91411') controller.abort();
@@ -33,6 +39,35 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   assert.equal(sends, 0);
   assert.equal(storage.size, 0);
   invalidateBeforePayment = false;
+
+  await assert.rejects(registerOnEra(provider, wallet, () => false), /Registration cancelled/);
+  await assert.rejects(registerOnEra(provider, wallet, () => {
+    activeWallet = '0x' + '2'.repeat(40);
+    return true;
+  }), /Wallet or network changed/);
+  activeWallet = wallet;
+  await assert.rejects(registerOnEra(provider, wallet, () => {
+    activeChain = '0x1';
+    return true;
+  }), /Wallet or network changed/);
+  activeChain = '0x144';
+  assert.equal(sends, 0);
+  assert.equal(storage.size, 0);
+
+  rejectPayment = true;
+  await assert.rejects(registerOnEra(provider, wallet, () => true), { code: 4001 });
+  rejectPayment = false;
+  resultHash = 'invalid';
+  await assert.rejects(registerOnEra(provider, wallet, () => true), /valid registration transaction hash/);
+  assert.equal(storage.size, 0);
+  resultHash = hash;
+  sends = 0;
+  assert.equal(await registerOnEra(provider, wallet, () => {
+    finalized = true;
+    return true;
+  }), undefined);
+  assert.equal(sends, 0, 'a registration finalized while the quote was open is not paid again');
+  finalized = false;
 
   let quote; const start=()=>registerOnEra(provider,wallet,value=>{quote=value;return true;});
   assert.deepEqual(await start(), { hash });
@@ -65,6 +100,13 @@ test('registration receipt requires a matching transaction and finalized registr
   assert.equal(await read(), 'confirmed');
   receipt.status = '0x0';
   assert.equal(await read(), 'failed');
-  receipt.to = wallet;
-  await assert.rejects(read(), /receipt could not be verified/);
+  for (const [field, value] of [
+    ['to', wallet], ['from', registrar], ['transactionHash', '0x' + 'b'.repeat(64)],
+    ['blockNumber', 'invalid'], ['status', '0x2'],
+  ]) {
+    const original = receipt[field];
+    receipt[field] = value;
+    await assert.rejects(read(), /receipt could not be verified/);
+    receipt[field] = original;
+  }
 });
