@@ -62,6 +62,12 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   assert.equal(storage.size, 0);
   resultHash = hash;
   sends = 0;
+  assert.equal(await registerOnEra(provider, wallet, () => {
+    finalized = true;
+    return true;
+  }), undefined);
+  assert.equal(sends, 0, 'a registration finalized while the quote was open is not paid again');
+  finalized = false;
 
   let quote; const start=()=>registerOnEra(provider,wallet,value=>{quote=value;return true;});
   assert.deepEqual(await start(), { hash });

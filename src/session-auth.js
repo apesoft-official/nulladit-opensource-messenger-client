@@ -1,7 +1,7 @@
 import {
   listIdentities,
   loadIdentity,
-  saveIdentity
+  getOrCreateIdentity
 } from './key-storage.js';
 import {
   exportPublicKeys,
@@ -391,7 +391,8 @@ export async function registerTesterAccount({
   await assertWalletContext(provider, wallet);
   signal?.throwIfAborted();
   const identity = identityForName(networkName);
-  let record = await loadIdentity(identity);
+  const record = await getOrCreateIdentity(identity, generateIdentity, wallet, signal);
+  signal?.throwIfAborted();
 
   if (!record) {
     const keys = await generateIdentity();

@@ -1,8 +1,7 @@
 import { generateIdentity } from './crypto.js';
 import { NulladitClient } from './api.js';
 import {
-  saveIdentity,
-  loadIdentity
+  getOrCreateIdentity
 } from './key-storage.js';
 
 // Configured by the operator at build time.
@@ -109,7 +108,7 @@ export function attachPreviewSetup() {
 
     try {
       // A registration retry must reuse previously saved keys.
-      let record = await loadIdentity(identity);
+      const record = await getOrCreateIdentity(identity, generateIdentity);
 
       if (!record) {
         const keys = await generateIdentity();
