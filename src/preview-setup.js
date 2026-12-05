@@ -110,12 +110,6 @@ export function attachPreviewSetup() {
       // A registration retry must reuse previously saved keys.
       const record = await getOrCreateIdentity(identity, generateIdentity);
 
-      if (!record) {
-        const keys = await generateIdentity();
-        await saveIdentity(identity, keys);
-        record = await loadIdentity(identity);
-      }
-
       if (!record?.keys) {
         throw new Error('Local identity storage unavailable');
       }
