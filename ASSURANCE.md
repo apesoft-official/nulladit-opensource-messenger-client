@@ -27,3 +27,7 @@ Independent auditors and certification bodies determine formal outcomes; legal a
 
 ## Endpoint confidentiality scope
 Browser-only messaging cannot guarantee confidentiality against full compromise of the browser that composes or displays plaintext. NULLADIT's proposed high-assurance mode separates sensitive message handling from the browser using an independently trusted endpoint. This is a design and assurance target, not a claim of implementation, deployment, independent review or immunity to endpoint compromise. Browser hardening remains required in all modes.
+
+## Lattice cryptography and Aurora Passage
+
+NULLADIT plans to continue the hybrid post-quantum rollout for ordinary messaging and authorized device-to-device Vorticavium history transfers. See [the December 4 announcement](docs/LATTICE-CRYPTOGRAPHY-ANNOUNCEMENT-2026-12-04.md) for the research assessment, the role of the Triple Ratchet, and how Exact Transit verifies history before import. Production availability requires release-specific evidence.
