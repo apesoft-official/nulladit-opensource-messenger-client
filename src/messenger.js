@@ -255,14 +255,14 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
           body: JSON.stringify({ session_token: token }),
           signal: AbortSignal.timeout(15000)
         });
-        if (!response.ok) throw Error('Frankfurt could not load your registered public key. Try again.');
+        if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
         const account = await response.json();
-        if (account.identity !== identity) throw Error('Frankfurt returned a different account.');
+        if (account.identity !== identity) throw Error('The gateway returned a different account.');
         encryptionKey = account.encryption_public;
       }
       if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
           btoa(atob(encryptionKey)) !== encryptionKey) {
-        throw Error('Your registered public encryption key is unavailable from this browser and Frankfurt.');
+        throw Error('Your registered public encryption key is unavailable from this browser and gateway.');
       }
       if (!active()) return;
       publicKey = encryptionKey;

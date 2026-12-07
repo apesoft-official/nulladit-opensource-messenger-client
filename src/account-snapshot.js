@@ -13,7 +13,7 @@ async function post(path, sessionToken) {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) {
-    throw new Error('Frankfurt account data unavailable (' + response.status + ')');
+    throw new Error('Gateway account data unavailable (' + response.status + ')');
   }
   return response.json();
 }
@@ -33,7 +33,7 @@ export async function loadAccountSnapshot(state) {
         inboxResult.identity !== state.identity ||
         !Array.isArray(contactResult.contacts) ||
         !Array.isArray(inboxResult.messages)) {
-      throw new Error('Frankfurt returned an invalid account snapshot');
+      throw new Error('Gateway returned an invalid account snapshot');
     }
     if (state.session !== token) return;
     state.accountSnapshot = {

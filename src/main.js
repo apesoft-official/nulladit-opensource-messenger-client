@@ -1,45 +1,43 @@
 import { discoverGateways } from './gateway-discovery.js';
+import { gatewayChoices, savedGateway, showGatewayChoice } from './gateway-choice.js';
 
-async function selectGateway() {
+async function start() {
   const config = window.NULLADIT_CONFIG;
   const discovered = await discoverGateways(config);
-  const fallbacks = Array.isArray(config?.fallbackGateways) ? config.fallbackGateways : [];
-  if (!fallbacks.length && !discovered.length) return;
+  const choices = gatewayChoices(config, discovered);
+  const defaultGateway = new URL(config.nodeUrl).origin;
+  const saved = savedGateway();
+  const selected = saved || defaultGateway;
+  const settings = Object.freeze({
+    ...config, defaultGateway, gatewayOrigins: Object.freeze([...choices.keys()])
+  });
 
-  // Only probe origins supplied by the distributed client configuration.
-  // Keep the selected origin fixed for all challenges and tokens in this page.
-  const nodeIds = new Map(discovered.map(peer => [peer.endpoint, peer.nodeId]));
-  for (const candidate of new Set([
-    config.nodeUrl, ...fallbacks, ...discovered.map(peer => peer.endpoint)
-  ])) {
-    try {
-      const url = new URL(candidate);
-      if (url.protocol !== 'https:' || candidate !== url.origin) continue;
-      const response = await fetch(new URL('/health', url), {
+  try {
+    if (!choices.has(selected)) throw Error('Unavailable gateway');
+    if (discovered.length || choices.size > 1 || saved) {
+      const response = await fetch(new URL('/health', selected), {
         credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
         cache: 'no-store', signal: AbortSignal.timeout(3000)
       });
-      if (!response.ok) continue;
+      if (!response.ok) throw Error('Gateway unavailable');
       const health = await response.json();
-      if (health.service !== 'NULLADIT' || health.status !== 'experimental-local-preview') continue;
-      if (nodeIds.has(url.origin) && health.node !== nodeIds.get(url.origin)) continue;
-      window.NULLADIT_CONFIG = Object.freeze({ ...config, nodeUrl: url.origin });
-      return;
-    } catch {
-      // An unreachable candidate must not prevent trying the next origin.
+      const nodeId = choices.get(selected);
+      if (health.service !== 'NULLADIT' || health.status !== 'experimental-local-preview' ||
+          (nodeId && health.node !== nodeId)) throw Error('Unexpected gateway');
     }
+  } catch {
+    const app = document.querySelector('#app');
+    app.textContent = 'The selected messaging gateway is unavailable. Reload to retry.';
+    showGatewayChoice(app, settings);
+    return;
   }
-  throw new Error('No configured messaging gateway is reachable. Reload to retry.');
-}
 
-async function start() {
-  await selectGateway();
+  window.NULLADIT_CONFIG = Object.freeze({ ...settings, nodeUrl: selected });
   const {renderConsole} = await import('./console.js');
   renderConsole();
 }
 
-start().catch(error => {
-  const status = document.querySelector('#startup-status') || document.querySelector('#app');
-  if (status) status.textContent = error.message === 'No configured messaging gateway is reachable. Reload to retry.'
-    ? error.message : 'NULLADIT startup failed. Reload the application.';
+start().catch(() => {
+  const app = document.querySelector('#app');
+  if (app) app.textContent = 'NULLADIT startup failed. Reload the application.';
 });
