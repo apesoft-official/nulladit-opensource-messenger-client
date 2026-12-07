@@ -132,9 +132,14 @@ export class ContactSealPairing {
     return this.#root && this.#now() < this.#expiresAt ? this.#completionId : null;
   }
 
+  #requireUnexpired() {
+    if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
+  }
+
   async #run(work) {
     if (this.#busy) throw Error('Contact Seal action in progress');
-    if (!this.#code || this.#now() >= this.#code.expiry) throw Error('Contact Seal session expired');
+    if (!this.#code) throw Error('Contact Seal session expired');
+    this.#requireUnexpired();
     this.#busy = true;
     try { return await work(); }
     finally { this.#busy = false; }
@@ -156,13 +161,16 @@ export class ContactSealPairing {
       sealed = await encryptMessage(this.#peer.encryption, JSON.stringify(item), from, to);
       this.#pendingWrites.set(stage, sealed);
     }
+    this.#requireUnexpired();
     await this.#relay.put(route, `${this.#role}-${stage}`, sealed);
+    this.#requireUnexpired();
     this.#pendingWrites.delete(stage);
   }
 
   async #read(stage) {
     const { route, expiry } = this.#code;
     const sealed = await this.#relay.get(route, `${this.#other}-${stage}`);
+    this.#requireUnexpired();
     if (sealed === null) return null;
     if (sealed.sender !== associatedAddress(route, stage, this.#other) ||
         sealed.recipient !== associatedAddress(route, stage, this.#role)) {
@@ -178,6 +186,7 @@ export class ContactSealPairing {
     if (!await crypto.subtle.verify('Ed25519', peer, bytes64(proof), enc.encode(DOMAIN + JSON.stringify(payload)))) {
       throw Error('Peer signature did not verify');
     }
+    this.#requireUnexpired();
     return payload[4];
   }
 
@@ -233,7 +242,7 @@ export class ContactSealPairing {
       if (this.#completionBinding !== null) this.#completionId ??= random();
       const proof = await this.#confirmation(root, this.#seed, 'confirmed', this.#completionId);
       await this.#write('confirmed', this.#completionId === null ? proof : this.#completionId + '/' + proof);
-      if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
+      this.#requireUnexpired();
       this.#root = root;
       this.#seed = null;
       this.#code = null;
@@ -259,7 +268,7 @@ export class ContactSealPairing {
         'HMAC', this.#pendingRoot, bytesHex(proof),
         await this.#confirmationInput(this.#seed, 'confirmed', completionId)
       )) throw Error('Invalid sender key confirmation');
-      if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
+      this.#requireUnexpired();
       this.#completionId = completionId;
       this.#root = this.#pendingRoot;
       this.#pendingRoot = null;

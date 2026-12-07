@@ -59,7 +59,7 @@ async function fixture({ differentFactor = false, senderBinding, recipientBindin
   return {
     a: participant('sender', sender, recipientKeys, code, senderBinding),
     b: participant('recipient', recipient, senderKeys, fields.join('.'), recipientBinding),
-    code, writes, retainedFailure, entries, setClock(value) { clock = value; },
+    code, writes, retainedFailure, entries, relay, setClock(value) { clock = value; },
   };
 }
 
@@ -170,6 +170,54 @@ test('a response lost after storage retries the exact encrypted QR', async () =>
   assert.equal(await b.exchangeQr(), qr);
   assert.equal(await a.finishSender(), true);
   assert.equal(await b.finishRecipient(), true);
+});
+
+test('a QR read completing at expiry cannot issue a recipient receipt', async () => {
+  const { a, b, relay, code, setClock, writes } = await fixture();
+  await verifyBoth(a, b);
+  await a.exchangeQr();
+  const get = relay.get.bind(relay);
+  relay.get = async (...args) => {
+    const envelope = await get(...args);
+    setClock(Number(code.split('.')[3]));
+    return envelope;
+  };
+  await assert.rejects(b.exchangeQr(), /expired/);
+  assert.equal(writes.some(item => item.slot === 'recipient-receipt'), false);
+  assert.equal(b.root, null);
+});
+
+test('a delayed QR write response cannot display a QR after expiry', async () => {
+  const { a, b, relay, code, setClock } = await fixture();
+  await verifyBoth(a, b);
+  const put = relay.put.bind(relay);
+  relay.put = async (...args) => {
+    await put(...args);
+    setClock(Number(code.split('.')[3]));
+  };
+  await assert.rejects(a.exchangeQr(), /expired/);
+  assert.equal(a.root, null);
+  assert.equal(a.confirmedPairingId, null);
+});
+
+test('a lost recipient receipt response retries identical bytes and confirms the same pairing ID', async () => {
+  const binding = '45'.repeat(32);
+  const { a, b, retainedFailure, writes } = await fixture({
+    senderBinding: binding, recipientBinding: binding,
+  });
+  await verifyBoth(a, b);
+  await a.exchangeQr();
+  retainedFailure.add('recipient-receipt');
+  await assert.rejects(b.exchangeQr(), /response lost/);
+  assert.equal(b.root, null);
+  await b.exchangeQr();
+  const receipts = writes.filter(item => item.slot === 'recipient-receipt');
+  assert.equal(receipts.length, 2);
+  assert.deepEqual(receipts[0], receipts[1]);
+  assert.equal(await a.finishSender(), true);
+  assert.equal(await b.finishRecipient(), true);
+  assert.match(a.confirmedPairingId, /^[a-f0-9]{64}$/);
+  assert.equal(a.confirmedPairingId, b.confirmedPairingId);
 });
 
 test('expired or mismatched relay approval yields no QR or key', async () => {
