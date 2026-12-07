@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NULLADIT wallet regression results · December 7, 2026</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10102b; color: #fff0d1; }
+    body { max-width: 48rem; margin: 0 auto; padding: 2rem 1rem; line-height: 1.55; }
+    h1, h2 { line-height: 1.2; }
+    header { border-top: .45rem solid #ff982d; padding-top: 1rem; }
+    a { color: #53e0ec; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #575775; padding: .5rem .3rem; text-align: left; }
+    .number { text-align: right; font-variant-numeric: tabular-nums; }
+    footer { margin-top: 1.7rem; border-top: 1px solid #575775; padding-top: .5rem; }
+  </style>
+</head>
+<body>
+<header>
+  <p><a href="/">NULLADIT</a> · Apesoft · Engineering evidence</p>
+  <h1>One million wallet regression scenarios</h1>
+  <p><time datetime="2026-12-07">December 7, 2026</time></p>
+</header>
+<main>
+  <p>The NULLADIT Open-Source Messenger Client passed all 1,000,000 synthetic scenarios after a fix to the wallet balance check. The baseline passed 949,760. Its 50,240 failures came from cases where the client accepted a malformed ZKsync Era chain ID before or after reading balances.</p>
+
+  <table>
+    <caption>Seeded local results by scenario family</caption>
+    <thead><tr><th scope="col">Scenario family</th><th scope="col" class="number">Baseline passes</th><th scope="col" class="number">Patched passes</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Wallet provider selection</th><td class="number">50,000</td><td class="number">50,000</td></tr>
+      <tr><th scope="row">Wallet signing and recovery</th><td class="number">200,000</td><td class="number">200,000</td></tr>
+      <tr><th scope="row">Balance and network validation</th><td class="number">199,760</td><td class="number">250,000</td></tr>
+      <tr><th scope="row">Registration payment and retry</th><td class="number">250,000</td><td class="number">250,000</td></tr>
+      <tr><th scope="row">Receipts and finality</th><td class="number">225,000</td><td class="number">225,000</td></tr>
+      <tr><th scope="row">Encrypted message round trips</th><td class="number">25,000</td><td class="number">25,000</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Total</th><td class="number">949,760</td><td class="number">1,000,000</td></tr></tfoot>
+  </table>
+
+  <h2>Method and release</h2>
+  <p>The local harness used seed <code>0x20261207</code> to choose fixture variants and generate inputs. It exercised browser-client code with simulated wallet providers, chain responses and transactions. The encryption cases used the client's Web Crypto functions. The static build, 183 local regression tests and a separate Chromium paid-wallet fixture also passed.</p>
+  <p>These results cover local client behavior. Live SFO3 onboarding, mutual Contacts approval and two-way messaging remain unverified by this run. GitHub Actions did not start due to an account billing block.</p>
+  <ul>
+    <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/commit/d3f62e04ad1a07486f3eb6b6dc54da1488d5cce6">Baseline revision d3f62e0</a></li>
+    <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/pull/172">Client fix and regression evidence in PR #172</a></li>
+    <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/commit/03291f3b93f78b3a68d4bb4c5bd199ebc02551e8">Deployed fix revision 03291f3</a></li>
+  </ul>
+</main>
+<footer>
+  <p>Credit: NULLADIT Open-Source Messenger Client · Apesoft (apesoft-official).</p>
+  <p>Copyright © 2026 apesoft-official. The <a href="nomc-license.txt">NOMC MIT License</a> requires its copyright and permission notices to accompany copies or substantial portions of the software.</p>
+</footer>
+</body>
+</html>
