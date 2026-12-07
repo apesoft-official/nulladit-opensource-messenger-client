@@ -3,6 +3,7 @@ import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
+import { gatewayLabel } from './gateway-choice.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
@@ -21,12 +22,8 @@ const validSequence = n => Number.isSafeInteger(n) && n >= 0;
 function ordered(items) {
   return [...items].sort(compareMessages);
 }
-function nodeLabel() {
-  const url=nodeBase();
-  return url.origin==='https://node.nulladit.org' ? 'Apesoft Frankfurt 001' : url.host;
-}
 function receiptLabel(m) {
-  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(m.order ? ' · Era block '+m.order.height : ' · Legacy history (block unknown)');
+  return 'Gateway '+gatewayLabel(nodeBase().origin)+(m.mine?' · Accepted':'')+(m.order ? ' · Era block '+m.order.height : ' · Legacy history (block unknown)');
 }
 function readArchive() {
   const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');
@@ -255,14 +252,14 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
           body: JSON.stringify({ session_token: token }),
           signal: AbortSignal.timeout(15000)
         });
-        if (!response.ok) throw Error('Frankfurt could not load your registered public key. Try again.');
+        if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
         const account = await response.json();
-        if (account.identity !== identity) throw Error('Frankfurt returned a different account.');
+        if (account.identity !== identity) throw Error('The gateway returned a different account.');
         encryptionKey = account.encryption_public;
       }
       if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
           btoa(atob(encryptionKey)) !== encryptionKey) {
-        throw Error('Your registered public encryption key is unavailable from this browser and Frankfurt.');
+        throw Error('Your registered public encryption key is unavailable from this browser and gateway.');
       }
       if (!active()) return;
       publicKey = encryptionKey;

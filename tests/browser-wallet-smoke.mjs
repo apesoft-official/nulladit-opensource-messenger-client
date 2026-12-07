@@ -41,7 +41,7 @@ function diagnosticClass(raw) {
       if (u.pathname.startsWith('/music/swc/')) return 'fixture-audio';
       return 'fixture-static';
     }
-    if (u.origin === 'https://node.nulladit.org') {
+    if (u.origin === 'https://sfo3.nulladit.org') {
       const routes = ['/setup/challenge','/setup/authenticate','/setup/name','/setup/register','/wallet/login/challenge','/wallet/login','/contacts','/submit','/inbox','/health'];
       return routes.includes(u.pathname) ? `fixture-gateway:${u.pathname}` : 'fixture-gateway:other';
     }
@@ -51,8 +51,8 @@ function diagnosticClass(raw) {
 }
 for (const [url,label] of [
   ['http://127.0.0.1:4173/?token=secret','fixture-page'],
-  ['https://node.nulladit.org/contacts?wallet=secret','fixture-gateway:/contacts'],
-  ['https://node.nulladit.org/secret-id','fixture-gateway:other'],
+  ['https://sfo3.nulladit.org/contacts?wallet=secret','fixture-gateway:/contacts'],
+  ['https://sfo3.nulladit.org/secret-id','fixture-gateway:other'],
   ['https://example.invalid/secret','other-resource'],
   ['not-a-url','other-resource'],
   ['http://127.0.0.1:4173/music/swc/secret.mp3','fixture-audio']
@@ -178,7 +178,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
     constructor(text) { this.text = text; }
   };
 },{address:wallet.address,other:other.address,kind,feeExempt,feeWei:feeWei.toString()});
-await page.route('https://node.nulladit.org/**',async route=>{
+await page.route('https://sfo3.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
   if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'content-type'}});return;}
   const body=req.method()==='POST'?req.postDataJSON():{};
@@ -325,7 +325,7 @@ try{
     await page.locator('[data-tab='+tab+']').evaluate(button => button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
-      await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
+      await page.getByText(/selected HTTPS endpoint responds/).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
       await page.getByText('Installed update details and government-order status are unavailable.').waitFor();

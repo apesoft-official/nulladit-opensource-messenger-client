@@ -1,3 +1,4 @@
+import {gatewayLabel, showGatewayChoice} from './gateway-choice.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
@@ -52,7 +53,6 @@ const state = {
   tab: 'messages',
   candidate: 'Cedar Loon 4827',
   selectedNode: null,
-  autoSelect: true,
   strictRelays: true,
   ageConfirmed: false,
   wallet: null,
@@ -81,7 +81,7 @@ const state = {
   localHealthBusy: false,
   localNodeInfo: null,
   localNodeMessage: '',
-  frankfurtHealth: null,
+  gatewayHealth: null,
   nodeDirectoryMessage: 'Independent-node directory has not been checked.',
   activeNodesBusy: false,
   nodeWalletChecking: false,
@@ -373,30 +373,24 @@ function nodeUpdatesView(health) {
 }
 
 function activeNodesView() {
-  const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
-    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
-      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const gateway = state.gatewayHealth;
+  const status = gateway?.node_enabled ? 'Selected public node responding' :
+    gateway?.endpointReachable ? 'Selected gateway responding; node unverified' :
+      gateway ? 'Gateway not verified as active' : 'Gateway not checked';
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, gateway?.node_enabled ? 'safe' : 'warning')}
       </div>
-      <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
-          <span><strong>Choose the most reliable eligible node</strong><small>Selection remains unavailable until node discovery and verification are connected.</small></span>
-        </label>
-      </article>
       <div class="node-list">
         <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+          <div><div class="node-title"><h3>${escapeHTML(gatewayLabel(nodeBase().origin))}</h3>
+            ${statusPill(gateway?.node_enabled ? 'Public node responding' : gateway?.endpointReachable ? 'Gateway responding; node unverified' : gateway ? 'Not confirmed active' : 'Not checked', gateway?.node_enabled ? 'safe' : 'warning')}
           </div>
-          <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small>
-          ${nodeUpdatesView(frankfurt?.updateReport)}</div>
+          <p>${escapeHTML(gateway?.statusText || 'Live HTTPS health has not been checked.')}</p>
+          <small>${gateway?.node ? 'Reported node ID: ' + escapeHTML(gateway.node) : 'Endpoint: ' + escapeHTML(nodeBase().origin)}</small>
+          ${nodeUpdatesView(gateway?.updateReport)}</div>
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
         </article>
         <article class="node-card">
@@ -906,6 +900,7 @@ function authenticationGate() {
           ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' : 'Choose your wallet, then follow its prompts to continue.'}
         </p>
         ${setupAddress ? `<p>Required address <code>${escapeHTML(setupAddress)}</code></p>` : ''}
+        <div id="gateway-choice"></div>
         <label for="wallet-choice">Choose your wallet</label>
         <select id="wallet-choice" ${state.authBusy?'disabled':''}>
           <option value="" disabled ${!state.walletKind?'selected':''}>Choose a wallet</option>
@@ -1432,22 +1427,22 @@ window.addEventListener('online', () => {
 async function refreshActiveNodes() {
   if (state.activeNodesBusy) return;
   state.activeNodesBusy = true;
-  state.frankfurtHealth = null;
-  state.nodeDirectoryMessage = 'Checking Frankfurt. No authenticated independent-node directory is configured in this client build.';
+  state.gatewayHealth = null;
+  state.nodeDirectoryMessage = 'Checking the selected gateway. No authenticated independent-node directory is configured in this client build.';
   renderConsole();
   try {
     const origin = window.NULLADIT_CONFIG?.nodeUrl;
-    if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
-      throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
+    if (typeof origin !== 'string' || !window.NULLADIT_CONFIG.gatewayOrigins.includes(origin)) {
+      throw new Error('The selected HTTPS endpoint is unavailable or untrusted.');
     }
     const response = await fetch(new URL('/health', origin), {
       cache: 'no-store', credentials: 'omit', redirect: 'error',
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
+    if (!response.ok) throw new Error('Gateway health returned HTTP ' + response.status + '.');
     const data = await response.json();
     if (!data || data.service !== 'NULLADIT') {
-      throw new Error('Frankfurt returned an unrecognized health response.');
+      throw new Error('Gateway returned an unrecognized health response.');
     }
     const updateReport = {
       status: data.status,
@@ -1455,17 +1450,17 @@ async function refreshActiveNodes() {
     };
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
-      state.frankfurtHealth = {
+      state.gatewayHealth = {
         endpointReachable: true,
         node_enabled: false,
         updateReport,
-        statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
+        statusText: 'The selected HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
       };
-      state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
+      state.nodeDirectoryMessage = 'The selected endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
       return;
     }
     const publicMode = data.network_mode === 'public';
-    state.frankfurtHealth = {
+    state.gatewayHealth = {
       node: data.node,
       updateReport,
       node_enabled: data.node_enabled && publicMode,
@@ -1475,9 +1470,9 @@ async function refreshActiveNodes() {
           ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
           : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
     };
-    state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
+    state.nodeDirectoryMessage = 'The gateway was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
   } catch (error) {
-    state.frankfurtHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
+    state.gatewayHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
     state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
   } finally {
     state.activeNodesBusy = false;
@@ -1570,7 +1565,7 @@ function bind() {
   document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
-  if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
+  if (state.tab === 'active-nodes' && !state.gatewayHealth && !state.activeNodesBusy) void refreshActiveNodes();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
@@ -1638,11 +1633,6 @@ function bind() {
         'Connect the wallet that will own this account before locking.';
     });
 
-  document.querySelector('#auto-select')
-    ?.addEventListener('change', (event) => {
-      state.autoSelect = event.target.checked;
-    });
-
   document.querySelector('#strict-relays')
     ?.addEventListener('change', (event) => {
       state.strictRelays = event.target.checked;
@@ -1692,6 +1682,8 @@ export function renderConsole() {
   }
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
+    if (!state.authBusy && !state.phantomSetupAddress && !state.needsRegistration)
+      showGatewayChoice(document.querySelector('#gateway-choice'), window.NULLADIT_CONFIG);
     mountAudioGrid('.auth-page');
     if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {

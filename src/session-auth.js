@@ -11,7 +11,7 @@ import {
 } from './crypto.js';
 
 const NODE_URL = (
-  window.NULLADIT_CONFIG?.nodeUrl || 'https://node.nulladit.org'
+  window.NULLADIT_CONFIG?.nodeUrl || 'https://sfo3.nulladit.org'
 ).trim();
 
 const CHAIN_ID = 324;

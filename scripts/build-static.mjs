@@ -41,7 +41,7 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
   }
 }
 
-const nodeURL = (process.env.NULLADIT_NODE_URL || "https://node.nulladit.org").trim();
+const nodeURL = (process.env.NULLADIT_NODE_URL || "https://sfo3.nulladit.org").trim();
 const parsedNode = new URL(nodeURL);
 if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.password ||
     parsedNode.search || parsedNode.hash) {
@@ -60,10 +60,25 @@ for (const origin of bootstrapOrigins) {
   }
 }
 
+const alternateGateways = (process.env.NULLADIT_ALTERNATE_GATEWAYS || '')
+  .split(',').map(value => value.trim()).filter(Boolean);
+for (const origin of alternateGateways) {
+  const url = new URL(origin);
+  if (url.protocol !== 'https:' || origin !== url.origin)
+    throw Error('Alternate gateways must be clean HTTPS origins.');
+}
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
 await cp(path.join(root, "public"), output, { recursive: true, filter: (source) => !source.endsWith("nulladit-config.js") });
+const headersFile = path.join(output, '_headers');
+const headers = await readFile(headersFile, 'utf8');
+const origins = [...new Set([parsedNode.origin, ...bootstrapOrigins, ...alternateGateways])];
+for (const origin of origins) {
+  if (!/^https:\/\/[a-zA-Z0-9.:[\]-]+$/.test(origin))
+    throw Error('Invalid gateway host for the site connection policy.');
+}
+await writeFile(headersFile, headers.replace("connect-src 'self' https://sfo3.nulladit.org", "connect-src 'self' " + origins.join(' ')));
 const musicDirectory = path.join(root, "public", "music", "swc");
 const trackNames = (await readdir(musicDirectory, { withFileTypes: true }))
   .filter(entry => entry.isFile() && /\.mp3$/i.test(entry.name))
@@ -91,6 +106,7 @@ await writeFile(
   path.join(output, "nulladit-config.js"),
   "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue +
   ", bootstrapOrigins: " + JSON.stringify(bootstrapOrigins) +
+  ", fallbackGateways: " + JSON.stringify(alternateGateways) +
   ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
 );
 
