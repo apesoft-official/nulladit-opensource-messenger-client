@@ -4,6 +4,10 @@ import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 import { chatHistoryTransfer } from './chat-history.js';
+import { ContactSealPreview, contactSealPreviewMarkup } from './contact-seal-preview.js';
+
+const sealPreview = new ContactSealPreview();
+let sealSession = null;
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
 let contactScope = '';
@@ -155,6 +159,8 @@ function persistContacts() {
 }
 export function resetMessenger() {
   stopPolling();
+  sealPreview.reset();
+  sealSession = null;
   contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
 }
@@ -176,6 +182,7 @@ export function messengerView(state, esc) {
         <label><input type="checkbox" name="verified" required> I verified this key independently</label>
         <button ${disabled}>Approve contact</button>
       </form>
+      ${contactSealPreviewMarkup(window.NULLADIT_CONFIG?.contactSealPreviewOrigin)}
       ${picker}
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}
       <p role="status">${esc(feedback)}</p></aside>`;
@@ -201,6 +208,27 @@ export function messengerView(state, esc) {
 }
 export function bindMessenger(state, render, validateSessionWallet, refreshApprovals) {
   startPolling(state, validateSessionWallet);
+  if (sealSession !== state.session) {
+    sealPreview.reset();
+    sealSession = state.session;
+  }
+  const panel = document.querySelector('#contact-seal-preview');
+  if (panel && state.session && validateSessionWallet) {
+    const token = state.session;
+    const account = state.identity;
+    const active = () => state.session === token && state.identity === account &&
+      state.sessionExpires * 1000 > Date.now();
+    sealPreview.mount(panel, {
+      origin: window.NULLADIT_CONFIG.contactSealPreviewOrigin,
+      messageOrigin: nodeBase().origin,
+      authorize: async () => {
+        if (!active() || !await validateSessionWallet(token) || !active()) throw Error('Session expired');
+        const record = await loadIdentity(account);
+        if (!active() || !record?.keys) throw Error('Device keys unavailable');
+        return record.keys;
+      },
+    });
+  }
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;

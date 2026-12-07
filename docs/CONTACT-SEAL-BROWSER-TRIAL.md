@@ -15,3 +15,21 @@ npm ci
 npm run build
 node --test tests/contact-seal.test.mjs tests/public-discovery.test.mjs
 ```
+
+## Contacts preview
+
+A signed-in client build can display the in-memory preview panel in Contacts by setting
+`NULLADIT_CONTACT_SEAL_PREVIEW_ORIGIN` to an approved staging HTTPS contact origin at build time. The default build omits the setting. A website or message-gateway origin is rejected. The preview uses the authenticated wallet's local device keys and clears its pairing state when the messenger session is reset. The manual contact workflow is still available. The trial confirmation does not create a messaging authorization or a durable contact.
+
+The Chromium fixture exercises the shipped preview controls in two synthetic browser
+sessions, including a 390-pixel viewport. It verifies the approval → sealed QR → key
+confirmation sequence and checks that the out-of-band factor, cookies and referrer are
+absent from recorded client requests. The fixture intercepts the relay traffic locally.
+Use the existing optional Playwright test installation and run
+`node tests/contact-seal-preview-browser.mjs` after building the site.
+
+The Aurora loopback canary has a different contact API from this web module. The next
+interoperability test needs a matching, separately hosted `/v1/contact-seal/read` and
+`/v1/contact-seal/write` capability-scoped service, an approved staging origin and
+retention configuration, and test account access. No live gateway, legacy contact, or
+installer compatibility claim follows from the browser fixture.

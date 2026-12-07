@@ -62,6 +62,16 @@ for (const origin of bootstrapOrigins) {
   }
 }
 
+const contactSealPreviewOrigin = (process.env.NULLADIT_CONTACT_SEAL_PREVIEW_ORIGIN || "").trim();
+if (contactSealPreviewOrigin) {
+  const relay = new URL(contactSealPreviewOrigin);
+  if (relay.protocol !== "https:" || relay.origin !== contactSealPreviewOrigin ||
+      [...bootstrapOrigins, parsedNode.origin, "https://nulladit.org", "https://www.nulladit.org"]
+        .includes(relay.origin)) {
+    throw new Error("Contact Seal preview requires a distinct HTTPS origin.");
+  }
+}
+
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
@@ -99,7 +109,9 @@ await writeFile(
   path.join(output, "nulladit-config.js"),
   "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue +
   ", bootstrapOrigins: " + JSON.stringify(bootstrapOrigins) +
-  ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
+  ", messagingRegistrar: " + JSON.stringify(registrar) +
+  (contactSealPreviewOrigin ? ", contactSealPreviewOrigin: " + JSON.stringify(contactSealPreviewOrigin) : "") +
+  " });\n",
 );
 
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
