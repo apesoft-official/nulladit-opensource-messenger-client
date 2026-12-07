@@ -1,0 +1,163 @@
+import { ContactSealPairing, ContactSealRelay, createContactSealCode } from './contact-seal.js';
+import { exportPublicKeys } from './crypto.js';
+
+export function contactSealPreviewMarkup(origin) {
+  return origin ? '<section id="contact-seal-preview" aria-label="Contact Seal preview"></section>' : '';
+}
+
+const template = `<h3>Contact Seal preview</h3>
+  <p>Use test identities. This preview verifies pairing but does not add a live messaging contact.</p>
+  <button type="button" data-action="keys">Show my public device keys</button>
+  <p data-keys hidden style="overflow-wrap:anywhere"></p>
+  <form class="contact-form" autocomplete="off">
+    <label>Your role
+      <select name="role"><option value="sender">Send the sealed QR</option><option value="recipient">Receive the sealed QR</option></select>
+    </label>
+    <button type="button" data-action="code">Create private pairing code</button>
+    <label>Private pairing code <input name="code" type="password" required maxlength="160" spellcheck="false"></label>
+    <button type="button" data-action="reveal" aria-pressed="false">Show private code</button>
+    <p>Share the code privately outside NULLADIT. Only the sealed QR travels through the contact relay.</p>
+    <label>Peer's public signing key <input name="signing" required maxlength="44" spellcheck="false"></label>
+    <label>Peer's public encryption key <input name="encryption" required maxlength="44" spellcheck="false"></label>
+    <label><input name="verified" type="checkbox" required> I verified both public keys with my contact.</label>
+    <button type="submit">Verify contact</button>
+  </form>
+  <button type="button" data-action="next" hidden>Check for peer verification</button>
+  <button type="button" data-action="restart" hidden>Start over</button>
+  <p data-status role="status" aria-live="polite"></p>`;
+
+const messages = {
+  'awaiting-peer-verification': 'Waiting for your contact to verify your keys.',
+  'ready-for-qr': 'Both contacts verified. The sealed QR can now be exchanged.',
+  'awaiting-qr-receipt': 'Sealed QR sent. Waiting for your contact to receive it.',
+  'awaiting-key-confirmation': 'Sealed QR opened. Waiting for the sender to confirm the key.',
+  complete: 'Both endpoints confirmed the key. Pairing preview complete.',
+};
+
+export class ContactSealPreview {
+  #pairing;
+  #role;
+  #code = '';
+  #busy = false;
+  #lifetime = new AbortController();
+  #paint;
+
+  reset() {
+    this.#lifetime.abort();
+    this.#lifetime = new AbortController();
+    this.#pairing = null;
+    this.#role = null;
+    this.#code = '';
+    this.#busy = false;
+    this.#paint?.(true);
+  }
+
+  mount(section, { origin, messageOrigin, authorize, request = fetch }) {
+    section.innerHTML = template;
+    const form = section.querySelector('form');
+    const fields = form.elements;
+    const status = section.querySelector('[data-status]');
+    const next = section.querySelector('[data-action="next"]');
+    const restart = section.querySelector('[data-action="restart"]');
+    const reveal = section.querySelector('[data-action="reveal"]');
+    const publicKeys = section.querySelector('[data-keys]');
+    const render = (resetForm = false) => {
+      if (resetForm) {
+        form.reset();
+        revealCode(false);
+        publicKeys.textContent = '';
+        publicKeys.hidden = true;
+      }
+      const phase = this.#pairing?.phase;
+      form.hidden = Boolean(this.#pairing);
+      next.hidden = !phase || phase === 'complete';
+      restart.hidden = !phase;
+      next.textContent = phase === 'ready-for-qr'
+        ? (this.#role === 'sender' ? 'Send sealed QR' : 'Receive sealed QR')
+        : phase === 'verify' ? 'Retry verification'
+          : phase === 'awaiting-peer-verification' ? 'Check for peer verification' : 'Check key confirmation';
+      for (const button of section.querySelectorAll('button')) button.disabled = this.#busy;
+      if (!this.#pairing) fields.code.value = this.#code;
+      status.textContent = messages[phase] ?? '';
+    };
+    const revealCode = (visible) => {
+      fields.code.type = visible ? 'text' : 'password';
+      reveal.setAttribute('aria-pressed', String(visible));
+      reveal.textContent = visible ? 'Hide private code' : 'Show private code';
+    };
+    this.#paint = render;
+    restart.onclick = () => this.reset();
+    reveal.onclick = () => revealCode(fields.code.type === 'password');
+
+    const run = async (work) => {
+      if (this.#busy) return;
+      const lifetime = this.#lifetime;
+      this.#busy = true;
+      render();
+      let notice;
+      try { notice = await work(lifetime.signal); }
+      catch { notice = 'Contact Seal could not complete this step. Check the details or try again.'; }
+      finally {
+        if (!lifetime.signal.aborted) {
+          this.#busy = false;
+          this.#paint();
+          if (notice && section.isConnected) status.textContent = notice;
+        }
+      }
+    };
+
+    fields.code.addEventListener('input', () => { this.#code = fields.code.value; });
+    section.querySelector('[data-action="code"]').onclick = () => {
+      this.#code = createContactSealCode();
+      fields.role.value = 'sender';
+      fields.code.value = this.#code;
+      fields.code.focus();
+    };
+
+    section.querySelector('[data-action="keys"]').onclick = () => run(async (signal) => {
+      const keys = await authorize();
+      signal.throwIfAborted();
+      const exported = await exportPublicKeys(keys);
+      signal.throwIfAborted();
+      publicKeys.textContent = `Signing key ${exported.device_public} · Encryption key ${exported.encryption_public}`;
+      publicKeys.hidden = false;
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!form.reportValidity() || !fields.verified.checked || this.#pairing) return;
+      const role = fields.role.value;
+      const code = fields.code.value.trim();
+      const peer = { signing: fields.signing.value.trim(), encryption: fields.encryption.value.trim() };
+      void run(async (signal) => {
+        const keys = await authorize();
+        signal.throwIfAborted();
+        const relay = new ContactSealRelay(origin, {
+          siteOrigin: section.ownerDocument.location.origin, messageOrigin,
+          request: (url, options) => request(url, {
+            ...options, signal: AbortSignal.any([signal, options.signal]),
+          }),
+        });
+        const pairing = new ContactSealPairing({ code, role, keys, peer, relay });
+        this.#pairing = pairing;
+        this.#role = role;
+        this.#code = '';
+        form.reset();
+        revealCode(false);
+        await pairing.verifyPeer();
+      });
+    });
+
+    next.onclick = () => run(async (signal) => {
+      await authorize();
+      signal.throwIfAborted();
+      const pairing = this.#pairing;
+      if (pairing.phase === 'verify') await pairing.verifyPeer();
+      else if (pairing.phase === 'awaiting-peer-verification') await pairing.checkPeer();
+      else if (pairing.phase === 'ready-for-qr') await pairing.exchangeQr();
+      else if (this.#role === 'sender') await pairing.finishSender();
+      else await pairing.finishRecipient();
+    });
+    render();
+  }
+}

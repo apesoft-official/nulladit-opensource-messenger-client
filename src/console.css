@@ -712,6 +712,7 @@ h3 {
 }
 
 .contact-form {display:grid;gap:10px;margin:14px 0;}
+#contact-seal-preview .contact-form[hidden] {display:none;}
 .contact-form input:not([type=checkbox]) {width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;}
 .contact-panel > button {margin:5px 0;max-width:100%;}
 .bubble {overflow-wrap:anywhere;white-space:pre-wrap;}

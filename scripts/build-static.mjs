@@ -25,12 +25,14 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
     throw new Error("Dependency " + packageName + " must declare explicit ESM exports.");
   }
 
-  for (const [subpath, conditions] of Object.entries(metadata.exports)) {
+  const exports = packageName === "qrcode-generator" ? { ".": metadata.exports } : metadata.exports;
+  for (const [subpath, conditions] of Object.entries(exports)) {
     if (subpath.includes("*")) {
       throw new Error("Wildcard exports are not supported: " + packageName + " " + subpath);
     }
     const target = importTarget(conditions);
-    if (!target || !target.startsWith("./esm/") || !target.endsWith(".js")) continue;
+    const qrModule = packageName === "qrcode-generator" && target === "./dist/qrcode.mjs";
+    if (!qrModule && (!target || !target.startsWith("./esm/") || !target.endsWith(".js"))) continue;
     const key = subpath === "." ? packageName : packageName + subpath.slice(1);
     importMap.imports[key] = "/vendor/" + packageName + "/" + target.slice(2);
   }
@@ -67,16 +69,27 @@ for (const origin of alternateGateways) {
   if (url.protocol !== 'https:' || origin !== url.origin)
     throw Error('Alternate gateways must be clean HTTPS origins.');
 }
+const gatewayOrigins = [...new Set([parsedNode.origin, ...bootstrapOrigins, ...alternateGateways])];
+const contactSealPreviewOrigin = (process.env.NULLADIT_CONTACT_SEAL_PREVIEW_ORIGIN || "").trim();
+if (contactSealPreviewOrigin) {
+  const relay = new URL(contactSealPreviewOrigin);
+  if (relay.protocol !== "https:" || relay.origin !== contactSealPreviewOrigin ||
+      [...gatewayOrigins, "https://nulladit.org", "https://www.nulladit.org"]
+        .includes(relay.origin)) {
+    throw new Error("Contact Seal preview requires a distinct HTTPS origin.");
+  }
+}
+
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
 await cp(path.join(root, "public"), output, { recursive: true, filter: (source) => !source.endsWith("nulladit-config.js") });
 const headersFile = path.join(output, '_headers');
 const headers = await readFile(headersFile, 'utf8');
-const origins = [...new Set([parsedNode.origin, ...bootstrapOrigins, ...alternateGateways])];
+const origins = contactSealPreviewOrigin ? [...gatewayOrigins, contactSealPreviewOrigin] : gatewayOrigins;
 for (const origin of origins) {
   if (!/^https:\/\/[a-zA-Z0-9.:[\]-]+$/.test(origin))
-    throw Error('Invalid gateway host for the site connection policy.');
+    throw Error('Invalid HTTPS origin for the site connection policy.');
 }
 await writeFile(headersFile, headers.replace("connect-src 'self' https://sfo3.nulladit.org", "connect-src 'self' " + origins.join(' ')));
 const musicDirectory = path.join(root, "public", "music", "swc");
@@ -94,6 +107,12 @@ await writeFile(path.join(output, "music", "swc", "playlist.json"), JSON.stringi
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
   const packageRoot = path.join(root, "node_modules", packageName);
   const targetRoot = path.join(output, "vendor", packageName);
+  if (packageName === "qrcode-generator") {
+    // This module ships its MIT notice in the module header.
+    await mkdir(path.join(targetRoot, "dist"), { recursive: true });
+    await cp(path.join(packageRoot, "dist/qrcode.mjs"), path.join(targetRoot, "dist/qrcode.mjs"));
+    continue;
+  }
   await cp(path.join(packageRoot, "esm"), path.join(targetRoot, "esm"), { recursive: true });
   await cp(path.join(packageRoot, "LICENSE"), path.join(targetRoot, "LICENSE"));
 }
@@ -107,7 +126,9 @@ await writeFile(
   "window.NULLADIT_CONFIG = Object.freeze({ nodeUrl: " + configValue +
   ", bootstrapOrigins: " + JSON.stringify(bootstrapOrigins) +
   ", fallbackGateways: " + JSON.stringify(alternateGateways) +
-  ", messagingRegistrar: " + JSON.stringify(registrar) + " });\n",
+  ", messagingRegistrar: " + JSON.stringify(registrar) +
+  (contactSealPreviewOrigin ? ", contactSealPreviewOrigin: " + JSON.stringify(contactSealPreviewOrigin) : "") +
+  " });\n",
 );
 
 if (!sourceHTML.includes("<!-- NULLADIT_IMPORT_MAP -->")) {
