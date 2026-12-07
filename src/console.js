@@ -394,6 +394,11 @@ function activeNodesView() {
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
         </article>
         <article class="node-card">
+          <div><div class="node-title"><h3>Apesoft San Francisco</h3>${statusPill('Staging', 'neutral')}</div>
+            <p>San Francisco, California · SFO3</p>
+            <small>Public messaging availability has not been verified.</small></div>
+        </article>
+        <article class="node-card">
           <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
             <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
             <small>Update details will appear on each node’s card when its operator is listed and its endpoint reports them.</small></div>

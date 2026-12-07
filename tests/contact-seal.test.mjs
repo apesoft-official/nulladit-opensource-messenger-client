@@ -1,9 +1,30 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { exportPublicKeys, generateIdentity } from '../src/crypto.js';
 import { ContactSealPairing, ContactSealRelay, createContactSealCode } from '../src/contact-seal.js';
 
 const now = 1_800_000_000_000;
+
+test('preview builds reject public messaging gateways independently of routing configuration', () => {
+  const script = fileURLToPath(new URL('../scripts/build-static.mjs', import.meta.url));
+  for (const origin of ['https://node.nulladit.org', 'https://sfo3.nulladit.org']) {
+    const result = spawnSync(process.execPath, [script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NULLADIT_NODE_URL: 'https://gateway.example.invalid',
+        NULLADIT_BOOTSTRAP_ORIGINS: 'https://gateway.example.invalid',
+        NULLADIT_ALTERNATE_GATEWAYS: '',
+        NULLADIT_CONTACT_SEAL_PREVIEW_ORIGIN: origin,
+      },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Contact Seal preview requires a distinct HTTPS origin/);
+  }
+});
 
 async function fixture({ differentFactor = false } = {}) {
   const sender = await generateIdentity();

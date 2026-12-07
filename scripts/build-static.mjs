@@ -74,7 +74,8 @@ const contactSealPreviewOrigin = (process.env.NULLADIT_CONTACT_SEAL_PREVIEW_ORIG
 if (contactSealPreviewOrigin) {
   const relay = new URL(contactSealPreviewOrigin);
   if (relay.protocol !== "https:" || relay.origin !== contactSealPreviewOrigin ||
-      [...gatewayOrigins, "https://nulladit.org", "https://www.nulladit.org"]
+      [...gatewayOrigins, "https://nulladit.org", "https://www.nulladit.org",
+        "https://node.nulladit.org", "https://sfo3.nulladit.org"]
         .includes(relay.origin)) {
     throw new Error("Contact Seal preview requires a distinct HTTPS origin.");
   }
