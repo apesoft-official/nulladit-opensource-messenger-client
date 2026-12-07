@@ -60,6 +60,20 @@ test('reads ETH and verified NULL22 at the same chain snapshot', async () => {
   assert.equal(result.contract, token);
   const snapshotCalls = calls.filter(call => call.method === 'eth_getBalance' || call.method === 'eth_getCode' || call.method === 'eth_call');
   assert.ok(snapshotCalls.every(call => call.params.at(-1) === '0x1234'));
+
+  for (const malformed of ['0x144invalid', '0x0144', '144', 324]) {
+    for (const invalidAt of [1, 2]) {
+      let chainReads = 0;
+      const invalidChain = {
+        async request(args) {
+          if (args.method === 'eth_chainId' && ++chainReads === invalidAt) return malformed;
+          return provider.request(args);
+        },
+      };
+      await assert.rejects(readWalletBalances(invalidChain, wallet),
+        invalidAt === 1 ? /ZKsync Era wallet required/ : /Wallet changed during balance lookup/);
+    }
+  }
 });
 
 test('rejects wrong network and mismatched token metadata', async () => {

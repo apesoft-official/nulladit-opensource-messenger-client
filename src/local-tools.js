@@ -53,10 +53,14 @@ function resultHex(value){
   return value;
 }
 
+function isEraChainId(value){
+  return typeof value==='string'&&value.toLowerCase()==='0x144';
+}
+
 export async function readWalletBalances(provider,wallet){
   const address=normalizeWallet(wallet);
   const chain=await provider.request({method:'eth_chainId'});
-  if(typeof chain!=='string'||Number.parseInt(chain,16)!==324)throw Error('ZKsync Era wallet required');
+  if(!isEraChainId(chain))throw Error('ZKsync Era wallet required');
   const accounts=await provider.request({method:'eth_accounts'});
   if(!Array.isArray(accounts)||!accounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Connected account changed');
   const block=resultHex(await provider.request({method:'eth_blockNumber'}));
@@ -78,7 +82,7 @@ export async function readWalletBalances(provider,wallet){
   const [finalChain,finalAccounts]=await Promise.all([
     provider.request({method:'eth_chainId'}),provider.request({method:'eth_accounts'})
   ]);
-  if(Number.parseInt(finalChain,16)!==324||!Array.isArray(finalAccounts)||!finalAccounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Wallet changed during balance lookup');
+  if(!isEraChainId(finalChain)||!Array.isArray(finalAccounts)||!finalAccounts.some(item=>typeof item==='string'&&item.toLowerCase()===address))throw Error('Wallet changed during balance lookup');
   return {
     eth:formatAmount(BigInt(resultHex(ethRaw))),
     ethRaw:BigInt(resultHex(ethRaw)).toString(),
