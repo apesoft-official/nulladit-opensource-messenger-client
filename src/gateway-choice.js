@@ -1,5 +1,10 @@
 const preference = 'nulladit:gateway-choice:v1';
 
+export function gatewayLabel(origin) {
+  const url = new URL(origin);
+  return url.origin === 'https://sfo3.nulladit.org' ? 'San Francisco (SFO3) · ' + url.host : url.host;
+}
+
 export function gatewayChoices(config, discovered) {
   const choices = new Map();
   const primary = new URL(config.nodeUrl);
@@ -23,14 +28,17 @@ export function savedGateway() {
 export function showGatewayChoice(container, config) {
   if (!container) return;
   const saved = savedGateway();
-  if (config.gatewayOrigins.length < 2 && !saved) return;
+  if (config.gatewayOrigins.length < 2 && !saved) {
+    container.textContent = 'Messaging gateway · ' + gatewayLabel(config.defaultGateway);
+    return;
+  }
   const label = document.createElement('label');
   label.textContent = 'Messaging gateway';
   const select = document.createElement('select');
-  select.append(new Option('Default · ' + new URL(config.defaultGateway).host, ''));
+  select.append(new Option('Default · ' + gatewayLabel(config.defaultGateway), ''));
   for (const origin of config.gatewayOrigins) {
     if (origin !== config.defaultGateway || origin === saved)
-      select.append(new Option(new URL(origin).host, origin));
+      select.append(new Option(gatewayLabel(origin), origin));
   }
   if (saved && !config.gatewayOrigins.includes(saved)) {
     const missing = new Option('Previous choice unavailable', saved);

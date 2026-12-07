@@ -22,7 +22,7 @@ Serve the resulting `dist/` directory from the approved HTTPS site origin. Set `
 
 For a gateway cutover, set `NULLADIT_NODE_URL` to the verified production origin in the website build. It becomes the default when visitors open the messenger. Set `NULLADIT_ALTERNATE_GATEWAYS` to a comma-separated list of other approved HTTPS origins if available. Visitors can select a different listed gateway before signing in. The browser remembers that origin locally and rechecks it against the current build configuration or signed discovery catalog. If a saved choice is unavailable, the visitor can choose another gateway or restore the default.
 
-Prepare the San Francisco website build with `NULLADIT_NODE_URL=https://sfo3.nulladit.org npm run build`. Publish that build after the public HTTPS origin passes the production migration checks. Review any existing bootstrap-origin overrides when changing regions.
+The standard build selects `https://sfo3.nulladit.org` (San Francisco) for messaging and bootstrap discovery. Independent builds can override the origin. The homepage shows the configured default without contacting a gateway. The sign-in screen and Active Nodes show the selected gateway. Publish the SFO3 default after the public HTTPS endpoint and account migration pass production checks. Existing build-time overrides take precedence.
 
 See [the build-tool decision](docs/BUILD-TOOL-DECISION.md) for the Vite dependency review and native ESM replacement.
 

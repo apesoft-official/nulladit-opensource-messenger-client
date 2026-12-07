@@ -41,7 +41,7 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
   }
 }
 
-const nodeURL = (process.env.NULLADIT_NODE_URL || "https://node.nulladit.org").trim();
+const nodeURL = (process.env.NULLADIT_NODE_URL || "https://sfo3.nulladit.org").trim();
 const parsedNode = new URL(nodeURL);
 if (parsedNode.protocol !== "https:" || parsedNode.username || parsedNode.password ||
     parsedNode.search || parsedNode.hash) {
@@ -78,7 +78,7 @@ for (const origin of origins) {
   if (!/^https:\/\/[a-zA-Z0-9.:[\]-]+$/.test(origin))
     throw Error('Invalid gateway host for the site connection policy.');
 }
-await writeFile(headersFile, headers.replace("connect-src 'self' https://node.nulladit.org", "connect-src 'self' " + origins.join(' ')));
+await writeFile(headersFile, headers.replace("connect-src 'self' https://sfo3.nulladit.org", "connect-src 'self' " + origins.join(' ')));
 const musicDirectory = path.join(root, "public", "music", "swc");
 const trackNames = (await readdir(musicDirectory, { withFileTypes: true }))
   .filter(entry => entry.isFile() && /\.mp3$/i.test(entry.name))

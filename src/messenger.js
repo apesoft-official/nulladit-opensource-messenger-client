@@ -3,6 +3,7 @@ import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
 import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
+import { gatewayLabel } from './gateway-choice.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
 let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
@@ -21,12 +22,8 @@ const validSequence = n => Number.isSafeInteger(n) && n >= 0;
 function ordered(items) {
   return [...items].sort(compareMessages);
 }
-function nodeLabel() {
-  const url=nodeBase();
-  return url.origin==='https://node.nulladit.org' ? 'Apesoft Frankfurt 001' : url.host;
-}
 function receiptLabel(m) {
-  return 'Via '+nodeLabel()+(m.mine?' · Accepted':'')+(m.order ? ' · Era block '+m.order.height : ' · Legacy history (block unknown)');
+  return 'Gateway '+gatewayLabel(nodeBase().origin)+(m.mine?' · Accepted':'')+(m.order ? ' · Era block '+m.order.height : ' · Legacy history (block unknown)');
 }
 function readArchive() {
   const entries = JSON.parse(localStorage.getItem(archiveKey()) || '[]');

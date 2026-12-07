@@ -151,7 +151,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     } : { service: 'NULLADIT', status: 'local', node: 'a'.repeat(64) })
   }));
 
-  await page.route('https://node.nulladit.org/**', async route => {
+  await page.route('https://sfo3.nulladit.org/**', async route => {
     const request = route.request();
     const headers = {
       'Access-Control-Allow-Origin': 'http://127.0.0.1:8765',
@@ -330,7 +330,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       assert.equal(localSignatures.length, 1);
       assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
-      const logout = page.waitForRequest('https://node.nulladit.org/wallet/logout');
+      const logout = page.waitForRequest('https://sfo3.nulladit.org/wallet/logout');
       const events = {
         accountsChanged: { args: [[]], status: /Wallet account changed/ },
         chainChanged: { args: ['0x89'], status: kind === 'phantom' ? /Phantom left Ethereum Mainnet/ : /Wallet left ZKsync Era/ },

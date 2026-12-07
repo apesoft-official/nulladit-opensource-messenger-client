@@ -1,4 +1,4 @@
-import {showGatewayChoice} from './gateway-choice.js';
+import {gatewayLabel, showGatewayChoice} from './gateway-choice.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
@@ -385,7 +385,7 @@ function activeNodesView() {
       </div>
       <div class="node-list">
         <article class="node-card">
-          <div><div class="node-title"><h3>${escapeHTML(nodeBase().host)}</h3>
+          <div><div class="node-title"><h3>${escapeHTML(gatewayLabel(nodeBase().origin))}</h3>
             ${statusPill(gateway?.node_enabled ? 'Public node responding' : gateway?.endpointReachable ? 'Gateway responding; node unverified' : gateway ? 'Not confirmed active' : 'Not checked', gateway?.node_enabled ? 'safe' : 'warning')}
           </div>
           <p>${escapeHTML(gateway?.statusText || 'Live HTTPS health has not been checked.')}</p>
