@@ -17,4 +17,5 @@
 - [VESTIGIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md): Proposed privacy-preserving evidence and accountability research. Production authority remains unverified.
 - [INVICTAVIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/INVICTAVIUM.md): Post-quantum account and messaging research. Production integration remains unverified.
 - [VORTICAVIUM](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/VORTICAVIUM.md): Experimental research into private message-history transfer between authorized devices.
+- [NULLADIT Quanographics](https://github.com/apesoft-official/nulladit-pelavium/blob/research/quanographics/research/QUANOGRAPHICS.md): Experimental research into message protection based on physical observations available to the endpoints. Research only. Unreleased.
 - [Nonce Hypothesis](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/NONCE-HYPOTHESIS.md): Theoretical model with reproducible simulations that test its implementation.
