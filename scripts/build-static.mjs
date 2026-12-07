@@ -25,12 +25,14 @@ for (const packageName of Object.keys(packageFile.dependencies || {})) {
     throw new Error("Dependency " + packageName + " must declare explicit ESM exports.");
   }
 
-  for (const [subpath, conditions] of Object.entries(metadata.exports)) {
+  const exports = packageName === "qrcode-generator" ? { ".": metadata.exports } : metadata.exports;
+  for (const [subpath, conditions] of Object.entries(exports)) {
     if (subpath.includes("*")) {
       throw new Error("Wildcard exports are not supported: " + packageName + " " + subpath);
     }
     const target = importTarget(conditions);
-    if (!target || !target.startsWith("./esm/") || !target.endsWith(".js")) continue;
+    const qrModule = packageName === "qrcode-generator" && target === "./dist/qrcode.mjs";
+    if (!qrModule && (!target || !target.startsWith("./esm/") || !target.endsWith(".js"))) continue;
     const key = subpath === "." ? packageName : packageName + subpath.slice(1);
     importMap.imports[key] = "/vendor/" + packageName + "/" + target.slice(2);
   }
@@ -79,6 +81,12 @@ await writeFile(path.join(output, "music", "swc", "playlist.json"), JSON.stringi
 for (const packageName of Object.keys(packageFile.dependencies || {})) {
   const packageRoot = path.join(root, "node_modules", packageName);
   const targetRoot = path.join(output, "vendor", packageName);
+  if (packageName === "qrcode-generator") {
+    // This module ships its MIT notice in the module header.
+    await mkdir(path.join(targetRoot, "dist"), { recursive: true });
+    await cp(path.join(packageRoot, "dist/qrcode.mjs"), path.join(targetRoot, "dist/qrcode.mjs"));
+    continue;
+  }
   await cp(path.join(packageRoot, "esm"), path.join(targetRoot, "esm"), { recursive: true });
   await cp(path.join(packageRoot, "LICENSE"), path.join(targetRoot, "LICENSE"));
 }
