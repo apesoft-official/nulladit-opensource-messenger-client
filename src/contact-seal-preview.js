@@ -49,7 +49,7 @@ export class ContactSealPreview {
     this.#role = null;
     this.#code = '';
     this.#busy = false;
-    this.#paint?.();
+    this.#paint?.(true);
   }
 
   mount(section, { origin, messageOrigin, authorize, request = fetch }) {
@@ -61,7 +61,13 @@ export class ContactSealPreview {
     const restart = section.querySelector('[data-action="restart"]');
     const reveal = section.querySelector('[data-action="reveal"]');
     const publicKeys = section.querySelector('[data-keys]');
-    const render = () => {
+    const render = (resetForm = false) => {
+      if (resetForm) {
+        form.reset();
+        revealCode(false);
+        publicKeys.textContent = '';
+        publicKeys.hidden = true;
+      }
       const phase = this.#pairing?.phase;
       form.hidden = Boolean(this.#pairing);
       next.hidden = !phase || phase === 'complete';
@@ -74,12 +80,12 @@ export class ContactSealPreview {
       if (!this.#pairing) fields.code.value = this.#code;
       status.textContent = messages[phase] ?? '';
     };
-    this.#paint = render;
     const revealCode = (visible) => {
       fields.code.type = visible ? 'text' : 'password';
       reveal.setAttribute('aria-pressed', String(visible));
       reveal.textContent = visible ? 'Hide private code' : 'Show private code';
     };
+    this.#paint = render;
     restart.onclick = () => this.reset();
     reveal.onclick = () => revealCode(fields.code.type === 'password');
 

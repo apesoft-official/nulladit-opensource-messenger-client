@@ -125,6 +125,24 @@ try {
     await online.context().setOffline(false);
   };
 
+  await click(alice, 'Show my public device keys');
+  await alice.locator('[data-keys]').waitFor({ state: 'visible' });
+  await click(alice, 'Create private pairing code');
+  await click(alice, 'Show private code');
+  await alice.getByLabel('Your role').selectOption('recipient');
+  await alice.getByLabel("Peer's public signing key").fill('previous-peer-signing-key');
+  await alice.getByLabel("Peer's public encryption key").fill('previous-peer-encryption-key');
+  await alice.getByLabel('I verified both public keys with my contact.').check();
+  await alice.evaluate(() => window.testSessionReset());
+  assert.equal(await alice.getByLabel('Private pairing code').inputValue(), '');
+  assert.equal(await alice.getByLabel('Private pairing code').getAttribute('type'), 'password');
+  assert.equal(await alice.getByLabel('Your role').inputValue(), 'sender');
+  assert.equal(await alice.getByLabel("Peer's public signing key").inputValue(), '');
+  assert.equal(await alice.getByLabel("Peer's public encryption key").inputValue(), '');
+  assert.equal(await alice.getByLabel('I verified both public keys with my contact.').isChecked(), false);
+  assert.equal(await alice.locator('[data-keys]').textContent(), '');
+  assert.equal(await alice.locator('[data-keys]').isVisible(), false);
+
   await click(alice, 'Create private pairing code');
   const generated = await alice.getByLabel('Private pairing code').inputValue();
   const fields = generated.split('.');
