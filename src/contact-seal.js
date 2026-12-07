@@ -24,6 +24,10 @@ function readCode(value, now) {
   return { route, factor, expiry: Number(expiry) };
 }
 
+export function contactSealCodeExpiry(value) {
+  return readCode(value, Date.now()).expiry;
+}
+
 function lane(route, stage, from) {
   return [route, stage, from];
 }

@@ -1,4 +1,6 @@
-import { ContactSealPairing, ContactSealRelay, createContactSealCode } from './contact-seal.js';
+import {
+  ContactSealPairing, ContactSealRelay, contactSealCodeExpiry, createContactSealCode,
+} from './contact-seal.js';
 import { exportPublicKeys } from './crypto.js';
 
 export function contactSealPreviewMarkup(origin) {
@@ -17,6 +19,7 @@ const template = `<h3>Contact Seal preview</h3>
     <label>Private pairing code <input name="code" type="password" required maxlength="160" spellcheck="false"></label>
     <button type="button" data-action="reveal" aria-pressed="false">Show private code</button>
     <p>Share the code privately outside NULLADIT. Only the sealed QR travels through the contact relay.</p>
+    <label data-peer-identity hidden>Peer's verified identity <input name="peerIdentity" maxlength="32" spellcheck="false"></label>
     <label>Peer's public signing key <input name="signing" required maxlength="44" spellcheck="false"></label>
     <label>Peer's public encryption key <input name="encryption" required maxlength="44" spellcheck="false"></label>
     <label><input name="verified" type="checkbox" required> I verified both public keys with my contact.</label>
@@ -39,6 +42,8 @@ export class ContactSealPreview {
   #role;
   #code = '';
   #busy = false;
+  #consent = null;
+  #consentStatus = null;
   #lifetime = new AbortController();
   #paint;
 
@@ -49,10 +54,12 @@ export class ContactSealPreview {
     this.#role = null;
     this.#code = '';
     this.#busy = false;
+    this.#consent = null;
+    this.#consentStatus = null;
     this.#paint?.(true);
   }
 
-  mount(section, { origin, messageOrigin, authorize, request = fetch }) {
+  mount(section, { origin, messageOrigin, authorize, request = fetch, resolveConsent = null }) {
     section.innerHTML = template;
     const form = section.querySelector('form');
     const fields = form.elements;
@@ -61,6 +68,8 @@ export class ContactSealPreview {
     const restart = section.querySelector('[data-action="restart"]');
     const reveal = section.querySelector('[data-action="reveal"]');
     const publicKeys = section.querySelector('[data-keys]');
+    section.querySelector('[data-peer-identity]').hidden = resolveConsent === null;
+    fields.peerIdentity.required = resolveConsent !== null;
     const render = (resetForm = false) => {
       if (resetForm) {
         form.reset();
@@ -69,16 +78,21 @@ export class ContactSealPreview {
         publicKeys.hidden = true;
       }
       const phase = this.#pairing?.phase;
+      const save = phase === 'complete' && this.#consent !== null;
       form.hidden = Boolean(this.#pairing);
-      next.hidden = !phase || phase === 'complete';
+      next.hidden = !phase || (phase === 'complete' && (!save || this.#consentStatus === 'committed'));
       restart.hidden = !phase;
-      next.textContent = phase === 'ready-for-qr'
+      next.textContent = save ? (this.#consentStatus === 'pending' ? 'Check contact approval' : 'Save verified contact')
+        : phase === 'ready-for-qr'
         ? (this.#role === 'sender' ? 'Send sealed QR' : 'Receive sealed QR')
         : phase === 'verify' ? 'Retry verification'
           : phase === 'awaiting-peer-verification' ? 'Check for peer verification' : 'Check key confirmation';
       for (const button of section.querySelectorAll('button')) button.disabled = this.#busy;
       if (!this.#pairing) fields.code.value = this.#code;
-      status.textContent = messages[phase] ?? '';
+      status.textContent = save ? ({
+        pending: 'Waiting for your contact to save the verified pairing.',
+        committed: 'Both approvals recorded. Contact saved.',
+      }[this.#consentStatus] ?? 'Key confirmed. Save the verified contact when ready.') : (messages[phase] ?? '');
     };
     const revealCode = (visible) => {
       fields.code.type = visible ? 'text' : 'password';
@@ -129,6 +143,7 @@ export class ContactSealPreview {
       const role = fields.role.value;
       const code = fields.code.value.trim();
       const peer = { signing: fields.signing.value.trim(), encryption: fields.encryption.value.trim() };
+      const peerIdentity = fields.peerIdentity.value.trim();
       void run(async (signal) => {
         const keys = await authorize();
         signal.throwIfAborted();
@@ -138,8 +153,18 @@ export class ContactSealPreview {
             ...options, signal: AbortSignal.any([signal, options.signal]),
           }),
         });
-        const pairing = new ContactSealPairing({ code, role, keys, peer, relay });
+        const consent = resolveConsent && await resolveConsent({
+          peerIdentity, peer, expiresAt: contactSealCodeExpiry(code), signal,
+        });
+        signal.throwIfAborted();
+        if (resolveConsent && (typeof consent?.commit !== 'function' || typeof consent.binding !== 'string')) {
+          throw Error('Contact consent is unavailable');
+        }
+        const pairing = new ContactSealPairing({
+          code, role, keys, peer, relay, completionBinding: consent?.binding,
+        });
         this.#pairing = pairing;
+        this.#consent = consent;
         this.#role = role;
         this.#code = '';
         form.reset();
@@ -152,7 +177,14 @@ export class ContactSealPreview {
       await authorize();
       signal.throwIfAborted();
       const pairing = this.#pairing;
-      if (pairing.phase === 'verify') await pairing.verifyPeer();
+      if (pairing.phase === 'complete') {
+        const pairingId = pairing.confirmedPairingId;
+        if (!this.#consent || pairingId === null) throw Error('Confirmed pairing expired');
+        const result = await this.#consent.commit({ pairingId, signal });
+        signal.throwIfAborted();
+        if (result !== 'pending' && result !== 'committed') throw Error('Invalid consent state');
+        this.#consentStatus = result;
+      } else if (pairing.phase === 'verify') await pairing.verifyPeer();
       else if (pairing.phase === 'awaiting-peer-verification') await pairing.checkPeer();
       else if (pairing.phase === 'ready-for-qr') await pairing.exchangeQr();
       else if (this.#role === 'sender') await pairing.finishSender();

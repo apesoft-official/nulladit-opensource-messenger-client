@@ -60,3 +60,14 @@ request, store a durable contact, or log the digest or ID. The experiment
 keeps this data in memory, with the digest and ID carried only inside sealed
 protocol messages. Any future durable authorization requires a reviewed
 data flow and retention policy.
+
+The preview panel can exercise a test-injected consent resolver. The resolver
+receives the verified peer identity, pinned public device keys and pairing
+expiry. It returns a binding and a save callback. The panel offers to save
+only after local key confirmation, and passes the callback the confirmed ID
+and the session's cancellation signal. A pending approval stays visibly
+pending until the callback confirms the durable result. The panel never passes
+the pairing code, QR seed or contact key to the resolver or save callback.
+The deployed messenger supplies no resolver. Set
+`NULLADIT_TEST_CONTACT_SEAL_CONSENT=1` in the Chromium trial to exercise the
+panel with a synthetic consent endpoint and the separately configured relay.

@@ -14,8 +14,10 @@ const { chromium } = playwright.default ?? playwright;
 const dist = new URL('../dist/', import.meta.url);
 let relayOrigin = 'https://contact-seal.example.test';
 const relayProgram = process.env.NULLADIT_CONTACT_SEAL_RELAY_PROGRAM;
+const withConsent = process.env.NULLADIT_TEST_CONTACT_SEAL_CONSENT === '1';
 const recorded = [];
 const slots = new Map();
+const submitted = [];
 
 const fixture = () => `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -27,8 +29,26 @@ import { ContactSealPreview } from '/src/contact-seal-preview.js';
 import { generateIdentity, exportPublicKeys } from '/src/crypto.js';
 const keys = await generateIdentity();
 const panel = new ContactSealPreview();
+const own = new URL(location.href).searchParams.get('account');
+const resolveConsent = ${withConsent} ? async ({ peerIdentity, peer, expiresAt, signal }) => {
+  signal.throwIfAborted();
+  if (peerIdentity === own || !peer.signing || !peer.encryption || expiresAt <= Date.now()) {
+    throw Error('Invalid fixture consent context');
+  }
+  return {
+    binding: '42'.repeat(32),
+    async commit({ pairingId, signal }) {
+      const response = await fetch('/fixture-consent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account: own, pairingId }), signal,
+      });
+      return (await response.json()).status;
+    },
+  };
+} : null;
 panel.mount(document.querySelector('section'), {
   origin: '${relayOrigin}', messageOrigin: 'https://message.example.test', authorize: async () => keys,
+  resolveConsent,
 });
 window.testPublicKeys = await exportPublicKeys(keys);
 window.testSessionReset = () => panel.reset();
@@ -39,6 +59,19 @@ const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/') {
       response.writeHead(200, { 'Content-Type': 'text/html' }).end(fixture());
+      return;
+    }
+    if (withConsent && pathname === '/fixture-consent' && request.method === 'POST') {
+      let input = '';
+      for await (const chunk of request) input += chunk;
+      const body = JSON.parse(input);
+      assert.deepEqual(Object.keys(body).sort(), ['account', 'pairingId']);
+      assert.match(body.pairingId, /^[a-f0-9]{64}$/);
+      assert.ok(['alice', 'bob'].includes(body.account));
+      submitted.push(body);
+      const samePair = submitted.filter(row => row.pairingId === body.pairingId);
+      const status = new Set(samePair.map(row => row.account)).size === 2 ? 'committed' : 'pending';
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ status }));
       return;
     }
     if (!['/src/contact-seal-preview.js', '/src/contact-seal.js', '/src/crypto.js',
@@ -112,7 +145,7 @@ try {
       if (slots.has(key)) return route.fulfill({ status: 200, headers, json: slots.get(key) });
       return route.fulfill({ status: 404, headers });
     });
-    await page.goto(site);
+    await page.goto(site + '?account=' + (page === alice ? 'alice' : 'bob'));
     await page.waitForFunction(() => window.testPublicKeys);
   }
   const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
@@ -156,6 +189,9 @@ try {
     const keys = await peer.evaluate(() => window.testPublicKeys);
     await page.getByLabel("Peer's public signing key").fill(keys.device_public);
     await page.getByLabel("Peer's public encryption key").fill(keys.encryption_public);
+    const identity = page.getByLabel("Peer's verified identity");
+    if (withConsent) await identity.fill(peer === alice ? 'alice' : 'bob');
+    else assert.equal(await identity.isVisible(), false);
     await page.getByLabel('I verified both public keys with my contact.').check();
   }
   await turn(alice, bob);
@@ -179,12 +215,31 @@ try {
   await turn(bob, alice);
   await click(bob, 'Receive sealed QR');
   await status(bob, 'Sealed QR opened. Waiting for the sender to confirm the key.');
+  assert.equal(submitted.length, 0);
+  assert.equal(await bob.getByRole('button', { name: 'Save verified contact' }).count(), 0);
+  const completionMessage = withConsent ? 'Key confirmed. Save the verified contact when ready.'
+    : 'Both endpoints confirmed the key. Pairing preview complete.';
   await turn(alice, bob);
   await click(alice, 'Check key confirmation');
-  await status(alice, 'Both endpoints confirmed the key. Pairing preview complete.');
+  await status(alice, completionMessage);
+  if (withConsent) {
+    await click(alice, 'Save verified contact');
+    await status(alice, 'Waiting for your contact to save the verified pairing.');
+    assert.equal(submitted.length, 1);
+  }
   await turn(bob, alice);
   await click(bob, 'Check key confirmation');
-  await status(bob, 'Both endpoints confirmed the key. Pairing preview complete.');
+  await status(bob, completionMessage);
+  if (withConsent) {
+    await click(bob, 'Save verified contact');
+    await status(bob, 'Both approvals recorded. Contact saved.');
+    await turn(alice, bob);
+    await click(alice, 'Check contact approval');
+    await status(alice, 'Both approvals recorded. Contact saved.');
+    assert.deepEqual(submitted.map(row => row.account), ['alice', 'bob', 'alice']);
+    assert.equal(new Set(submitted.map(row => row.pairingId)).size, 1);
+    assert.ok(!code.split('.').includes(submitted[0].pairingId));
+  }
 
   assert.deepEqual(recorded.filter(row => row.path.endsWith('/write')).map(row => row.item.slot),
     ['sender-verified', 'recipient-verified', 'sender-qr', 'recipient-receipt', 'sender-confirmed']);
@@ -197,7 +252,8 @@ try {
   assert.equal(await bob.getByLabel('Private pairing code').inputValue(), '');
   assert.equal(await bob.getByRole('status').textContent(), '');
   console.log('Contact Seal Chromium preview PASS (two synthetic sessions; ' +
-    (relayProgram ? 'separate HTTPS relay process' : 'fixture relay') + ').');
+    (relayProgram ? 'separate HTTPS relay process' : 'fixture relay') +
+    (withConsent ? '; consent UI fixture' : '') + ').');
 } finally {
   await browser?.close();
   if (relay && relay.exitCode === null && relay.signalCode === null) {
