@@ -26,7 +26,7 @@ test('preview builds reject public messaging gateways independently of routing c
   }
 });
 
-async function fixture({ differentFactor = false } = {}) {
+async function fixture({ differentFactor = false, senderBinding, recipientBinding } = {}) {
   const sender = await generateIdentity();
   const recipient = await generateIdentity();
   const senderKeys = await exportPublicKeys(sender);
@@ -49,15 +49,16 @@ async function fixture({ differentFactor = false } = {}) {
   const fields = code.split('.');
   if (differentFactor) fields[2] = '00'.repeat(32);
   let clock = now;
-  function participant(role, keys, exported, invite) {
+  function participant(role, keys, exported, invite, completionBinding) {
     return new ContactSealPairing({
       code: invite, role, keys, relay, now: () => clock,
       peer: { signing: exported.device_public, encryption: exported.encryption_public },
+      completionBinding,
     });
   }
   return {
-    a: participant('sender', sender, recipientKeys, code),
-    b: participant('recipient', recipient, senderKeys, fields.join('.')),
+    a: participant('sender', sender, recipientKeys, code, senderBinding),
+    b: participant('recipient', recipient, senderKeys, fields.join('.'), recipientBinding),
     code, writes, retainedFailure, entries, setClock(value) { clock = value; },
   };
 }
@@ -92,6 +93,8 @@ test('both verify, then sealed QR is delivered, then contact key is confirmed', 
   assert.equal(await a.finishSender(), true);
   assert.equal(await b.finishRecipient(), true);
   assert.equal(a.root.extractable, false);
+  assert.equal(a.confirmedPairingId, null);
+  assert.equal(b.confirmedPairingId, null);
   const data = new TextEncoder().encode('test-key-confirmation');
   const hmac = await crypto.subtle.sign('HMAC', a.root, data);
   assert.equal(await crypto.subtle.verify('HMAC', b.root, hmac, data), true);
@@ -99,6 +102,48 @@ test('both verify, then sealed QR is delivered, then contact key is confirmed', 
     ['sender-verified', 'recipient-verified', 'sender-qr', 'recipient-receipt', 'sender-confirmed']);
   assert.equal(JSON.stringify(writes).includes(code.split('.')[2]), false);
   await assert.rejects(b.exchangeQr());
+});
+
+test('matching completion binding exposes one independent pairing ID only after confirmation', async () => {
+  const binding = '12'.repeat(32);
+  const { a, b, code, writes, retainedFailure, setClock } = await fixture({
+    senderBinding: binding, recipientBinding: binding,
+  });
+  await verifyBoth(a, b);
+  assert.equal(a.confirmedPairingId, null);
+  await a.exchangeQr();
+  await b.exchangeQr();
+  assert.equal(b.confirmedPairingId, null);
+  retainedFailure.add('sender-confirmed');
+  await assert.rejects(a.finishSender(), /response lost/);
+  assert.equal(a.confirmedPairingId, null);
+  assert.equal(await a.finishSender(), true);
+  assert.equal(b.confirmedPairingId, null);
+  assert.equal(await b.finishRecipient(), true);
+  const id = a.confirmedPairingId;
+  assert.match(id, /^[a-f0-9]{64}$/);
+  assert.equal(b.confirmedPairingId, id);
+  assert.ok(!code.split('.').includes(id));
+  const sent = writes.filter(item => item.slot === 'sender-confirmed');
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(JSON.stringify(writes).includes(id), false);
+  setClock(Number(code.split('.')[3]));
+  assert.equal(a.confirmedPairingId, null);
+  assert.equal(b.confirmedPairingId, null);
+});
+
+test('mismatched completion bindings keep both peers out of QR exchange', async () => {
+  const { a, b } = await fixture({
+    senderBinding: '12'.repeat(32), recipientBinding: '34'.repeat(32),
+  });
+  await a.verifyPeer();
+  await b.verifyPeer();
+  assert.equal(await a.checkPeer(), false);
+  assert.equal(await b.checkPeer(), false);
+  await assert.rejects(a.exchangeQr(), /Both people/);
+  assert.equal(a.confirmedPairingId, null);
+  assert.equal(b.confirmedPairingId, null);
 });
 
 test('mismatched out-of-band factor fails sender key confirmation', async () => {

@@ -91,13 +91,22 @@ export class ContactSealPairing {
   #qrSent = false;
   #pendingRoot = null;
   #root = null;
+  #completionBinding;
+  #completionId = null;
+  #expiresAt;
   #busy = false;
   #pendingWrites = new Map();
 
-  constructor({ code, role, keys, peer, relay, now = Date.now }) {
+  constructor({ code, role, keys, peer, relay, now = Date.now, completionBinding = null }) {
     if (!['sender', 'recipient'].includes(role) || !rawKey.test(peer.signing) ||
         !rawKey.test(peer.encryption)) throw Error('Verified peer device keys are required');
     this.#code = readCode(code, now());
+    if (completionBinding !== null &&
+        (typeof completionBinding !== 'string' || !hexToken.test(completionBinding))) {
+      throw Error('Invalid Contact Seal completion binding');
+    }
+    this.#completionBinding = completionBinding;
+    this.#expiresAt = this.#code.expiry;
     this.#role = role;
     this.#keys = keys;
     this.#peer = { ...peer };
@@ -115,6 +124,10 @@ export class ContactSealPairing {
 
   get root() { return this.#root; }
 
+  get confirmedPairingId() {
+    return this.#root && this.#now() < this.#expiresAt ? this.#completionId : null;
+  }
+
   async #run(work) {
     if (this.#busy) throw Error('Contact Seal action in progress');
     if (!this.#code || this.#now() >= this.#code.expiry) throw Error('Contact Seal session expired');
@@ -124,6 +137,9 @@ export class ContactSealPairing {
   }
 
   get #other() { return this.#role === 'sender' ? 'recipient' : 'sender'; }
+  get #approval() {
+    return this.#completionBinding === null ? 'approve' : 'approve/' + this.#completionBinding;
+  }
 
   async #write(stage, value) {
     const { route, expiry } = this.#code;
@@ -164,7 +180,7 @@ export class ContactSealPairing {
   async verifyPeer() {
     return this.#run(async () => {
       if (this.#verifiedLocally) return;
-      await this.#write('verified', 'approve');
+      await this.#write('verified', this.#approval);
       this.#verifiedLocally = true;
     });
   }
@@ -172,7 +188,7 @@ export class ContactSealPairing {
   async checkPeer() {
     return this.#run(async () => {
       if (!this.#verifiedLocally) throw Error('Verify this peer first');
-      this.#verifiedPeer = await this.#read('verified') === 'approve';
+      this.#verifiedPeer = await this.#read('verified') === this.#approval;
       return this.#verifiedPeer;
     });
   }
@@ -210,7 +226,10 @@ export class ContactSealPairing {
       if (!hexToken.test(receipt) || !await crypto.subtle.verify(
         'HMAC', root, bytesHex(receipt), await this.#confirmationInput(this.#seed, 'receipt')
       )) throw Error('Invalid QR key confirmation');
-      await this.#write('confirmed', await this.#confirmation(root, this.#seed, 'confirmed'));
+      if (this.#completionBinding !== null) this.#completionId ??= random();
+      const proof = await this.#confirmation(root, this.#seed, 'confirmed', this.#completionId);
+      await this.#write('confirmed', this.#completionId === null ? proof : this.#completionId + '/' + proof);
+      if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
       this.#root = root;
       this.#seed = null;
       this.#code = null;
@@ -221,11 +240,23 @@ export class ContactSealPairing {
   async finishRecipient() {
     return this.#run(async () => {
       if (this.#role !== 'recipient' || !this.#pendingRoot) throw Error('Receive the QR first');
-      const proof = await this.#read('confirmed');
-      if (proof === null) return false;
+      const confirmation = await this.#read('confirmed');
+      if (confirmation === null) return false;
+      let proof = confirmation;
+      let completionId = null;
+      if (this.#completionBinding !== null) {
+        const fields = confirmation.split('/');
+        if (fields.length !== 2 || !hexToken.test(fields[0])) {
+          throw Error('Invalid sender key confirmation');
+        }
+        [completionId, proof] = fields;
+      }
       if (!hexToken.test(proof) || !await crypto.subtle.verify(
-        'HMAC', this.#pendingRoot, bytesHex(proof), await this.#confirmationInput(this.#seed, 'confirmed')
+        'HMAC', this.#pendingRoot, bytesHex(proof),
+        await this.#confirmationInput(this.#seed, 'confirmed', completionId)
       )) throw Error('Invalid sender key confirmation');
+      if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
+      this.#completionId = completionId;
       this.#root = this.#pendingRoot;
       this.#pendingRoot = null;
       this.#seed = null;
@@ -234,13 +265,16 @@ export class ContactSealPairing {
     });
   }
 
-  async #confirmation(key, seed, kind) {
-    const proof = await crypto.subtle.sign('HMAC', key, await this.#confirmationInput(seed, kind));
+  async #confirmation(key, seed, kind, completionId = null) {
+    const input = await this.#confirmationInput(seed, kind, completionId);
+    const proof = await crypto.subtle.sign('HMAC', key, input);
     return hex(new Uint8Array(proof));
   }
 
-  async #confirmationInput(seed, kind) {
-    return enc.encode(DOMAIN + kind + '/' + this.#code.route + '/' + await hash(seed));
+  async #confirmationInput(seed, kind, completionId = null) {
+    const base = DOMAIN + kind + '/' + this.#code.route + '/' + await hash(seed);
+    if (this.#completionBinding === null) return enc.encode(base);
+    return enc.encode(base + '/' + this.#completionBinding + '/' + (completionId ?? ''));
   }
 }
 

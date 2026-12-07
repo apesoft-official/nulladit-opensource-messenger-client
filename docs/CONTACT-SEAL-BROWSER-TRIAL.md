@@ -41,3 +41,22 @@ A separately hosted and approved contact relay plus a messaging integration
 that consumes the confirmed key are still needed. The trial does not establish
 public Contacts availability, ordinary acknowledged message delivery, legacy
 contact migration, physical device usability, or installer compatibility.
+
+## Consent binding experiment
+
+The protocol module optionally accepts a 32-byte context digest, supplied as
+lowercase hex by both endpoints after independently verifying the intended
+context. Both signed approvals and both proofs of possession bind the digest.
+After verifying the recipient's proof, the sender creates an independent random
+pairing ID and sends it inside the encrypted final confirmation. Both sides
+expose that ID only after their local confirmation succeeds and before the
+pairing expires. It is distinct from the relay route, QR seed and private
+pairing contribution. The ID is a correlation field for a future signed
+authorization, not a credential or proof usable on its own. Ordinary preview
+sessions omit the digest and return no ID.
+
+The module does not resolve the authorization context, submit a gateway
+request, store a durable contact, or log the digest or ID. The experiment
+keeps this data in memory, with the digest and ID carried only inside sealed
+protocol messages. Any future durable authorization requires a reviewed
+data flow and retention policy.
