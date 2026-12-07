@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const playwright = await import(process.env.NULLADIT_PLAYWRIGHT_MODULE || 'playwright');
 const { chromium } = playwright.default ?? playwright;
 const dist = new URL('../dist/', import.meta.url);
-const relayOrigin = 'https://contact-seal.example.test';
+let relayOrigin = 'https://contact-seal.example.test';
+const relayProgram = process.env.NULLADIT_CONTACT_SEAL_RELAY_PROGRAM;
 const recorded = [];
 const slots = new Map();
 
-const fixture = `<!doctype html>
+const fixture = () => `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/src/console.css">
 <script type="importmap">{"imports":{"qrcode-generator":"/vendor/qrcode-generator/dist/qrcode.mjs"}}</script>
@@ -31,7 +38,7 @@ const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/') {
-      response.writeHead(200, { 'Content-Type': 'text/html' }).end(fixture);
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(fixture());
       return;
     }
     if (!['/src/contact-seal-preview.js', '/src/contact-seal.js', '/src/crypto.js',
@@ -49,23 +56,53 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const site = `http://127.0.0.1:${server.address().port}`;
-let browser;
+let browser, relay, directory, routeToken;
 try {
-  browser = await chromium.launch({ executablePath: process.env.NULLADIT_CHROMIUM_PATH || undefined });
+  const args = [];
+  if (relayProgram) {
+    directory = await mkdtemp(join(tmpdir(), 'contact-seal-https-'));
+    const cert = join(directory, 'cert.pem'), key = join(directory, 'key.pem');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+      '-keyout', key, '-out', cert, '-subj', '/CN=127.0.0.1', '-days', '1',
+      '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'pipe' });
+    const publicKey = new X509Certificate(await readFile(cert)).publicKey;
+    const pin = createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+    args.push('--ignore-certificate-errors-spki-list=' + pin);
+    routeToken = randomBytes(32);
+    relay = spawn('python3', [relayProgram,
+      '--cert', cert, '--key', key, '--site-origin', site,
+      '--database', join(directory, 'relay.sqlite'),
+      '--route-digest', createHash('sha256').update(routeToken).digest('hex'),
+      '--expires', String(Math.floor(Date.now() / 1000) + 300)],
+    { stdio: ['ignore', 'pipe', 'inherit'] });
+    const reader = createInterface({ input: relay.stdout });
+    const [line] = await once(reader, 'line', { signal: AbortSignal.timeout(8000) });
+    reader.close();
+    assert.match(line, /^https:\/\/127\.0\.0\.1:\d+$/);
+    relayOrigin = line;
+  }
+  browser = await chromium.launch({ executablePath: process.env.NULLADIT_CHROMIUM_PATH || undefined, args });
   const pages = await Promise.all([browser.newPage(), browser.newPage({
     viewport: { width: 390, height: 844 },
   })]);
   const [alice, bob] = pages;
   for (const page of pages) {
     page.setDefaultTimeout(8000);
-    await page.route(url => url.origin === relayOrigin, async (route) => {
+    const recordRequest = (req) => {
+      const path = new URL(req.url()).pathname;
+      const item = req.postDataJSON();
+      recorded.push({ path, item, cookie: req.headers().cookie, referer: req.headers().referer });
+      return { path, item };
+    };
+    if (relayProgram) page.on('request', (req) => {
+      if (new URL(req.url()).origin === relayOrigin && req.method() === 'POST') recordRequest(req);
+    });
+    else await page.route(url => url.origin === relayOrigin, async (route) => {
       const req = route.request();
       const headers = { 'Access-Control-Allow-Origin': site, 'Access-Control-Allow-Methods': 'POST',
         'Access-Control-Allow-Headers': 'Content-Type' };
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      const item = req.postDataJSON();
-      const path = new URL(req.url()).pathname;
-      recorded.push({ path, item, cookie: req.headers().cookie, referer: req.headers().referer });
+      const { path, item } = recordRequest(req);
       const key = item.route + item.slot;
       if (path.endsWith('/write')) {
         if (slots.has(key)) assert.deepEqual(slots.get(key), item.envelope);
@@ -82,9 +119,18 @@ try {
   const status = (page, text) => page.waitForFunction(
     (expected) => document.querySelector('[data-status]').textContent === expected, text,
   );
+  const turn = async (online, offline) => {
+    if (!relayProgram) return;
+    await offline.context().setOffline(true);
+    await online.context().setOffline(false);
+  };
 
   await click(alice, 'Create private pairing code');
-  const code = await alice.getByLabel('Private pairing code').inputValue();
+  const generated = await alice.getByLabel('Private pairing code').inputValue();
+  const fields = generated.split('.');
+  if (routeToken) fields[1] = routeToken.toString('hex');
+  const code = fields.join('.');
+  if (routeToken) await alice.getByLabel('Private pairing code').fill(code);
   await bob.getByLabel('Your role').selectOption('recipient');
   await bob.getByLabel('Private pairing code').fill(code);
 
@@ -94,24 +140,31 @@ try {
     await page.getByLabel("Peer's public encryption key").fill(keys.encryption_public);
     await page.getByLabel('I verified both public keys with my contact.').check();
   }
+  await turn(alice, bob);
   await click(alice, 'Verify contact');
   await status(alice, 'Waiting for your contact to verify your keys.');
   await click(alice, 'Check for peer verification');
   await status(alice, 'Waiting for your contact to verify your keys.');
+  await alice.waitForFunction(() => !document.querySelector('[data-action="next"]').disabled);
   assert.equal(await alice.getByRole('button', { name: 'Send sealed QR' }).count(), 0);
 
+  await turn(bob, alice);
   await click(bob, 'Verify contact');
   await status(bob, 'Waiting for your contact to verify your keys.');
-  for (const page of pages) {
-    await click(page, 'Check for peer verification');
-    await status(page, 'Both contacts verified. The sealed QR can now be exchanged.');
-  }
+  await click(bob, 'Check for peer verification');
+  await status(bob, 'Both contacts verified. The sealed QR can now be exchanged.');
+  await turn(alice, bob);
+  await click(alice, 'Check for peer verification');
+  await status(alice, 'Both contacts verified. The sealed QR can now be exchanged.');
   await click(alice, 'Send sealed QR');
   await status(alice, 'Sealed QR sent. Waiting for your contact to receive it.');
+  await turn(bob, alice);
   await click(bob, 'Receive sealed QR');
   await status(bob, 'Sealed QR opened. Waiting for the sender to confirm the key.');
+  await turn(alice, bob);
   await click(alice, 'Check key confirmation');
   await status(alice, 'Both endpoints confirmed the key. Pairing preview complete.');
+  await turn(bob, alice);
   await click(bob, 'Check key confirmation');
   await status(bob, 'Both endpoints confirmed the key. Pairing preview complete.');
 
@@ -119,14 +172,21 @@ try {
     ['sender-verified', 'recipient-verified', 'sender-qr', 'recipient-receipt', 'sender-confirmed']);
   for (const row of recorded) {
     assert.equal(row.cookie, undefined);
-    assert.equal(row.referer, undefined);
+    assert.equal(row.referer || '', '');
     assert.equal(JSON.stringify(row.item).includes(code.split('.')[2]), false);
   }
   await bob.evaluate(() => window.testSessionReset());
   assert.equal(await bob.getByLabel('Private pairing code').inputValue(), '');
   assert.equal(await bob.getByRole('status').textContent(), '');
-  console.log('Contact Seal Chromium preview PASS (two synthetic sessions; fixture relay).');
+  console.log('Contact Seal Chromium preview PASS (two synthetic sessions; ' +
+    (relayProgram ? 'separate HTTPS relay process' : 'fixture relay') + ').');
 } finally {
   await browser?.close();
+  if (relay && relay.exitCode === null && relay.signalCode === null) {
+    const stopped = once(relay, 'exit');
+    relay.kill();
+    await stopped;
+  }
+  if (directory) await rm(directory, { recursive: true, force: true });
   await new Promise(resolve => server.close(resolve));
 }

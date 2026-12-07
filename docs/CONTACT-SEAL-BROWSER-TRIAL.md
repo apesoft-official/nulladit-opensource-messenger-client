@@ -28,8 +28,16 @@ absent from recorded client requests. The fixture intercepts the relay traffic l
 Use the existing optional Playwright test installation and run
 `node tests/contact-seal-preview-browser.mjs` after building the site.
 
-The Aurora loopback canary has a different contact API from this web module. The next
-interoperability test needs a matching, separately hosted `/v1/contact-seal/read` and
-`/v1/contact-seal/write` capability-scoped service, an approved staging origin and
-retention configuration, and test account access. No live gateway, legacy contact, or
-installer compatibility claim follows from the browser fixture.
+To exercise the same browser controls across a real TLS connection, set
+`NULLADIT_CONTACT_SEAL_RELAY_PROGRAM` to a compatible isolated Python relay
+program before running the Chromium fixture. The fixture provisions a synthetic
+route digest, generates a temporary certificate, pins only that certificate’s
+public key, and starts the relay as a separate loopback process. It alternates
+which browser session is online during pairing. Both tabs retain their memory
+state. The production site, wallet login and the actual message relay are
+outside this fixture.
+
+A separately hosted and approved contact relay plus a messaging integration
+that consumes the confirmed key are still needed. The trial does not establish
+public Contacts availability, ordinary acknowledged message delivery, legacy
+contact migration, physical device usability, or installer compatibility.
