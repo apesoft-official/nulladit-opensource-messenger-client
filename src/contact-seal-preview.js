@@ -1,5 +1,6 @@
 import {
-  ContactSealExpiredError, ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, contactSealInvitationQr, createContactSealCode,
+  ContactSealExpiredError, ContactSealPairing, ContactSealRelay, contactSealAdmissionScope,
+  contactSealCodeExpiry, contactSealInvitationQr, createContactSealCode,
 } from './contact-seal.js';
 import { exportPublicKeys } from './crypto.js';
 
@@ -186,6 +187,7 @@ export class ContactSealPreview {
       const peer = { signing: fields.signing.value.trim(), encryption: fields.encryption.value.trim() };
       const peerIdentity = fields.peerIdentity.value.trim();
       void run(async (signal) => {
+        contactSealCodeExpiry(code);
         const keys = await authorize();
         signal.throwIfAborted();
         const relay = new ContactSealRelay(origin, {
