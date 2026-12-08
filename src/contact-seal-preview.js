@@ -18,7 +18,7 @@ const template = `<h3>Contact Seal preview</h3>
     <button type="button" data-action="code">Create private pairing code</button>
     <label>Private pairing code <input name="code" type="password" required maxlength="160" spellcheck="false"></label>
     <button type="button" data-action="reveal" aria-pressed="false">Show private code</button>
-    <p>Share the code privately outside NULLADIT. Only the sealed QR travels through the contact relay.</p>
+    <p>Share the code privately outside NULLADIT. Only the sealed QR travels through the contact relay. If either person reloads before key confirmation, start over with a new code and verify each other again.</p>
     <label data-peer-identity hidden>Peer's verified identity <input name="peerIdentity" maxlength="32" spellcheck="false"></label>
     <label>Peer's public signing key <input name="signing" required maxlength="44" spellcheck="false"></label>
     <label>Peer's public encryption key <input name="encryption" required maxlength="44" spellcheck="false"></label>
