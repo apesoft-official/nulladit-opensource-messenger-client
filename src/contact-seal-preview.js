@@ -207,7 +207,9 @@ export class ContactSealPreview {
         if (!await pairing.finishSender()) {
           return 'Waiting for the QR receipt. Check again after your contact opens the sealed QR.';
         }
-      } else await pairing.finishRecipient();
+      } else if (!await pairing.finishRecipient()) {
+        return 'Your receipt was sent. Choose Check key confirmation again after the sender confirms.';
+      }
     });
     render();
   }
