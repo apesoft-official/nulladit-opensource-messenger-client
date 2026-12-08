@@ -163,11 +163,15 @@ async function runTrial() {
   await alice.locator('[data-keys]').waitFor({ state: 'visible' });
   await click(alice, 'Create private pairing code');
   await click(alice, 'Show private code');
+  await click(alice, 'Show private invitation QR');
+  await alice.locator('[data-invitation]').evaluate(img => img.decode());
   await alice.getByLabel('Your role').selectOption('recipient');
   await alice.getByLabel("Peer's public signing key").fill('previous-peer-signing-key');
   await alice.getByLabel("Peer's public encryption key").fill('previous-peer-encryption-key');
   await alice.getByLabel('I verified both public keys with my contact.').check();
   await alice.evaluate(() => window.testSessionReset());
+  assert.equal(await alice.locator('[data-invitation]').getAttribute('src'), null);
+  assert.equal(await alice.locator('[data-invitation]').isVisible(), false);
   assert.equal(await alice.getByLabel('Private pairing code').inputValue(), '');
   assert.equal(await alice.getByLabel('Private pairing code').getAttribute('type'), 'password');
   assert.equal(await alice.getByLabel('Your role').inputValue(), 'sender');

@@ -33,6 +33,11 @@ export function contactSealCodeExpiry(value) {
   return readCode(value, Date.now()).expiry;
 }
 
+export function contactSealInvitationQr(value) {
+  readCode(value, Date.now());
+  return makeQr(value);
+}
+
 export async function contactSealAdmissionScope(value) {
   const { route, expiry } = readCode(value, Date.now());
   const digest = await crypto.subtle.digest('SHA-256', bytesHex(route));
@@ -302,9 +307,9 @@ export class ContactSealPairing {
   }
 }
 
-function makeQr(seed) {
+function makeQr(value) {
   const qr = qrGenerator(0, 'M');
-  qr.addData(seed);
+  qr.addData(value);
   qr.make();
   return qr.createDataURL(4, 16);
 }

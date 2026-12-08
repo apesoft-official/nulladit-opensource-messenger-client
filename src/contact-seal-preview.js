@@ -1,5 +1,5 @@
 import {
-  ContactSealExpiredError, ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, createContactSealCode,
+  ContactSealExpiredError, ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, contactSealInvitationQr, createContactSealCode,
 } from './contact-seal.js';
 import { exportPublicKeys } from './crypto.js';
 
@@ -18,6 +18,8 @@ const template = `<h3>Contact Seal preview</h3>
     <button type="button" data-action="code">Create private pairing code</button>
     <label>Private pairing code <input name="code" type="password" required maxlength="160" spellcheck="false"></label>
     <button type="button" data-action="reveal" aria-pressed="false">Show private code</button>
+    <button type="button" data-action="invitation" aria-pressed="false" hidden>Show private invitation QR</button>
+    <img data-invitation hidden alt="Private pairing invitation for your intended contact" style="max-width:100%;height:auto">
     <p>Share the code privately outside NULLADIT. Only the sealed QR travels through the contact relay. If either person reloads before key confirmation, start over with a new code and verify each other again.</p>
     <label data-peer-identity hidden>Peer's verified identity <input name="peerIdentity" maxlength="32" spellcheck="false"></label>
     <label>Peer's public signing key <input name="signing" required maxlength="44" spellcheck="false"></label>
@@ -67,11 +69,21 @@ export class ContactSealPreview {
     const next = section.querySelector('[data-action="next"]');
     const restart = section.querySelector('[data-action="restart"]');
     const reveal = section.querySelector('[data-action="reveal"]');
+    const invitationButton = section.querySelector('[data-action="invitation"]');
+    const invitationImage = section.querySelector('[data-invitation]');
+    const hideInvitation = () => {
+      invitationImage.hidden = true;
+      invitationImage.removeAttribute('src');
+      invitationButton.textContent = 'Show private invitation QR';
+      invitationButton.setAttribute('aria-pressed', 'false');
+    };
     const publicKeys = section.querySelector('[data-keys]');
     section.querySelector('[data-peer-identity]').hidden = resolveConsent === null;
     fields.peerIdentity.required = resolveConsent !== null;
     const render = (resetForm = false) => {
       if (resetForm) {
+        hideInvitation();
+        invitationButton.hidden = true;
         form.reset();
         revealCode(false);
         publicKeys.textContent = '';
@@ -127,8 +139,23 @@ export class ContactSealPreview {
       }
     };
 
-    fields.code.addEventListener('input', () => { this.#code = fields.code.value; });
+    invitationButton.onclick = () => {
+      if (!invitationImage.hidden) return hideInvitation();
+      void run(() => {
+        invitationImage.src = contactSealInvitationQr(fields.code.value);
+        invitationImage.hidden = false;
+        invitationButton.textContent = 'Hide private invitation QR';
+        invitationButton.setAttribute('aria-pressed', 'true');
+      });
+    };
+    fields.code.addEventListener('input', () => {
+      hideInvitation();
+      invitationButton.hidden = true;
+      this.#code = fields.code.value;
+    });
     section.querySelector('[data-action="code"]').onclick = () => {
+      hideInvitation();
+      invitationButton.hidden = false;
       this.#code = createContactSealCode(Date.now(), { admission: Boolean(resolveConsent) });
       fields.role.value = 'sender';
       fields.code.value = this.#code;
@@ -147,6 +174,7 @@ export class ContactSealPreview {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!form.reportValidity() || !fields.verified.checked || this.#pairing) return;
+      hideInvitation();
       const role = fields.role.value;
       const code = fields.code.value.trim();
       const peer = { signing: fields.signing.value.trim(), encryption: fields.encryption.value.trim() };
