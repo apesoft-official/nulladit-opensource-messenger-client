@@ -1,5 +1,5 @@
 import {
-  ContactSealPairing, ContactSealRelay, contactSealCodeExpiry, createContactSealCode,
+  ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, createContactSealCode,
 } from './contact-seal.js';
 import { exportPublicKeys } from './crypto.js';
 
@@ -122,7 +122,7 @@ export class ContactSealPreview {
 
     fields.code.addEventListener('input', () => { this.#code = fields.code.value; });
     section.querySelector('[data-action="code"]').onclick = () => {
-      this.#code = createContactSealCode();
+      this.#code = createContactSealCode(Date.now(), { admission: Boolean(resolveConsent) });
       fields.role.value = 'sender';
       fields.code.value = this.#code;
       fields.code.focus();
@@ -153,10 +153,15 @@ export class ContactSealPreview {
             ...options, signal: AbortSignal.any([signal, options.signal]),
           }),
         });
+        const scope = resolveConsent && await contactSealAdmissionScope(code);
+        signal.throwIfAborted();
         const consent = resolveConsent && await resolveConsent({
-          peerIdentity, peer, expiresAt: contactSealCodeExpiry(code), signal,
+          peerIdentity, peer, ...scope, signal,
         });
         signal.throwIfAborted();
+        if (consent?.status === 'pending') {
+          return 'Your device approval is saved. Choose Verify contact again after your contact approves.';
+        }
         if (resolveConsent && (typeof consent?.commit !== 'function' || typeof consent.binding !== 'string')) {
           throw Error('Contact consent is unavailable');
         }

@@ -12,8 +12,8 @@ const signature = /^[A-Za-z0-9+/]{86}==$/;
 const bytes64 = (value) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 const bytesHex = (value) => Uint8Array.from(value.match(/../g), byte => parseInt(byte, 16));
 
-export function createContactSealCode(now = Date.now()) {
-  return `cs1.${random()}.${random()}.${now + expiryLimit}`;
+export function createContactSealCode(now = Date.now(), { admission = false } = {}) {
+  return `cs1.${random()}.${random()}.${now + (admission ? 60 * 60 * 1000 : expiryLimit)}`;
 }
 
 function readCode(value, now) {
@@ -26,6 +26,12 @@ function readCode(value, now) {
 
 export function contactSealCodeExpiry(value) {
   return readCode(value, Date.now()).expiry;
+}
+
+export async function contactSealAdmissionScope(value) {
+  const { route, expiry } = readCode(value, Date.now());
+  const digest = await crypto.subtle.digest('SHA-256', bytesHex(route));
+  return { routeDigest: hex(new Uint8Array(digest)), expiresAt: expiry };
 }
 
 function lane(route, stage, from) {
