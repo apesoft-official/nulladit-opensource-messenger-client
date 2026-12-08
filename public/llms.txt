@@ -13,6 +13,8 @@
 
 ## Public research
 
+- [NULLADIT Quanographics (Quanographic research)](https://nulladit.org/quanographics/): Apesoft Canada’s experimental quantum-inspired cryptographic research into endpoint-private observations and shared randomness; not deployed. [Public charter](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/QUANOGRAPHICS.md).
+
 - [PELAVIUM](https://github.com/apesoft-official/nulladit-pelavium): Experimental research into messaging metadata privacy, encrypted envelopes and cover traffic. The proposed shielded pool remains experimental.
 - [VESTIGIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md): Proposed privacy-preserving evidence and accountability research. Production authority remains unverified.
 - [INVICTAVIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/INVICTAVIUM.md): Post-quantum account and messaging research. Production integration remains unverified.
