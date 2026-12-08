@@ -24,6 +24,10 @@ See [the build-tool decision](docs/BUILD-TOOL-DECISION.md) for the Vite dependen
 
 The login page's optional audio-reactive grid is off by default. A visitor must click its control and approve the browser's screen/tab share prompt, including system audio where the browser supports it. The client reads only the granted audio track in a local Web Audio analyser; it does not record, store, or send audio, and it immediately stops any granted video track without reading video frames. While music response is active, the grid and spectrum pillars react to the shared audio, the bars can rise to the top of the canvas, and stronger distortion slows the animation clock. Motion settles quickly during quiet pauses. The loon artwork does not animate or attempt to sing. Browser and operating-system support varies. After a wallet’s first verified transaction, a persistent technical-support or complaint email link appears in the page layout. It opens the visitor’s email app and does not send anything automatically. No npm package, remote font, image, stylesheet, analytics service, or audio service is added. Since shared audio could include private speech, the prompt tells visitors to select audio only when they are comfortable and authorized to do so.
 
+## Public research
+
+[NULLADIT Quanographics](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/QUANOGRAPHICS.md) is Apesoft Canada's experimental quantum-inspired cryptographic research into endpoint-private observations and shared randomness. It is not deployed or a production dependency.
+
 ## Trust boundary
 Client software must not contain proprietary node binaries, private administration, credentials or privileged services. Official signed releases and independent builds must be distinguishable. NODSEL is the deployed-encryption reference; PELAVIUM is not a production dependency.
 
