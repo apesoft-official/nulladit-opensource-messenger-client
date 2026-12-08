@@ -16,11 +16,16 @@ export function createContactSealCode(now = Date.now(), { admission = false } = 
   return `cs1.${random()}.${random()}.${now + (admission ? 60 * 60 * 1000 : expiryLimit)}`;
 }
 
+export class ContactSealExpiredError extends Error {
+  constructor() { super('Contact Seal session expired'); }
+}
+
 function readCode(value, now) {
   const [version, route, factor, expiry, ...extra] = String(value).split('.');
   if (extra.length || version !== 'cs1' || !hexToken.test(route) || !hexToken.test(factor) ||
-      route === factor || !/^\d{13}$/.test(expiry) || Number(expiry) <= now ||
+      route === factor || !/^\d{13}$/.test(expiry) ||
       Number(expiry) > now + expiryLimit) throw Error('Invalid or expired private pairing code');
+  if (Number(expiry) <= now) throw new ContactSealExpiredError();
   return { route, factor, expiry: Number(expiry) };
 }
 
@@ -139,7 +144,7 @@ export class ContactSealPairing {
   }
 
   #requireUnexpired() {
-    if (this.#now() >= this.#expiresAt) throw Error('Contact Seal session expired');
+    if (this.#now() >= this.#expiresAt) throw new ContactSealExpiredError();
   }
 
   async #run(work) {

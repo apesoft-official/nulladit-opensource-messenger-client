@@ -90,7 +90,7 @@ const server = createServer(async (request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const site = `http://127.0.0.1:${server.address().port}`;
 let browser, relay, directory, routeToken;
-try {
+async function runTrial() {
   const args = [];
   if (relayProgram) {
     directory = await mkdtemp(join(tmpdir(), 'contact-seal-https-'));
@@ -121,6 +121,7 @@ try {
   const [alice, bob] = pages;
   for (const page of pages) {
     page.setDefaultTimeout(8000);
+    if (process.argv.includes('--expire-after-send')) await page.clock.install();
     const recordRequest = (req) => {
       const path = new URL(req.url()).pathname;
       const item = req.postDataJSON();
@@ -212,6 +213,28 @@ try {
   await status(alice, 'Both contacts verified. The sealed QR can now be exchanged.');
   await click(alice, 'Send sealed QR');
   await status(alice, 'Sealed QR sent. Waiting for your contact to receive it.');
+  if (process.argv.includes('--expire-after-send')) {
+    const atExpiry = new Date(Number(fields[3]));
+    const before = recorded.length;
+    for (const [online, offline, label] of [
+      [bob, alice, 'Receive sealed QR'], [alice, bob, 'Check key confirmation'],
+    ]) {
+      await turn(online, offline);
+      await online.clock.setFixedTime(atExpiry);
+      await click(online, label);
+      await status(online, 'This invitation expired. Create a new private pairing code and verify each other again.');
+      assert.equal(await online.getByLabel('Private pairing code').inputValue(), '');
+      assert.equal(await online.getByLabel('I verified both public keys with my contact.').isChecked(), false);
+      assert.equal(await online.getByRole('button', { name: 'Verify contact' }).isVisible(), true);
+      await click(online, 'Create private pairing code');
+      const fresh = await online.getByLabel('Private pairing code').inputValue();
+      assert.ok(fresh !== code && Number(fresh.split('.')[3]) > atExpiry.getTime());
+    }
+    assert.equal(recorded.length, before);
+    assert.equal(submitted.length, 0);
+    console.log('PASS: both browsers discarded expired invitations and generated fresh codes without relay or save requests');
+    return;
+  }
   await turn(bob, alice);
   await click(bob, 'Receive sealed QR');
   await status(bob, 'Sealed QR opened. Waiting for the sender to confirm the key.');
@@ -254,6 +277,10 @@ try {
   console.log('Contact Seal Chromium preview PASS (two synthetic sessions; ' +
     (relayProgram ? 'separate HTTPS relay process' : 'fixture relay') +
     (withConsent ? '; consent UI fixture' : '') + ').');
+}
+
+try {
+  await runTrial();
 } finally {
   await browser?.close();
   if (relay && relay.exitCode === null && relay.signalCode === null) {

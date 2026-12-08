@@ -1,5 +1,5 @@
 import {
-  ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, createContactSealCode,
+  ContactSealExpiredError, ContactSealPairing, ContactSealRelay, contactSealAdmissionScope, createContactSealCode,
 } from './contact-seal.js';
 import { exportPublicKeys } from './crypto.js';
 
@@ -110,7 +110,14 @@ export class ContactSealPreview {
       render();
       let notice;
       try { notice = await work(lifetime.signal); }
-      catch { notice = 'Contact Seal could not complete this step. Check the details or try again.'; }
+      catch (error) {
+        if (error instanceof ContactSealExpiredError && !lifetime.signal.aborted) {
+          this.reset();
+          status.textContent = 'This invitation expired. Create a new private pairing code and verify each other again.';
+        } else {
+          notice = 'Contact Seal could not complete this step. Check the details or try again.';
+        }
+      }
       finally {
         if (!lifetime.signal.aborted) {
           this.#busy = false;
@@ -184,7 +191,7 @@ export class ContactSealPreview {
       const pairing = this.#pairing;
       if (pairing.phase === 'complete') {
         const pairingId = pairing.confirmedPairingId;
-        if (!this.#consent || pairingId === null) throw Error('Confirmed pairing expired');
+        if (pairingId === null) throw new ContactSealExpiredError();
         const result = await this.#consent.commit({ pairingId, signal });
         signal.throwIfAborted();
         if (result !== 'pending' && result !== 'committed') throw Error('Invalid consent state');
