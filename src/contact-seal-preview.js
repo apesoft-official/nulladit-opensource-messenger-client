@@ -191,9 +191,16 @@ export class ContactSealPreview {
         this.#consentStatus = result;
       } else if (pairing.phase === 'verify') await pairing.verifyPeer();
       else if (pairing.phase === 'awaiting-peer-verification') await pairing.checkPeer();
-      else if (pairing.phase === 'ready-for-qr') await pairing.exchangeQr();
-      else if (this.#role === 'sender') await pairing.finishSender();
-      else await pairing.finishRecipient();
+      else if (pairing.phase === 'ready-for-qr') {
+        const qr = await pairing.exchangeQr();
+        if (qr === null && this.#role === 'recipient') {
+          return 'The sealed QR has not arrived. Choose Receive sealed QR again after your contact sends it.';
+        }
+      } else if (this.#role === 'sender') {
+        if (!await pairing.finishSender()) {
+          return 'Waiting for the QR receipt. Check again after your contact opens the sealed QR.';
+        }
+      } else await pairing.finishRecipient();
     });
     render();
   }
