@@ -104,7 +104,7 @@ export class ContactSealPreview {
         ? (this.#role === 'sender' ? 'Send sealed QR' : 'Receive sealed QR')
         : phase === 'verify' ? 'Retry verification'
           : phase === 'awaiting-peer-verification' ? 'Check for peer verification' : 'Check key confirmation';
-      for (const button of section.querySelectorAll('button')) button.disabled = this.#busy;
+      for (const control of section.querySelectorAll('button, input, select')) control.disabled = this.#busy;
       if (!this.#pairing) fields.code.value = this.#code;
       status.textContent = save ? ({
         pending: 'Waiting for your contact to save the verified pairing.',
@@ -117,6 +117,14 @@ export class ContactSealPreview {
       reveal.textContent = visible ? 'Hide private code' : 'Show private code';
     };
     this.#paint = render;
+    for (const field of [fields.peerIdentity, fields.signing, fields.encryption]) {
+      field.addEventListener('input', () => {
+        if (fields.verified.checked) {
+          fields.verified.checked = false;
+          status.textContent = 'Contact details changed. Verify both device keys with your contact again.';
+        }
+      });
+    }
     restart.onclick = () => this.reset();
     reveal.onclick = () => revealCode(fields.code.type === 'password');
 
