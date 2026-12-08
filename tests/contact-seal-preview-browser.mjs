@@ -172,6 +172,8 @@ async function runTrial() {
   await alice.evaluate(() => window.testSessionReset());
   assert.equal(await alice.locator('[data-invitation]').getAttribute('src'), null);
   assert.equal(await alice.locator('[data-invitation]').isVisible(), false);
+  assert.equal(await alice.locator('[data-save-invitation]').getAttribute('href'), null);
+  assert.equal(await alice.locator('[data-save-invitation]').isVisible(), false);
   assert.equal(await alice.getByLabel('Private pairing code').inputValue(), '');
   assert.equal(await alice.getByLabel('Private pairing code').getAttribute('type'), 'password');
   assert.equal(await alice.getByLabel('Your role').inputValue(), 'sender');

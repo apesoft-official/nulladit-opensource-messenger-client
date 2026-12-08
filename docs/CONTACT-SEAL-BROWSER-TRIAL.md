@@ -18,6 +18,8 @@ node --test tests/contact-seal.test.mjs tests/public-discovery.test.mjs
 
 ## Contacts preview
 
+To share a private invitation, choose **Create private pairing code**, **Show private invitation QR**, then **Save private invitation QR**. The browser saves a GIF locally and can do so offline after the preview has loaded. Send that file privately to the intended contact outside NULLADIT. Scanning it yields the code for the recipient's **Private pairing code** field. Both people still verify each other's device keys before the separate approval relay carries the sealed envelope. Hiding the invitation clears it from the page. The downloaded file stays wherever the user saved it.
+
 A signed-in client build can display the in-memory preview panel in Contacts by setting
 `NULLADIT_CONTACT_SEAL_PREVIEW_ORIGIN` to an approved staging HTTPS contact origin at build time. The default build omits the setting. A website or message-gateway origin is rejected. The preview uses the authenticated wallet's local device keys and clears its pairing state when the messenger session is reset. The manual contact workflow is still available. The trial confirmation does not create a messaging authorization or a durable contact.
 
