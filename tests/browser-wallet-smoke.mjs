@@ -325,7 +325,7 @@ try{
     await page.locator('[data-tab='+tab+']').evaluate(button => button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
-      await page.getByText(/Frankfurt HTTPS endpoint responds/).waitFor();
+      await page.getByText(/Apesoft Canada HTTPS endpoint responds/).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
       await page.getByText('Installed update details and government-order status are unavailable.').waitFor();
