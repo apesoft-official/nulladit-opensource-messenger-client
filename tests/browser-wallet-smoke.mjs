@@ -654,6 +654,23 @@ try{
       window.testTemporaryWalletReadFailure = false;
       window.dispatchEvent(new Event('online'));
     });
+    const signaturesBeforeRecovery = signed;
+    await page.locator('[data-tab=messages]').click();
+    await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+    await page.getByText('Inbox refreshed', {exact: true}).waitFor();
+    assert.equal(signed, signaturesBeforeRecovery, 'an interrupted wallet resumes the unexpired session without a new login');
+
+    const beforeReload = requests.length;
+    await page.reload();
+    await page.locator('#wallet-choice').selectOption(kind);
+    await page.locator('#age-confirmation').check();
+    await page.locator('#connect-and-authenticate').click();
+    await page.locator('.chat-panel').waitFor();
+    assert.equal(signed, signaturesBeforeRecovery + 1, 'a full reload requires a fresh wallet sign-in');
+    assert.deepEqual(requests.slice(beforeReload).filter(path => path.startsWith('/wallet/') || path.startsWith('/setup/')),
+      ['/wallet/login/challenge', '/wallet/login']);
+    assert.deepEqual(await readDeviceKey(), original);
+    assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   }
   // A different tab may have finished setup while this profile retained its receipt.
   await page.evaluate(address => {
