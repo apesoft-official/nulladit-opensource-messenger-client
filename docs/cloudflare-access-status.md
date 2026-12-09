@@ -2,4 +2,5 @@
 
 ## December 8, 2026 (Pacific time)
 
-A signed-out visit to [nulladit.org](https://nulladit.org/) redirects to the Cloudflare Access email sign-in page. The email field and **Send login code** button are visible. Code delivery, tester sign-in, and allowlist enforcement are still pending verification.
+- Earlier checks showed that a signed-out visit to [nulladit.org](https://nulladit.org/) redirected to Cloudflare Access and displayed an email field and **Send login code**.
+- At about 5:40 p.m., repeated signed-out visits loaded the homepage directly without the email prompt. Code delivery, tester sign-in, and allowlist enforcement remain unverified.
