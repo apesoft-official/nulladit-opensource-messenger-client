@@ -207,17 +207,18 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     lastRenderedContact=selected;
   }
   const on=(id,event,fn)=>document.querySelector(id)?.addEventListener(event,fn);
-  const task=async work=>{
+  const task=async (work, missingKeysMessage = 'Messaging device keys are unavailable in this browser profile.')=>{
     if(busy||!state.session)return;
     const token=state.session, identity=state.identity;
     const active=()=>state.session===token && state.sessionExpires*1000>Date.now();
     const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
     activityVersion++; busy=true;feedback='';render();
     try {
-      if (verifyWallet && !(await verifyWallet())) return;
+      if (verifyWallet && !(await verifyWallet())) throw Error('Wallet verification is unavailable. Reconnect your wallet and try again.');
       if (!active()) return;
       const record=await loadIdentity(identity);
-      if(!active()||!record?.keys)throw new Error('Session or local device keys unavailable');
+      if (!active()) return;
+      if (!record?.keys?.signing?.privateKey || !record.keys.encryption?.privateKey) throw Error(missingKeysMessage);
       const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
       await work(api,active);
     } catch(e){if(active())feedback=e.message||'Request failed';}
@@ -286,7 +287,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       const result=await api.setContact(id);
       if(result.accepted!==true)throw new Error('Approval not confirmed');
       if(active()){contacts.set(id,key);selected=id;persistContacts();archiveLoaded=false;feedback='Approval accepted and saved on this device. Your contact must also approve you.';void refreshApprovals?.();}
-    });
+    }, 'Approval requires the original messaging device keys. Open NULLADIT in the browser profile you used to finish account setup, then try again.');
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
   on('#withdraw-contact','click',()=>{
@@ -301,7 +302,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
     if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';void refreshApprovals?.();}
-  });});
+  }, 'Withdrawal requires the original messaging device keys. Open NULLADIT in the browser profile you used to finish account setup, then try again.');});
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{

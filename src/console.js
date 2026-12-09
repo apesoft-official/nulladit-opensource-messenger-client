@@ -939,8 +939,8 @@ function authenticationGate() {
           </button>
         ` : ''}
         <small>
-          Session ends on refresh, connection loss, wallet disconnect,
-          account change, chain change, or server expiry.
+          Session ends on refresh, wallet account or chain change, sign-out, or expiry.
+          Wallet requests pause during a connection interruption.
         </small>
       </section>
       ${audioGridControl()}
@@ -1015,7 +1015,9 @@ function bindProviderEvents(provider) {
     }
   });
   provider.on('disconnect', () => {
-    if(state.walletProvider===provider)clearSession('Wallet disconnected.');
+    if (state.walletProvider !== provider) return;
+    if (state.session) void validateSessionWallet(state.session);
+    else void clearSession('Wallet disconnected.', true, false);
   });
 }
 
@@ -1036,7 +1038,7 @@ function scheduleSessionExpiry(expires) {
       renderConsole();
       return;
     }
-    clearSession('Session expired. Sign in again.');
+    clearSession('Session expired. Sign in again.', true, false);
   }, delay);
   sessionExpiryTimer = timer;
 }
@@ -1046,6 +1048,7 @@ async function validateSessionWallet(token = state.session) {
   const wallet = token ? state.sessionWallet : state.wallet;
   const provider = state.walletProvider;
   const stillCurrent = () => state.session === token && state.wallet === wallet && state.walletProvider === provider;
+  if (token && state.sessionExpires * 1000 <= Date.now()) return false;
   if (!wallet || !provider?.request) {
     await clearSession('Active wallet could not be verified. Sign in again.');
     return false;
@@ -1056,7 +1059,8 @@ async function validateSessionWallet(token = state.session) {
       provider.request({ method: 'eth_accounts' }),
       provider.request({ method: 'eth_chainId' }),
     ]);
-    if (!stillCurrent()) return false;
+    if (!stillCurrent() || (token && state.sessionExpires * 1000 <= Date.now())) return false;
+    if (token && (!Array.isArray(accounts) || !Number.isSafeInteger(Number(chainHex)) || Number(chainHex) <= 0)) return false;
     const selectedAddress = state.walletKind === 'metamask' ? provider.selectedAddress : undefined;
     if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
         (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) ||
@@ -1066,7 +1070,7 @@ async function validateSessionWallet(token = state.session) {
     }
     return true;
   } catch (error) {
-    if (stillCurrent() && (!token || [4100, 4900].includes(Number(error?.code)))) {
+    if (stillCurrent() && (!token || Number(error?.code) === 4100)) {
       await clearSession('Active wallet could not be verified. Sign in again.');
     }
     return false;
