@@ -81,7 +81,7 @@ const state = {
   localHealthBusy: false,
   localNodeInfo: null,
   localNodeMessage: '',
-  frankfurtHealth: null,
+  gatewayHealth: null,
   nodeDirectoryMessage: 'Independent-node directory has not been checked.',
   activeNodesBusy: false,
   nodeWalletChecking: false,
@@ -373,15 +373,15 @@ function nodeUpdatesView(health) {
 }
 
 function activeNodesView() {
-  const frankfurt = state.frankfurtHealth;
-  const status = frankfurt?.node_enabled ? 'Frankfurt public node responding' :
-    frankfurt?.endpointReachable ? 'Frankfurt gateway responding; node unverified' :
-      frankfurt ? 'Frankfurt not verified as active' : 'Frankfurt not checked';
+  const gateway = state.gatewayHealth;
+  const status = gateway?.node_enabled ? 'Public node responding' :
+    gateway?.endpointReachable ? 'Apesoft gateway responding; node unverified' :
+      gateway ? 'Public node unverified' : 'Gateway not checked';
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, frankfurt?.node_enabled ? 'safe' : 'warning')}
+        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, gateway?.node_enabled ? 'safe' : 'warning')}
       </div>
       <article class="card selection-card">
         <label class="toggle-row">
@@ -391,18 +391,13 @@ function activeNodesView() {
       </article>
       <div class="node-list">
         <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft Canada Frankfurt</h3>
-            ${statusPill(frankfurt?.node_enabled ? 'Public node responding' : frankfurt?.endpointReachable ? 'Gateway responding; node unverified' : frankfurt ? 'Not confirmed active' : 'Not checked', frankfurt?.node_enabled ? 'safe' : 'warning')}
+          <div><div class="node-title"><h3>Apesoft Canada gateway</h3>
+            ${statusPill(gateway?.node_enabled ? 'Public node responding' : gateway?.endpointReachable ? 'Gateway responding; node unverified' : gateway ? 'Not confirmed active' : 'Not checked', gateway?.node_enabled ? 'safe' : 'warning')}
           </div>
-          <p>${escapeHTML(frankfurt?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${frankfurt?.node ? 'Reported node ID: ' + escapeHTML(frankfurt.node) : 'Endpoint: https://node.nulladit.org'}</small>
-          ${nodeUpdatesView(frankfurt?.updateReport)}</div>
+          <p>${escapeHTML(gateway?.statusText || 'Live HTTPS health has not been checked.')}</p>
+          <small>${gateway?.node ? 'Reported node ID: ' + escapeHTML(gateway.node) : 'Endpoint: https://node.nulladit.org'}</small>
+          ${nodeUpdatesView(gateway?.updateReport)}</div>
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
-        </article>
-        <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft San Francisco</h3>${statusPill('Staging', 'neutral')}</div>
-            <p>San Francisco, California · SFO3</p>
-            <small>Public messaging availability has not been verified.</small></div>
         </article>
         <article class="node-card">
           <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
@@ -1437,22 +1432,22 @@ window.addEventListener('online', () => {
 async function refreshActiveNodes() {
   if (state.activeNodesBusy) return;
   state.activeNodesBusy = true;
-  state.frankfurtHealth = null;
-  state.nodeDirectoryMessage = 'Checking Frankfurt. No authenticated independent-node directory is configured in this client build.';
+  state.gatewayHealth = null;
+  state.nodeDirectoryMessage = 'Checking the Apesoft gateway. No authenticated independent-node directory is configured in this client build.';
   renderConsole();
   try {
     const origin = window.NULLADIT_CONFIG?.nodeUrl;
     if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
-      throw new Error('The configured Frankfurt HTTPS endpoint is unavailable or untrusted.');
+      throw new Error('The configured Apesoft HTTPS endpoint is unavailable or untrusted.');
     }
     const response = await fetch(new URL('/health', origin), {
       cache: 'no-store', credentials: 'omit', redirect: 'error',
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) throw new Error('Frankfurt health returned HTTP ' + response.status + '.');
+    if (!response.ok) throw new Error('Gateway health returned HTTP ' + response.status + '.');
     const data = await response.json();
     if (!data || data.service !== 'NULLADIT') {
-      throw new Error('Frankfurt returned an unrecognized health response.');
+      throw new Error('The gateway returned an unrecognized health response.');
     }
     const updateReport = {
       status: data.status,
@@ -1460,17 +1455,17 @@ async function refreshActiveNodes() {
     };
     if (typeof data.node_enabled !== 'boolean' ||
         typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
-      state.frankfurtHealth = {
+      state.gatewayHealth = {
         endpointReachable: true,
         node_enabled: false,
         updateReport,
-        statusText: 'The Apesoft Canada Frankfurt HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
+        statusText: 'The Apesoft Canada HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
       };
-      state.nodeDirectoryMessage = 'The Frankfurt endpoint responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
+      state.nodeDirectoryMessage = 'The Apesoft gateway responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
       return;
     }
     const publicMode = data.network_mode === 'public';
-    state.frankfurtHealth = {
+    state.gatewayHealth = {
       node: data.node,
       updateReport,
       node_enabled: data.node_enabled && publicMode,
@@ -1480,9 +1475,9 @@ async function refreshActiveNodes() {
           ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
           : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
     };
-    state.nodeDirectoryMessage = 'Frankfurt was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
+    state.nodeDirectoryMessage = 'The Apesoft gateway was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
   } catch (error) {
-    state.frankfurtHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
+    state.gatewayHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
     state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
   } finally {
     state.activeNodesBusy = false;
@@ -1575,7 +1570,7 @@ function bind() {
   document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
-  if (state.tab === 'active-nodes' && !state.frankfurtHealth && !state.activeNodesBusy) void refreshActiveNodes();
+  if (state.tab === 'active-nodes' && !state.gatewayHealth && !state.activeNodesBusy) void refreshActiveNodes();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
