@@ -550,6 +550,21 @@ h3 {
   color: #fffdf5;
 }
 
+.message-security {
+  margin: 0 0 4px;
+  text-align: left;
+}
+
+.message-security summary {
+  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+}
+
+.message-security summary::-webkit-details-marker { display: none; }
+.message-security span { font-size: 0.8125rem; }
+.message-security a { color: inherit; text-decoration: underline; }
+
 .receipt {
   margin-top: 7px;
   color: var(--safe);

@@ -68,6 +68,7 @@ let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
+let inboxMessages = [];
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
@@ -242,7 +243,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     }
   }
   else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
-  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
+  else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:inboxMessages};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview',installed_updates:healthUpdates};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
@@ -590,6 +591,16 @@ try{
   await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
+  const legacyBadge = 'summary[aria-label="Pre-Aurora encryption (version 1 envelope)"]';
+  const sentBubble = page.locator('.chat-body .mine .bubble');
+  assert.equal(await sentBubble.locator(legacyBadge).textContent(), '🛡️');
+  await sentBubble.locator(legacyBadge).click();
+  const sourceLink = sentBubble.getByRole('link', { name: 'Pre-Aurora', exact: true });
+  await sourceLink.waitFor();
+  assert.equal(await sourceLink.getAttribute('href'),
+    'https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/caa924bbdd0fb548a9974282e6292a32f5dac4cc/src/crypto.js');
+  assert.equal(await sentBubble.locator('.message-security span').textContent(),
+    'This message was sent via the Pre-Aurora update.');
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,5);
@@ -604,6 +615,11 @@ try{
     function assertSingle(records){if(records.length!==1)throw Error('Expected exactly one stored identity');}
   }));
   const original=await readDeviceKey(), beforeReturn=requests.length;
+  inboxMessages = [await page.evaluate(async record => {
+    const { encryptMessage } = await import('/src/crypto.js');
+    const envelope = await encryptMessage(record.key, 'Incoming smoke message', 'test-recipient', record.identity);
+    return { ...envelope, release: 'aurora-passage', governmentMandate: true };
+  }, original)];
   await page.reload();
   await page.locator('#wallet-choice').selectOption(kind);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
@@ -614,6 +630,12 @@ try{
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await sentBubble.locator(legacyBadge).textContent(), '🛡️');
+  const incomingBubble = page.locator('.chat-body .message:not(.mine) .bubble')
+    .filter({hasText: 'Incoming smoke message'});
+  assert.equal(await incomingBubble.locator(legacyBadge).textContent(), '🛡️');
+  await incomingBubble.locator(legacyBadge).click();
+  await incomingBubble.getByRole('link', { name: 'Pre-Aurora', exact: true }).waitFor();
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.getByText('Network session active',{exact:true}).waitFor();
   const beforeApprovalRead = approvalReads;

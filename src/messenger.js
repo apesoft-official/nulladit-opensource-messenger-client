@@ -10,6 +10,13 @@ let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
 const POLL_MS = 5000;
+// This client sends and decrypts only version 1 message envelopes. Node
+// advertisements and decrypted message text do not identify a release.
+const legacyMessageLabel = 'Pre-Aurora encryption (version 1 envelope)';
+const legacyMessageBadge = `<details class="message-security">
+  <summary aria-label="${legacyMessageLabel}" title="${legacyMessageLabel}">🛡️</summary>
+  <span>This message was sent via the <a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/caa924bbdd0fb548a9974282e6292a32f5dac4cc/src/crypto.js" target="_blank" rel="noopener noreferrer">Pre-Aurora</a> update.</span>
+</details>`;
 let lastRenderedContact = '';
 function stopPolling() {
   if (pollTimer !== null) clearTimeout(pollTimer);
@@ -54,7 +61,9 @@ function paintConversation() {
   for (const m of history.filter(m=>m.peer===selected)) {
     const row = document.createElement('div');
     row.className = 'message' + (m.mine ? ' mine' : '');
-    const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = m.text;
+    const bubble = document.createElement('div'); bubble.className = 'bubble';
+    bubble.insertAdjacentHTML('afterbegin', legacyMessageBadge);
+    bubble.append(document.createTextNode(m.text));
     const receipt = document.createElement('div'); receipt.className = 'receipt';
     receipt.textContent = receiptLabel(m);
     row.append(bubble,receipt); fragment.append(row);
@@ -193,7 +202,7 @@ export function messengerView(state, esc) {
       </header>
       <div class="chat-body">
         ${history.some(m=>m.peer===selected&&!m.order)?'<p>Earlier messages have no recorded Era block.</p>':''}
-        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
+        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${legacyMessageBadge}${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a conversation, or add a contact in Whitelist.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
