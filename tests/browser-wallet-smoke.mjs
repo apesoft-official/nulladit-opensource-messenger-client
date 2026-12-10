@@ -377,7 +377,17 @@ try{
   assert.ok(requests.slice(beforeRejectedLogin).includes('/wallet/login/challenge'));
   assert.ok(!requests.slice(beforeRejectedLogin).some(path=>path.startsWith('/setup/') || path==='/wallet/login'));
   assert.equal(signed,0,'rejected returning login does not sign or enter setup');
-  if (kind === 'metamask') await page.setViewportSize({width:390,height:844});
+  if (kind === 'metamask') {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      document.documentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null }));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await page.getByText('Local wallet mode · network not authenticated').waitFor();
+    await page.getByRole('button', {name:'Retry message sign-in',exact:true}).waitFor();
+    assert.equal(signed,0,'leaving the page after failed sign-in keeps the wallet connected without signing');
+    await page.setViewportSize({width:390,height:844});
+  }
   const beforeSetup = requests.length;
   const register = page.getByRole('button',{name:'Register this wallet',exact:true});
   await register.click();

@@ -1092,8 +1092,9 @@ function scheduleWalletContextCheck(token) {
 
 function clearIdleMetaMaskSession() {
   if (state.walletKind !== 'metamask' || !state.wallet || state.session || state.authBusy ||
-      registrationAttempt || nodeEnrollmentAttempt === authGeneration) return;
-  // Extension account selection can leave the site's permitted accounts unchanged.
+      registrationAttempt || nodeEnrollmentAttempt === authGeneration ||
+      (!state.registrationReceipt && !state.setupToken)) return;
+  // Recheck ownership of pending setup before exposing actions for a saved payment.
   void clearSession('Reconnect MetaMask to verify your wallet account.', true, false);
 }
 
@@ -1414,7 +1415,10 @@ async function connectNodeSession(createAccount = false) {
     }
     const purpose = state.tab === 'contacts' && !createAccount ? 'Contact check incomplete: ' :
       createAccount ? 'Account creation incomplete: ' : 'Messaging sign-in incomplete: ';
-    state.walletError = purpose + (error?.message || 'Connection failed') + '. Local wallet access remains available.';
+    const detail = error instanceof TypeError && /fetch|network|load failed/i.test(error.message)
+      ? 'This browser could not reach the messaging gateway from this site'
+      : error?.message || 'Connection failed';
+    state.walletError = purpose + detail + '. Local wallet access remains available.';
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
   }
