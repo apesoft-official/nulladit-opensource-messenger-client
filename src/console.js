@@ -1,3 +1,4 @@
+import { nicknameEditor, paintNicknames, removeWithdrawnNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
@@ -152,7 +153,7 @@ function contactWhitelistView() {
       <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
       <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
     </article></div>`;
-  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><p>Once you both approve, you can give your contact a nickname in this browser. Your contact won’t see it.</p><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
 function showApprovals() {
@@ -161,12 +162,18 @@ function showApprovals() {
   const approvals = state.contactApprovals;
   if (!output || !button || approvals?.token !== state.session) return;
   button.disabled = approvals.pending;
+  const origin = nodeBase().origin;
   const rows = approvals.contacts?.map(contact => {
     const row = document.createElement('p');
     const status = contact.mutual === true ? 'Added you back' :
       contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
     row.textContent = contact.identity + ' · ' + status;
-    return row;
+    const editor = nicknameEditor(state, origin, approvals, contact.identity);
+    if (!editor) return row;
+    const group = document.createElement('div');
+    group.className = 'approved-contact';
+    group.append(row, editor);
+    return group;
   });
   if (rows?.length && !approvals.message) output.replaceChildren(...rows);
   else output.textContent = approvals.message || 'No saved messaging contacts.';
@@ -200,6 +207,10 @@ async function refreshApprovals() {
     if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
     approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
     approvals.message = '';
+    if (state.contactApprovals === approvals && state.session === token && state.identity === identity) {
+      removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
+      paintNicknames(state, nodeBase().origin);
+    }
   } catch {
     approvals.message = 'Approval status unavailable. Refresh to retry.';
   } finally {
@@ -1587,6 +1598,7 @@ function bind() {
     bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
   }
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {
     try {
