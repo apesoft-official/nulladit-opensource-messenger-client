@@ -264,7 +264,7 @@ for (const rejection of ['challenge', 'signed-login']) {
         renderConsole:()=>{}, validateSessionWallet:async()=>true,
         hasNetworkRegistration:async(_provider,wallet,block)=>{
           assert.equal(wallet,A);
-          assert.equal(block,'finalized');
+          requests.push(block);
           return false;
         },
         authenticateWallet:async(_provider,_wallet,options)=>{
@@ -272,7 +272,7 @@ for (const rejection of ['challenge', 'signed-login']) {
         }, savedRegistrationHash:()=>null, revokeSetupSession:async()=>{throw Error('Unexpected setup revocation');}};
       vm.createContext(sandbox);
       await vm.runInContext(connectSource+'\nconnectNodeSession(false)', sandbox);
-      assert.deepEqual(requests,[false]);
+      assert.deepEqual(requests,receiptStatus ? [false] : [false, 'latest']);
       assert.equal(state.resumePaidSetup,receiptStatus==='confirmed');
       assert.equal(state.showAccountSetup,false);
       assert.equal(state.needsRegistration,false);
@@ -885,3 +885,10 @@ for(const paid of [false,true]){
     assert.match(html,/id="connect-node"/);
   });
 }
+
+test('temporary registration check failure preserves sign-in and never starts another payment', async () => {
+  const f = await fixture({identities: [], respondToRequest: path =>
+    path === '/wallet/login' ? { ok: false, status: 503, json: async () => ({error: 'REGISTRATION_CHECK_UNAVAILABLE'}) } : null});
+  await assert.rejects(f.auth(f.provider,A), e => e.status === 503 && /Do not pay again/.test(e.message) && !e.walletOnlyLoginRejected);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});

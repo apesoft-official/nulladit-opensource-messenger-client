@@ -177,6 +177,12 @@ async function post(path, body) {
     throw challengeCooldown();
   }
   if (!response.ok) {
+    if (response.status === 503 && ['/wallet/login', '/setup/register'].includes(path)) {
+      const detail = await response.json().catch(() => null);
+      if (detail?.error === 'REGISTRATION_CHECK_UNAVAILABLE') {
+        throw Object.assign(new Error('The gateway cannot verify your ZKsync registration right now. Retry with the same wallet. Do not pay again.'), { status: 503 });
+      }
+    }
     const error = new Error(`NULLADIT authentication rejected at ${path} (${response.status})`);
     error.status = response.status;
     throw error;

@@ -68,17 +68,16 @@ export async function registrationReceiptStatus(provider, wallet, hash, { onIncl
       !['0x0', '0x1'].includes(receipt.status)) {
     throw Error('Registration receipt could not be verified.');
   }
-  if (receipt.status === '0x1') onIncluded?.();
+  if (receipt.status === '0x1') {
+    onIncluded?.();
+    // The node independently validates the wallet, fee and exemption on Era.
+    // A receipt alone never grants access or authorizes a second transaction.
+    return await hasNetworkRegistration(provider, wallet) ? 'confirmed' : 'included';
+  }
+  // Only let a failed transaction be replaced after its failure is final.
   const finalized = await provider.request({ method: 'eth_getBlockByNumber', params: ['finalized', false] });
   if (!/^0x[0-9a-f]+$/i.test(finalized?.number ?? '')) throw Error('Finality status unavailable.');
-  if (BigInt(finalized.number) < BigInt(receipt.blockNumber)) {
-    return receipt.status === '0x1' ? 'included' : 'pending';
-  }
-  if (receipt.status === '0x0') return 'failed';
-  if (!await hasNetworkRegistration(provider, wallet, finalized.number)) {
-    throw Error('Finalized registration record unavailable.');
-  }
-  return 'confirmed';
+  return BigInt(finalized.number) < BigInt(receipt.blockNumber) ? 'pending' : 'failed';
 }
 
 export async function registerOnEra(provider, wallet, confirmQuote, signal) {
@@ -121,13 +120,7 @@ async function submitRegistration(provider, wallet, confirmQuote, signal) {
   const key = pendingKey(wallet);
   async function existingRegistration() {
     const pending = savedRegistrationHash(wallet);
-    if (await read(registrar,lookup)) {
-      if (!await read(registrar,lookup,'finalized')) {
-        if (pending) return { hash: pending };
-        throw Error('Payment recorded. Wait for finality and retry without paying again.');
-      }
-      return {};
-    }
+    if (await read(registrar,lookup)) return {};
     if (pending) {
       if (await registrationReceiptStatus(provider, wallet, pending) !== 'failed') return { hash: pending };
       if (savedRegistrationHash(wallet) !== pending) throw Error('Registration changed. Retry account setup.');

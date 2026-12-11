@@ -14,7 +14,13 @@ NULLADITMessagingRegistration was deployed on chain 324 at block 73,166,897. The
 
 The browser reads the standard US$10 registration price and its ETH equivalent. The ETH quote changes with the pricing feed. A quote is read-only. The user approves the registration transaction in their wallet. The registrar enforces a maximum fee and a deadline, records one registration per wallet, forwards the fee in native ETH to the treasury, and refunds any excess to the payer. Network gas is separate. The five constructor-exempt wallets register with zero fee and pay their own gas. Quotes and individual registrations require no panel vote. The contract's fee exemptions are separate from personal contact approvals.
 
-The gateway verifies the signed setup session, reads the registrar on chain 324 at finalized state, and checks the registration record against the wallet and its payment or exemption before creating the account. A submitted transaction can take time to reach finality. An existing registration can be used to resume account setup.
+## Finishing setup after ZKsync confirmation
+
+Use the same wallet and browser profile that submitted the transaction. A successful receipt and a matching registration on ZKsync Era let you continue on a compatible gateway. Select **Use account** on the name screen or **Finish account setup** after reconnecting. Review the name and sign the request to reserve it. This step does not require a second payment. Once active, open **Whitelist** and select **Show my public encryption key**.
+
+Gateways supporting early access advertise `messaging_registration: "era-included-v1"` in `GET /health`. They check chain 324, the wallet and its fee or exemption independently. Messaging and contact access are provisional until Ethereum finalization. A missing or unverifiable registration can interrupt access. A reserved name remains exclusive to its original wallet. Earlier gateways still require finalization. The browser checks again automatically when it has a saved receipt. Existing signed-in accounts retain their normal login flow.
+
+The public wallet address and registrar are used to verify enrollment. The gateway may repeat blockchain queries while provisional access is in use. The RPC provider may observe the requested wallet and timing. The client adds no new analytics, wallet storage or message content to these checks. Installer builds with an older bundled client may still wait for finalization until updated.
 
 ## Deployment checks
 
