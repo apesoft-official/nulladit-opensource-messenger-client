@@ -39,6 +39,14 @@ for(const exempt of [false,true]) test('registration and retry, exemption '+exem
   assert.equal(sends, 0);
   assert.equal(storage.size, 0);
   invalidateBeforePayment = false;
+  const noQuote = () => assert.fail('A previously accepted wallet must skip payment');
+  await registerOnEra(provider, wallet, noQuote, undefined, async () => true);
+  await assert.rejects(registerOnEra(provider, wallet, noQuote, undefined,
+    async () => { throw Error('Unavailable'); }), /Unavailable/);
+  let checks = 0;
+  await registerOnEra(provider, wallet, () => true, undefined, async () => ++checks === 2);
+  assert.equal(checks, 2);
+  assert.equal(sends, 0);
 
   await assert.rejects(registerOnEra(provider, wallet, () => false), /Registration cancelled/);
   await assert.rejects(registerOnEra(provider, wallet, () => {

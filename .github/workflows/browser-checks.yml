@@ -25,6 +25,11 @@ jobs:
       - run: node --test tests/local-tools.test.js tests/wallet-balance.test.mjs tests/audio-grid-visualizer.test.mjs tests/wallet-context.test.mjs tests/registration-payment.test.mjs tests/public-discovery.test.mjs
       - run: npm install --no-save --package-lock=false playwright@1.56.1 ethers@6.15.0
       - run: |
+          # GitHub mounts /github/home with a different owner than the test process.
+          # Give the browser engines an isolated home owned by the current user.
+          browser_home=$(mktemp -d)
+          trap 'rm -rf -- "$browser_home"' EXIT
+          export HOME="$browser_home"
           for engine in chromium firefox webkit; do
             NULLADIT_TEST_BROWSER="$engine" node tests/browser-identity-recovery.mjs
           done

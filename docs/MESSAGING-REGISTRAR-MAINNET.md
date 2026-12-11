@@ -16,11 +16,22 @@ The browser reads the standard US$10 registration price and its ETH equivalent. 
 
 ## Finishing setup after ZKsync confirmation
 
-Use the same wallet and browser profile that submitted the transaction. A successful receipt and a matching registration on ZKsync Era let you continue on a compatible gateway. Select **Use account** on the name screen or **Finish account setup** after reconnecting. Review the name and sign the request to reserve it. This step does not require a second payment. Once active, open **Whitelist** and select **Show my public encryption key**.
+Use the original wallet. Choose **Use account** on the name screen or **Finish account setup** after reconnecting. If a saved transaction is missing, choose **Resume without payment**. That action can never initiate a payment. Review the name and sign to reserve it. Once active, open **Whitelist** and select **Show my public encryption key**.
 
-Gateways supporting early access advertise `messaging_registration: "era-included-v1"` in `GET /health`. They check chain 324, the wallet and its fee or exemption independently. Messaging and contact access are provisional until Ethereum finalization. A missing or unverifiable registration can interrupt access. A reserved name remains exclusive to its original wallet. Earlier gateways still require finalization. The browser checks again automatically when it has a saved receipt. Existing signed-in accounts retain their normal login flow.
+### Permanent registration guarantee
 
-The public wallet address and registrar are used to verify enrollment. The gateway may repeat blockchain queries while provisional access is in use. The RPC provider may observe the requested wallet and timing. The client adds no new analytics, wallet storage or message content to these checks. Installer builds with an older bundled client may still wait for finalization until updated.
+When NULLADIT verifies a paid or fee-exempt registration on ZKsync Era and saves its acceptance, the wallet has met the enrollment requirement permanently. Ethereum finalization adds no waiting period. Even if ZKsync later reverses the transaction, NULLADIT honors that acceptance, preserves the wallet’s locked name and never requires a second registration fee. The operator bears any loss. A wallet can finish setup later if acceptance was recorded before the name was signed. An unsigned suggestion becomes permanent only when the user signs and the gateway locks it.
+
+The guarantee covers the same wallet, registrar and chain. Signing in, approving contacts and accessing device keys retain their normal checks. A submitted transaction by itself does not prove registration. If a registration disappeared before a gateway could verify it, stop and contact support with the public transaction reference. Do not pay again.
+
+### Client and gateway compatibility
+
+- Compatible gateways announce `messaging_registration: "era-permanent-v1"` on `GET /health` and in authenticated name offers. The offer also reports `registration_accepted` for the signed-in wallet.
+- The client sends `POST /setup/name` with `{"token":"<setup token>","registration_only":true}` to verify acceptance without changing the offered name. The response contains the same capability, `wallet`, `registrar` and boolean `accepted`. Treat an unavailable verification as a retry. Never interpret it as a new payment request.
+- Each official gateway must use the current authoritative account records, including all prior acceptances and locked names, before it serves traffic. A lagging copy must stay out of service. Acceptance survives restarts, migration and chain rollback. No subsequent chain read is required for a recorded acceptance.
+- Older gateways or bundled clients may still wait for finalization. A deployment is ready only after the operator verifies the capability and signed setup on each serving gateway.
+
+A registration check can disclose the wallet address, registrar and request time to an external RPC service, potentially outside Canada. To prevent repeat charges the account service retains a pseudonymous lookup value and the fee classification for the lifetime of the permanent registration. The value can be linked to a known public wallet. These checks add no browser tracking, message contents or contact data.
 
 ## Deployment checks
 

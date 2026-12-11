@@ -80,17 +80,17 @@ export async function registrationReceiptStatus(provider, wallet, hash, { onIncl
   return BigInt(finalized.number) < BigInt(receipt.blockNumber) ? 'pending' : 'failed';
 }
 
-export async function registerOnEra(provider, wallet, confirmQuote, signal) {
+export async function registerOnEra(provider, wallet, confirmQuote, signal, alreadyAccepted) {
   const locks = globalThis.navigator?.locks;
   if (locks) {
     return locks.request(pendingKey(wallet), { signal }, () =>
-      submitRegistration(provider, wallet, confirmQuote, signal)
+      submitRegistration(provider, wallet, confirmQuote, signal, alreadyAccepted)
     );
   }
-  return submitRegistration(provider, wallet, confirmQuote, signal);
+  return submitRegistration(provider, wallet, confirmQuote, signal, alreadyAccepted);
 }
 
-async function submitRegistration(provider, wallet, confirmQuote, signal) {
+async function submitRegistration(provider, wallet, confirmQuote, signal, alreadyAccepted) {
   async function checkWallet() {
     signal?.throwIfAborted();
     const accounts = await provider.request({method:'eth_accounts'});
@@ -104,6 +104,8 @@ async function submitRegistration(provider, wallet, confirmQuote, signal) {
     return BigInt(result);
   }
   await checkWallet();
+  // An accepted enrollment survives a chain rollback or wallet RPC outage.
+  if (alreadyAccepted && await alreadyAccepted()) return;
   const [registrarCode, pricingCode] = await Promise.all([
     provider.request({method:'eth_getCode', params:[registrar,'latest']}),
     provider.request({method:'eth_getCode', params:[pricing,'latest']}),
@@ -151,6 +153,8 @@ async function submitRegistration(provider, wallet, confirmQuote, signal) {
   // Another tab or device may have paid while the quote was open.
   const updated = await existingRegistration();
   if (updated) return updated.hash ? updated : undefined;
+  // A different tab may have finished enrollment while the quote was open.
+  if (alreadyAccepted && await alreadyAccepted()) return;
   await checkWallet();
   signal?.throwIfAborted();
   const deadline = Math.floor(Date.now()/1000) + 300;
