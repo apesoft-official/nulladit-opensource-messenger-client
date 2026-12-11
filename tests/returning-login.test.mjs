@@ -5,10 +5,10 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
+async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
-  class TestDate extends Date { static now(){ return Date.now()+offset; } }
-  const expires=Math.floor(Date.now()/1000)+(expired?-1:challengeLifetime);
+  class TestDate extends Date { static now(){ return clock()+offset; } }
+  const expires=Math.floor(clock()/1000)+(expired?-1:challengeLifetime);
   const provider={isMetaMask,request:async({method,params})=>{
     if(method==='eth_chainId')return chain;
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return;}
@@ -51,7 +51,7 @@ async function fixture({identities=['alice'], status=200, respondToRequest, miss
     if(path==='/setup/name')return response(nameResponse);
     throw Error('Unexpected request '+path);
   };
-  const context=vm.createContext({URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
+  const context=vm.createContext({setTimeout:(fn,ms)=>{ onTimer?.(ms);offset+=ms;fn(); },URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','getOrCreateIdentity'],function(){
     this.setExport('listIdentities',async()=>{if(changeDuringIdentityList==='wallet')wallet=B;if(changeDuringIdentityList==='chain')chain=initialChain==='0x1'?'0x144':'0x1';return identities;});
     this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
@@ -818,3 +818,70 @@ test('a refused login followed by a throttled contact check can recover after Re
   assert.equal((await f.auth(f.provider, A)).identity, 'alice');
   assert.equal(f.signs(), 2);
 });
+
+function setupFixtureResponse(expires, once, address=A) {
+  const message = [
+    'NULLADIT — Wallet Access Request',
+    'Action: Start NULLADIT account setup',
+    'Purpose: Open a short-lived setup session so you can choose a messaging account name.',
+    'What this approves: Temporary authorization to continue account setup for this wallet.',
+    'What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.',
+    'Review: Approve only if you opened https://nulladit.org and chose Create account.',
+    'Origin: https://nulladit.org',
+    'Wallet: '+address,
+    'Network: ZKsync Era Mainnet (Chain ID: 324)',
+    'Nonce: '+once,
+    'Expires (UTC): '+new Date(expires*1000).toISOString()
+  ].join('\n');
+  return {ok:true,status:200,json:async()=>({nonce:once,expires,message})};
+}
+
+for(const [code,first] of [
+  ['SETUP-EXPIRED', now=>setupFixtureResponse(now-1,nonce)],
+  ['SETUP-CLOCK', now=>setupFixtureResponse(now+360,nonce)],
+  ['SETUP-MISMATCH', now=>setupFixtureResponse(now+300,nonce,B)],
+  ['SETUP-RESPONSE', now=>setupFixtureResponse(now+300,'invalid')],
+  ['SETUP-RESPONSE', ()=>({ok:true,status:200,json:async()=>JSON.parse('{')})]
+]){
+  test('fresh setup on explicit retry after '+code,async()=>{
+    let count=0;
+    const f=await fixture({identities:[],setupScenario:'valid',respondToRequest(path){
+      if(path!=='/setup/challenge')return;
+      const now=Math.floor(Date.now()/1000);
+      return ++count===1?first(now):setupFixtureResponse(now+300,'c'.repeat(64));
+    }});
+    await assert.rejects(f.auth(f.provider,A,{createAccount:true}),e=>{
+      assert.equal(e.code,code);
+      assert.ok(e.message.includes('['+code+']'));
+      for(const secret of [A,B,nonce])assert.ok(!e.message.includes(secret));
+      return true;
+    });
+    assert.equal(f.signs(),0);
+    assert.deepEqual(f.calls,['/setup/challenge']);
+    const result=await f.auth(f.provider,A,{createAccount:true});
+    assert.equal(result.needsRegistration,true);
+    assert.equal(f.signs(),1);
+    assert.deepEqual(f.calls,['/setup/challenge','/setup/challenge','/setup/authenticate']);
+  });
+}
+for(const cancel of [false,true]){
+  test('setup with 16 seconds of clock skew checks the attempt again, cancel='+cancel,async()=>{
+    let active=true, waited=0;
+    const f=await fixture({identities:[],setupScenario:'valid',challengeLifetime:316,clock:()=>1800000000000,
+      onTimer(ms){waited+=ms;if(cancel)active=false;}});
+    const pending=f.auth(f.provider,A,{createAccount:true,setupCurrent:()=>active});
+    if(cancel)await assert.rejects(pending,/cancelled/);
+    else assert.equal((await pending).needsRegistration,true);
+    assert.ok(waited>0&&waited<=1000);
+    assert.equal(f.signs(),cancel?0:1);
+  });
+}
+for(const paid of [false,true]){
+  test('retry account setup stays available without restarting registration, paid='+paid,()=>{
+    const state={networkRegistered:paid,resumePaidSetup:paid,walletKind:'metamask',
+      registrationReceipt:paid?{status:'confirmed'}:null,walletError:'Account creation incomplete: [SETUP-EXPIRED] Request expired'};
+    const html=vm.runInNewContext(actionSource+'\nmessagingAction()', {state,awaitingRegistrationReceipt:()=>false});
+    assert.match(html,/id="create-messaging-account"\s*>Retry account setup/);
+    assert.match(html,/id="connect-node"/);
+  });
+}

@@ -1276,7 +1276,9 @@ function messagingAction() {
       <p>${registrationFeeNotice}</p><button id="start-phantom-setup" ${disabled}>Create or finish account</button> ${open}`;
   }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
-  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
+  const label = state.walletError.startsWith('Account creation incomplete: [SETUP-')
+    ? 'Retry account setup'
+    : resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   // Keep signed returning login distinct from explicit setup, even on another device.
   return open + create;
@@ -1303,7 +1305,10 @@ async function connectNodeSession(createAccount = false) {
       state.setupExpires > Math.floor(Date.now() / 1000);
     const result = resumeName
       ? { needsRegistration: true, setupToken: state.setupToken, setupExpires: state.setupExpires }
-      : await authenticateWallet(provider, wallet, { createAccount, phantom });
+      : await authenticateWallet(provider, wallet, {
+          createAccount, phantom,
+          setupCurrent: () => attempt === authGeneration && state.wallet === wallet && state.walletProvider === provider
+        });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
