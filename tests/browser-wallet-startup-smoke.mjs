@@ -46,7 +46,9 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     const events = {};
     window.testAccountChange = () => events.accountsChanged?.([]);
     let chainId = selectedKind === 'phantom' ? (wrongNetwork ? '0x89' : '0x1') : '0x144';
+    let disconnected = false;
     window.testWalletEvent = (name, ...args) => {
+      if (name === 'disconnect') disconnected = true;
       if (name === 'chainChanged') chainId = args[0];
       return events[name]?.(...args);
     };
@@ -69,7 +71,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
           window.__walletCounters.selected++;
           if (method === 'eth_requestAccounts' && connectionOutcome === 'cancelled') throw Object.assign(new Error('Connection cancelled'), { code: 4001 });
-          if (connectionOutcome === 'empty') return [];
+          if (disconnected || connectionOutcome === 'empty') return [];
           if (connectionOutcome === 'multiple') return [address, '0x' + '2'.repeat(40)];
           return [address];
         }
@@ -333,7 +335,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       const events = {
         accountsChanged: { args: [[]], status: /Wallet account changed/ },
         chainChanged: { args: ['0x89'], status: kind === 'phantom' ? /Phantom left Ethereum Mainnet/ : /Wallet left ZKsync Era/ },
-        disconnect: { args: [], status: /Wallet disconnected/ },
+        disconnect: { args: [], status: /Wallet changed or disconnected/ },
         signOut: { status: /Signed out/ },
       };
       const { args, status } = events[endSession];
