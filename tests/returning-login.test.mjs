@@ -64,8 +64,24 @@ async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200,
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
   await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
-  return {advance:ms=>offset+=ms,nameOffer:mod.namespace.generateNameOffer,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
+  return {accepted:mod.namespace.checkAcceptedRegistration,advance:ms=>offset+=ms,nameOffer:mod.namespace.generateNameOffer,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
+test('permanent acceptance requires the setup token, wallet, registrar and explicit response',async()=>{
+  const data={messaging_registration:'era-permanent-v1',accepted:true,registrar:B,wallet:A};
+  const f=await fixture({nameResponse:data});
+  await assert.rejects(f.accepted('invalid',A,B),/Reconnect/);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(await f.accepted(token,A,B),true);
+  assert.deepEqual(f.calls,['/setup/name']);
+  data.accepted=false;
+  assert.equal(await f.accepted(token,A,B),false);
+  for(const invalid of [{wallet:B},{registrar:A},{accepted:1},{messaging_registration:null}]){
+    const bad=await fixture({nameResponse:{...data,...invalid}});
+    await assert.rejects(bad.accepted(token,A,B),/Do not pay again/);
+  }
+  const down=await fixture({respondToRequest:()=>({ok:false,status:503,json:async()=>({error:'REGISTRATION_CHECK_UNAVAILABLE'})})});
+  await assert.rejects(down.accepted(token,A,B),/Do not pay again/);
+});
 test('returning account and reload use login only',async()=>{for(let i=0;i<2;i++){const f=await fixture();const result=await f.auth(f.provider,A);assert.equal(result.identity,'alice');assert.equal(result.needsRegistration,false);assert.deepEqual(f.calls,['/wallet/login/challenge','/wallet/login']);assert.equal(f.signs(),1);}});
 test('empty phone signs in using only the connected wallet', async () => {
   const f = await fixture({identities: []});
@@ -264,7 +280,7 @@ for (const rejection of ['challenge', 'signed-login']) {
         renderConsole:()=>{}, validateSessionWallet:async()=>true,
         hasNetworkRegistration:async(_provider,wallet,block)=>{
           assert.equal(wallet,A);
-          assert.equal(block,'finalized');
+          requests.push(block);
           return false;
         },
         authenticateWallet:async(_provider,_wallet,options)=>{
@@ -272,7 +288,7 @@ for (const rejection of ['challenge', 'signed-login']) {
         }, savedRegistrationHash:()=>null, revokeSetupSession:async()=>{throw Error('Unexpected setup revocation');}};
       vm.createContext(sandbox);
       await vm.runInContext(connectSource+'\nconnectNodeSession(false)', sandbox);
-      assert.deepEqual(requests,[false]);
+      assert.deepEqual(requests,receiptStatus ? [false] : [false, 'latest']);
       assert.equal(state.resumePaidSetup,receiptStatus==='confirmed');
       assert.equal(state.showAccountSetup,false);
       assert.equal(state.needsRegistration,false);
@@ -444,9 +460,9 @@ for (const [phantom,initialChain] of [[false,'0x144'],[true,'0x1']]) {
 const actionSource = consoleSource.slice(consoleSource.indexOf('function messagingAction()'), consoleSource.indexOf('async function connectNodeSession('));
 for (const [kind, registered, readError, resume, receipt, busy, expected] of [
   ['metamask', false, false, false, null, false, ['connect-node','create-messaging-account']],
-  ['metamask', null, true, false, null, false, ['connect-node','retry-registration']],
+  ['metamask', null, true, false, null, false, ['connect-node','resume-accepted','retry-registration']],
   ['metamask', true, false, true, {status:'confirmed'}, false, ['connect-node','create-messaging-account']],
-  ['metamask', null, true, false, null, true, ['connect-node','retry-registration']],
+  ['metamask', null, true, false, null, true, ['connect-node','resume-accepted','retry-registration']],
   ['phantom', false, false, true, null, false, ['connect-node']],
   ['phantom', null, true, false, null, false, ['connect-node','retry-registration']],
   ['metamask', true, false, false, null, false, ['connect-node']],
@@ -885,3 +901,10 @@ for(const paid of [false,true]){
     assert.match(html,/id="connect-node"/);
   });
 }
+
+test('temporary registration check failure preserves sign-in and never starts another payment', async () => {
+  const f = await fixture({identities: [], respondToRequest: path =>
+    path === '/wallet/login' ? { ok: false, status: 503, json: async () => ({error: 'REGISTRATION_CHECK_UNAVAILABLE'}) } : null});
+  await assert.rejects(f.auth(f.provider,A), e => e.status === 503 && /Do not pay again/.test(e.message) && !e.walletOnlyLoginRejected);
+  assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});

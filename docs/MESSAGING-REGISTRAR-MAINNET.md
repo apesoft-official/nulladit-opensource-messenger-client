@@ -14,7 +14,24 @@ NULLADITMessagingRegistration was deployed on chain 324 at block 73,166,897. The
 
 The browser reads the standard US$10 registration price and its ETH equivalent. The ETH quote changes with the pricing feed. A quote is read-only. The user approves the registration transaction in their wallet. The registrar enforces a maximum fee and a deadline, records one registration per wallet, forwards the fee in native ETH to the treasury, and refunds any excess to the payer. Network gas is separate. The five constructor-exempt wallets register with zero fee and pay their own gas. Quotes and individual registrations require no panel vote. The contract's fee exemptions are separate from personal contact approvals.
 
-The gateway verifies the signed setup session, reads the registrar on chain 324 at finalized state, and checks the registration record against the wallet and its payment or exemption before creating the account. A submitted transaction can take time to reach finality. An existing registration can be used to resume account setup.
+## Finishing setup after ZKsync confirmation
+
+Use the original wallet. Choose **Use account** on the name screen or **Finish account setup** after reconnecting. If a saved transaction is missing, choose **Resume without payment**. That action can never initiate a payment. Review the name and sign to reserve it. Once active, open **Whitelist** and select **Show my public encryption key**.
+
+### Permanent registration guarantee
+
+When NULLADIT verifies a paid or fee-exempt registration on ZKsync Era and saves its acceptance, the wallet has met the enrollment requirement permanently. Ethereum finalization adds no waiting period. Even if ZKsync later reverses the transaction, NULLADIT honors that acceptance, preserves the wallet’s locked name and never requires a second registration fee. The operator bears any loss. A wallet can finish setup later if acceptance was recorded before the name was signed. An unsigned suggestion becomes permanent only when the user signs and the gateway locks it.
+
+The guarantee covers the same wallet, registrar and chain. Signing in, approving contacts and accessing device keys retain their normal checks. A submitted transaction by itself does not prove registration. If a registration disappeared before a gateway could verify it, stop and contact support with the public transaction reference. Do not pay again.
+
+### Client and gateway compatibility
+
+- Compatible gateways announce `messaging_registration: "era-permanent-v1"` on `GET /health` and in authenticated name offers. The offer also reports `registration_accepted` for the signed-in wallet.
+- The client sends `POST /setup/name` with `{"token":"<setup token>","registration_only":true}` to verify acceptance without changing the offered name. The response contains the same capability, `wallet`, `registrar` and boolean `accepted`. Treat an unavailable verification as a retry. Never interpret it as a new payment request.
+- Each official gateway must use the current authoritative account records, including all prior acceptances and locked names, before it serves traffic. A lagging copy must stay out of service. Acceptance survives restarts, migration and chain rollback. No subsequent chain read is required for a recorded acceptance.
+- Older gateways or bundled clients may still wait for finalization. A deployment is ready only after the operator verifies the capability and signed setup on each serving gateway.
+
+A registration check can disclose the wallet address, registrar and request time to an external RPC service, potentially outside Canada. To prevent repeat charges the account service retains a pseudonymous lookup value and the fee classification for the lifetime of the permanent registration. The value can be linked to a known public wallet. These checks add no browser tracking, message contents or contact data.
 
 ## Deployment checks
 

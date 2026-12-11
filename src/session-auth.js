@@ -177,6 +177,12 @@ async function post(path, body) {
     throw challengeCooldown();
   }
   if (!response.ok) {
+    if (response.status === 503 && ['/wallet/login', '/setup/register', '/setup/name'].includes(path)) {
+      const detail = await response.json().catch(() => null);
+      if (detail?.error === 'REGISTRATION_CHECK_UNAVAILABLE') {
+        throw Object.assign(new Error('The gateway cannot verify your ZKsync registration right now. Retry with the same wallet. Do not pay again.'), { status: 503 });
+      }
+    }
     const error = new Error(`NULLADIT authentication rejected at ${path} (${response.status})`);
     error.status = response.status;
     throw error;
@@ -359,6 +365,24 @@ export async function generateNameOffer(setupToken) {
   }
 
   return result;
+}
+
+// The wallet is derived from the authenticated setup session by the gateway.
+// This request does not consume the selected name or authorize a transaction.
+export async function checkAcceptedRegistration(setupToken, wallet, registrar) {
+  if (typeof setupToken !== 'string' || !NONCE.test(setupToken) ||
+      typeof wallet !== 'string' || !ADDRESS.test(wallet) ||
+      typeof registrar !== 'string' || !ADDRESS.test(registrar)) {
+    throw Error('Reconnect the original wallet to verify registration.');
+  }
+  const result = await post('/setup/name', { token: setupToken, registration_only: true });
+  if (result?.messaging_registration !== 'era-permanent-v1' ||
+      typeof result.accepted !== 'boolean' ||
+      typeof result.wallet !== 'string' || result.wallet.toLowerCase() !== wallet.toLowerCase() ||
+      typeof result.registrar !== 'string' || result.registrar.toLowerCase() !== registrar.toLowerCase()) {
+    throw Error('Registration check did not match this wallet and contract. Do not pay again.');
+  }
+  return result.accepted;
 }
 
 function randomNonce() {

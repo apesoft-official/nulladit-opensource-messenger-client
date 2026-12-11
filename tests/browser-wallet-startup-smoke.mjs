@@ -250,13 +250,12 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     if (missingAccount) {
       await page.getByText(/This wallet was not matched to a messaging account/).waitFor();
       const finishSetup = page.getByRole('button', {name: 'Finish account setup', exact: true});
-      if (finalizedRegistration) await finishSetup.waitFor({timeout: 5000});
-      else assert.equal(await finishSetup.count(), 0);
+      await finishSetup.waitFor({timeout: 5000});
       assert.equal(await page.getByRole('button', {name: 'Register this wallet', exact: true}).count(), 0);
       assert.deepEqual(gatewayAttempts.filter(path => path.startsWith('/wallet/') || path.startsWith('/setup/')),
         ['/wallet/login/challenge']);
       assert.equal(localSignatures.length, 0);
-      console.log(`PASS ${kind} pending account setup respects registration finality and remains explicit`);
+      console.log(`PASS ${kind} pending account setup uses verified Era registration and remains explicit`);
       return;
     }
     if (connectionOutcome) {

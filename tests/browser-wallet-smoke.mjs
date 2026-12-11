@@ -69,9 +69,12 @@ let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
+let earlyAccess = false;
+let accepted = false;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
-const awaitingFinalization = 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.';
+const checkingRegistration = 'Transaction included on ZKsync Era. Checking your registration. Do not pay again.';
+const eraReady = 'Registration confirmed on ZKsync Era. Finish setup with this wallet. Do not pay again.';
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
   if (message.startsWith('NULLADIT — View saved registration\n')) {
@@ -119,7 +122,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
       return '0x'+'e'.repeat(64);
     }
     if(method==='eth_call' && params[0].to.toLowerCase()==='0x18918563bf8876db7951321ee5ef7318d8685706') {
-      const registered = window.__registrationPaid && (params[1]==='latest' || window.testReceiptStage==='finalized');
+      const registered = window.__registrationPaid && window.testReceiptStage==='included' && params[1]==='latest';
       const values={'0x7ce91411':'0xdebbc5932516c6fc083b2f2b8aad823402f148b5','0x61d027b3':'0x36d65a0c504ff318be9ee6c04531d2ebc8217906','0x38463969':registered?'0x1':'0x0','0x398daa85':feeExempt?'0x1':'0x0'};
       return '0x'+BigInt(values[params[0].data.slice(0,10)]).toString(16).padStart(64,'0');
     }
@@ -192,6 +195,13 @@ await page.route('https://node.nulladit.org/**',async route=>{
     result={token,wallet:wallet.address,expires:expireNextSetup ? expires-112 : expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};
     expireNextSetup = false;
   }
+  else if(path==='/setup/name' && body.registration_only){
+    assert.equal(body.token, token);
+    assert.equal(earlyAccess, true);
+    accepted ||= await page.evaluate(() => window.__registrationPaid && window.testReceiptStage==='included');
+    result={wallet:wallet.address,registrar:'0x18918563bf8876db7951321ee5ef7318d8685706',
+      messaging_registration:'era-permanent-v1',accepted};
+  }
   else if(path==='/setup/name'){
     if (throttleFirstNameOffer) {
       throttleFirstNameOffer = false;
@@ -204,6 +214,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     }
     offers++;
     result={offer_token:'d'.repeat(64),network_name:'Cedar Loon '+(4827+offers),expires_at:expires,locked:false};
+    if(earlyAccess) Object.assign(result,{messaging_registration:'era-permanent-v1',registration_accepted:accepted});
   }
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
@@ -211,9 +222,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
     registeredIdentity=id;
-    if (!feeExempt) {
-      assert.equal(await page.evaluate(() => window.__registrationPaid && window.testReceiptStage === 'finalized'), true);
-    }
+    assert.equal(accepted, true);
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:feeExempt,
       registration_verified:!feeExempt,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
@@ -249,7 +258,8 @@ await page.route('https://node.nulladit.org/**',async route=>{
     sent++;result={accepted:true,index:sent};
   }
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
-  else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview',installed_updates:healthUpdates};
+  else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview',installed_updates:healthUpdates,
+    messaging_registration:earlyAccess ? 'era-permanent-v1' : null};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
   await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
@@ -515,15 +525,15 @@ try{
   assert.equal(BigInt(registrationTransaction.transaction.value),feeWei);
   assert.equal(BigInt('0x' + registrationTransaction.transaction.data.slice(10, 74)), feeWei);
   assert.ok(registrationTransaction.transaction.data.startsWith('0xd66d6c10'));
-  await page.evaluate(() => window.testSetReceiptStage('included'));
-  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  await page.evaluate(() => window.testSetReceiptStage('receipt-only'));
+  await page.getByText(checkingRegistration, { exact: true }).waitFor();
   await page.getByText(/Your setup authorization expired/).waitFor();
   assert.equal(await page.locator('#lock-setup-name').count(), 0);
   await page.getByRole('button', { name: 'Add contacts', exact: true }).click();
   assert.equal(await page.locator('[data-tab=contacts]').getAttribute('aria-current'), 'page');
   await page.getByRole('heading', { name: 'Finish setting up Whitelist' }).waitFor();
   await page.locator('[data-tab=wallet]').click();
-  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  await page.getByText(checkingRegistration, { exact: true }).waitFor();
   const signaturesBeforeReconnect = signed;
   const requestsBeforeReconnect = requests.length;
   await page.reload();
@@ -537,7 +547,7 @@ try{
   assert.equal(await page.locator('#lock-setup-name').count(), 0);
   wrongReceiptSigner = false;
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  await page.getByText(checkingRegistration, { exact: true }).waitFor();
   assert.equal(receiptSignatures, 2);
   assert.equal(signed, signaturesBeforeReconnect);
   assert.ok(!requests.slice(requestsBeforeReconnect).some(path => path.startsWith('/wallet/login')));
@@ -546,7 +556,7 @@ try{
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+  await page.getByText(checkingRegistration, { exact: true }).waitFor();
   const openSession = page.getByRole('button', { name: 'Use account', exact: true });
   assert.equal(await openSession.isDisabled(), true);
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
@@ -557,10 +567,13 @@ try{
     assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
     await page.locator('#age-confirmation').check();
     await page.locator('#connect-and-authenticate').click();
-    await page.getByText(awaitingFinalization, { exact: true }).waitFor();
+    await page.getByText(checkingRegistration, { exact: true }).waitFor();
   }
-  await page.evaluate(() => window.testSetReceiptStage('finalized'));
-  await page.getByText(/Registration transaction finalized on Ethereum Mainnet/).waitFor();
+  await page.evaluate(() => window.testSetReceiptStage('included'));
+  await page.getByText(/This gateway has not confirmed acceptance/).waitFor();
+  assert.equal(await openSession.isDisabled(), true);
+  earlyAccess = true;
+  await page.getByText(eraReady, {exact: true}).waitFor();
   await page.getByRole('button', { name: 'Open message session', exact: true }).waitFor();
   const finishSetup = page.getByRole('button', { name: 'Finish account setup', exact: true });
   // A confirmed local receipt permits explicit continuation, not implicit setup from login.
@@ -570,6 +583,19 @@ try{
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   await finishSetup.click();
   await page.locator('#lock-setup-name').waitFor();
+  assert.equal(accepted, true);
+  // A rollback removes both the transaction and the chain registration.
+  const beforeRecovery = signed;
+  await page.evaluate(() => window.testSetReceiptStage('pending'));
+  await page.reload();
+  await page.locator('#wallet-choice').selectOption(kind);
+  await page.locator('#age-confirmation').check();
+  await page.locator('#connect-and-authenticate').click();
+  await page.locator('#resume-accepted').click();
+  await page.getByRole('button', {name:'Use account', exact:true}).waitFor();
+  assert.equal(signed, beforeRecovery + 1, 'one fresh setup signature after a reload');
+  assert.equal(await page.locator('#registration-quote').count(), 0);
+  assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   await page.locator('#lock-setup-name').click();
   await page.getByRole('heading', { name: 'Account ready' }).waitFor();
   assert.equal(await page.locator('.auth-card').getByRole('button').count(), 1);
@@ -630,7 +656,7 @@ try{
   assert.ok(decrypted.includes('private smoke message') && !decrypted.includes(marker));
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
-  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,5);
+  assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,6);
   const readDeviceKey=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('nulladit-preview-identity-v1',1);
     open.onerror=()=>reject(open.error);
@@ -648,7 +674,7 @@ try{
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
   await page.locator('.chat-panel').waitFor();
-  assert.equal(signed,6,'connecting a registered wallet immediately requests its challenge signature');
+  assert.equal(signed,7,'connecting a registered wallet immediately requests its challenge signature');
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
@@ -669,7 +695,7 @@ try{
   await page.locator('[data-tab=wallet]').evaluate(button => button.click());
   await page.getByText(/Era block 4660|NULL22 contract identity could not be verified/).first().waitFor();
   assert.equal(sent,1,'restoring history must not resubmit');
-  assert.equal(signed,6,'one login challenge signature is added on return');
+  assert.equal(signed,7,'one login challenge signature is added on return');
   await page.locator('[data-tab=contacts]').evaluate(button => button.click());
   await throttleNotice.waitFor();
   assert.equal(approvalReads, beforeApprovalRead + 1, 'returning to Contacts must not retry during cooldown');
@@ -704,8 +730,7 @@ try{
   await page.locator('#wallet-choice').selectOption(kind);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
-  await page.getByText(awaitingFinalization, {exact: true}).waitFor();
-  await page.evaluate(() => window.testSetReceiptStage('finalized'));
+  await page.getByText(eraReady, {exact: true}).waitFor();
   const beforeReceiptLogin = requests.length;
   await page.getByRole('button', {name: 'Open message session', exact: true}).click();
   await page.locator('.chat-panel').waitFor();
