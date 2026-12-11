@@ -1,6 +1,7 @@
+import { nicknameEditor, paintNicknames, removeWithdrawnNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
-import { ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
+import { checkAcceptedRegistration, ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
 import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
@@ -77,6 +78,7 @@ const state = {
   showAccountSetup: false,
   showAccountReady: false,
   registrationReceipt: null,
+  permanentRegistration: false,
   localHealth: null,
   localHealthBusy: false,
   localNodeInfo: null,
@@ -152,7 +154,7 @@ function contactWhitelistView() {
       <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
       <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
     </article></div>`;
-  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><p>Once you both approve, you can give your contact a nickname in this browser. Your contact won’t see it.</p><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
 function showApprovals() {
@@ -161,12 +163,18 @@ function showApprovals() {
   const approvals = state.contactApprovals;
   if (!output || !button || approvals?.token !== state.session) return;
   button.disabled = approvals.pending;
+  const origin = nodeBase().origin;
   const rows = approvals.contacts?.map(contact => {
     const row = document.createElement('p');
     const status = contact.mutual === true ? 'Added you back' :
       contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
     row.textContent = contact.identity + ' · ' + status;
-    return row;
+    const editor = nicknameEditor(state, origin, approvals, contact.identity);
+    if (!editor) return row;
+    const group = document.createElement('div');
+    group.className = 'approved-contact';
+    group.append(row, editor);
+    return group;
   });
   if (rows?.length && !approvals.message) output.replaceChildren(...rows);
   else output.textContent = approvals.message || 'No saved messaging contacts.';
@@ -200,6 +208,10 @@ async function refreshApprovals() {
     if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
     approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
     approvals.message = '';
+    if (state.contactApprovals === approvals && state.session === token && state.identity === identity) {
+      removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
+      paintNicknames(state, nodeBase().origin);
+    }
   } catch {
     approvals.message = 'Approval status unavailable. Refresh to retry.';
   } finally {
@@ -553,19 +565,35 @@ function stopRegistrationReceiptWatch() {
   state.registrationReceipt = null;
 }
 
+// Independent gateways upgrade on their own schedule. This hint controls
+// presentation only. The gateway must always validate the signed setup.
+async function supportsEraRegistration() {
+  try {
+    const response = await fetch(new URL('/health', nodeBase()), {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok) return false;
+    const health = await response.json();
+    return health?.service === 'NULLADIT' && health.messaging_registration === 'era-permanent-v1';
+  } catch { return false; }
+}
+
 function watchRegistrationReceipt(hash) {
   if (!hash || state.registrationReceipt?.hash === hash) return;
   stopRegistrationReceiptWatch();
   const { walletProvider: provider, wallet } = state;
   const receipt = { hash, status: 'pending' };
+  let polls = 0;
   state.registrationReceipt = receipt;
   const update = status => {
     if (state.registrationReceipt !== receipt || status === receipt.status) return;
     receipt.status = status;
-    if (status === 'confirmed') {
+    if (['accepted', 'confirmed', 'finalized'].includes(status)) {
       rememberSignedTransaction();
       state.networkRegistered = true;
       state.registrationReadError = false;
+      state.resumePaidSetup = true;
     }
     renderConsole();
   };
@@ -577,17 +605,25 @@ function watchRegistrationReceipt(hash) {
       status = await registrationReceiptStatus(provider, wallet, hash, {
         onIncluded() {
           included = true;
-          update('included');
+          if (receipt.status !== 'settling') update('included');
         },
       });
+      if (state.registrationReceipt !== receipt) return;
+      if (status === 'confirmed') {
+        if (state.setupToken && state.permanentRegistration) {
+          status = await checkAcceptedRegistration(state.setupToken, wallet, registrar) ? 'accepted' : 'included';
+        } else if (!await supportsEraRegistration()) {
+          status = await hasNetworkRegistration(provider, wallet, 'finalized') ? 'finalized' : 'settling';
+        }
+      }
     } catch {
       status = included ? 'included' : 'retrying';
     }
     if (state.registrationReceipt !== receipt) return;
-    if (status === 'included') state.resumePaidSetup = true;
     update(status);
-    if (status !== 'confirmed' && status !== 'failed') {
-      registrationReceiptTimer = setTimeout(check, 5000);
+    if (awaitingRegistrationReceipt()) {
+      const delay = status === 'settling' ? 15000 : ++polls <= 8 ? 1500 : 5000;
+      registrationReceiptTimer = setTimeout(check, delay);
     }
   };
   void check();
@@ -787,7 +823,7 @@ async function showRegistrationPrice(output) {
 }
 
 function awaitingRegistrationReceipt() {
-  return state.registrationReceipt && !['confirmed', 'failed'].includes(state.registrationReceipt.status);
+  return state.registrationReceipt && !['accepted', 'confirmed', 'finalized', 'failed'].includes(state.registrationReceipt.status);
 }
 
 function registrationReceiptView() {
@@ -795,9 +831,12 @@ function registrationReceiptView() {
   if (!receipt) return '';
   const receiptStatus = {
     pending: 'Registration transaction submitted. Checking for confirmation…',
-    included: 'Transaction confirmed on ZKsync Era. Awaiting finalization on Ethereum Mainnet. Messaging sign-in will be available after finalization and name setup.',
+    included: 'Transaction included on ZKsync Era. Checking your registration. Do not pay again.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
-    confirmed: 'Registration transaction finalized on Ethereum Mainnet. Lock your name if you still need to finish account setup.',
+    confirmed: 'Registration confirmed on ZKsync Era. Finish setup with this wallet. Do not pay again.',
+    accepted: 'NULLADIT accepted your registration. Your locked name stays yours even if ZKsync reverses the transaction. No second payment is required.',
+    settling: 'Registration confirmed on ZKsync Era. This gateway has not confirmed acceptance. Checking automatically. Do not pay again.',
+    finalized: 'Registration finalized. You can finish setup now. Do not pay again.',
     failed: 'The registration transaction failed. You can review the fee and try again.',
   };
   return `<div class="auth-status registration-receipt">
@@ -822,15 +861,16 @@ function accountSetupGate() {
           Generate another name until you find one you like.
           Once locked, it is permanent and globally reserved.
         </p>
-        <p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
-        <p id="registration-quote" role="status">Reading the registration contract…</p>
+        ${state.resumePaidSetup ? '<p class="auth-copy">Finish setup with this wallet. No new payment will be requested.</p>' :
+          `<p class="auth-copy">${registrationFeeNotice}</p>${bridgeGuide}
+           <p id="registration-quote" role="status">Reading the registration contract…</p>`}
         ${registrationReceiptView()}
-        ${awaitingReceipt ? '<button id="open-receipt-whitelist" type="button">Add contacts</button>' : `
+        ${awaitingReceipt ? '<button id="resume-accepted" type="button">Resume without payment</button><button id="open-receipt-whitelist" type="button">Add contacts</button>' : `
         <button id="generate-setup-name" class="secondary" ${setupExpired || state.authBusy ? 'disabled' : ''}>
           Generate new name
         </button>
         <button id="lock-setup-name" ${state.authBusy ? 'disabled' : ''}>
-          ${receipt?.status === 'confirmed' ? 'Use account' :
+          ${receipt?.status === 'confirmed' || state.resumePaidSetup ? 'Use account' :
             setupExpired ? 'Renew account setup' : 'Review registration fee and lock name'}
         </button>`}
         <p class="auth-status" role="status">
@@ -970,6 +1010,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.sessionWallet = null;
   state.networkRegistered = null;
   state.resumePaidSetup = false;
+  state.permanentRegistration = false;
   state.accountSnapshot = null;
   state.contactApprovals = null;
   state.identity = null;
@@ -1176,6 +1217,7 @@ async function connectBrowserWallet() {
     scheduleWalletContextCheck(null);
     state.walletError = '';
     state.resumePaidSetup = false;
+    state.permanentRegistration = false;
     if (phantom) {
       state.authBusy = false;
       await connectNodeSession();
@@ -1260,7 +1302,9 @@ async function checkRegistrationStatus({lookupGateway = true} = {}) {
 }
 
 function messagingAction() {
-  if (awaitingRegistrationReceipt()) return '<button type="button" disabled>Use account</button>';
+  if (awaitingRegistrationReceipt()) return `<button type="button" disabled>Use account</button>
+    <button id="resume-accepted" type="button">Resume without payment</button>
+    <button id="login-existing" type="button">Sign in to an existing account</button>`;
   if (state.walletKind !== 'phantom' && state.networkRegistered == null && !state.registrationReadError) {
     return '<p role="status">Checking wallet registration…</p>';
   }
@@ -1274,14 +1318,17 @@ function messagingAction() {
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
   // An unsuccessful registration read cannot establish account absence.
   if (state.registrationReadError) {
-    return open + `<button id="retry-registration" ${disabled}>Retry registration check</button>`;
+    const recover = state.walletKind === 'phantom' ? '' : `<button id="resume-accepted" ${disabled}>Resume without payment</button>`;
+    return open + recover + `<button id="retry-registration" ${disabled}>Retry registration check</button>`;
   }
   if (state.walletKind === 'phantom' && state.phantomSetupAddress) {
     return `<p>Continue with the same Ethereum address in a ZKsync Era wallet. Existing accounts can sign in. New accounts pay Apesoft through the registration contract.</p>
       <p>${registrationFeeNotice}</p><button id="start-phantom-setup" ${disabled}>Create or finish account</button> ${open}`;
   }
   if (state.walletKind === 'phantom' || (state.networkRegistered && !resumeSetup)) return open;
-  const label = resumeSetup ? 'Finish account setup' : 'Register this wallet';
+  const label = state.walletError.startsWith('Account creation incomplete: [SETUP-')
+    ? 'Retry account setup'
+    : resumeSetup ? 'Finish account setup' : 'Register this wallet';
   const create = `<button id="create-messaging-account" ${disabled}>${label}</button>`;
   // Keep signed returning login distinct from explicit setup, even on another device.
   return open + create;
@@ -1308,7 +1355,10 @@ async function connectNodeSession(createAccount = false) {
       state.setupExpires > Math.floor(Date.now() / 1000);
     const result = resumeName
       ? { needsRegistration: true, setupToken: state.setupToken, setupExpires: state.setupExpires }
-      : await authenticateWallet(provider, wallet, { createAccount, phantom });
+      : await authenticateWallet(provider, wallet, {
+          createAccount, phantom,
+          setupCurrent: () => attempt === authGeneration && state.wallet === wallet && state.walletProvider === provider
+        });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
     if (result.needsRegistration) {
@@ -1344,9 +1394,22 @@ async function connectNodeSession(createAccount = false) {
       }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
+      state.permanentRegistration = offer.messaging_registration === 'era-permanent-v1';
+      if (state.permanentRegistration && (offer.registration_accepted === true || state.resumePaidSetup)) {
+        // Persist a verified enrollment before the user signs their name.
+        const accepted = offer.registration_accepted === true ||
+          await checkAcceptedRegistration(result.setupToken, wallet, registrar);
+        if (attempt !== authGeneration) return;
+        if (accepted) {
+          state.networkRegistered = true;
+          state.registrationReadError = false;
+          state.resumePaidSetup = true;
+          stopRegistrationReceiptWatch();
+        }
+      }
       state.showAccountSetup = true;
-      watchRegistrationReceipt(savedRegistrationHash(wallet));
-      scheduleSessionExpiry(result.setupExpires);
+      if (!state.resumePaidSetup) watchRegistrationReceipt(savedRegistrationHash(wallet));
+      scheduleSessionExpiry(Math.min(result.setupExpires, offer.expires_at));
       state.walletError = '';
       return;
     }
@@ -1401,11 +1464,11 @@ async function connectNodeSession(createAccount = false) {
     }
     if (!createAccount && (error?.code === 'ACCOUNT_NOT_SET_UP' ||
         error?.walletOnlyLoginRejected)) {
-      // A finalized payment can outlive this browser's saved receipt. Offer
-      // explicit setup only after a challenge lookup failed to find an account.
-      let canResume = state.registrationReceipt?.status === 'confirmed';
-      if (!canResume && !phantom && error.code === 'ACCOUNT_NOT_SET_UP' && state.networkRegistered === true) {
-        canResume = await hasNetworkRegistration(provider, wallet, 'finalized').catch(() => false);
+      // Recover even if another browser submitted the transaction. A wallet-only
+      // gateway can report an unmatched account after the login signature.
+      let canResume = state.resumePaidSetup || ['accepted', 'confirmed', 'finalized'].includes(state.registrationReceipt?.status);
+      if (!canResume && !phantom && state.networkRegistered === true) {
+        canResume = await hasNetworkRegistration(provider, wallet, 'latest').catch(() => false);
         if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
       }
       state.resumePaidSetup = canResume;
@@ -1574,7 +1637,30 @@ async function enrollLocalNode() {
   }
 }
 
+function bindRegistrationRecovery() {
+  document.querySelector('#login-existing')?.addEventListener('click', () => {
+    if (state.authBusy) return;
+    stopRegistrationReceiptWatch();
+    state.resumePaidSetup = true;
+    void connectNodeSession(false);
+  });
+  document.querySelector('#resume-accepted')?.addEventListener('click', async () => {
+    const generation = authGeneration;
+    if (state.authBusy || !await validateSessionWallet() || generation !== authGeneration) return;
+    stopRegistrationReceiptWatch();
+    state.resumePaidSetup = true;
+    state.registrationReadError = false;
+    if (state.setupToken && state.nameOffer) {
+      state.showAccountSetup = true;
+      renderConsole();
+    } else {
+      await connectNodeSession(true);
+    }
+  });
+}
+
 function bind() {
+  bindRegistrationRecovery();
   document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
@@ -1590,6 +1676,7 @@ function bind() {
     bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
   }
   if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {
     try {
@@ -1701,7 +1788,8 @@ export function renderConsole() {
   if (!state.wallet || state.showAccountSetup) {
     document.querySelector('#app').innerHTML = authenticationGate();
     mountAudioGrid('.auth-page');
-    if (state.showAccountSetup) void showRegistrationPrice(document.querySelector('#registration-quote'));
+    bindRegistrationRecovery();
+    if (document.querySelector('#registration-quote')) void showRegistrationPrice(document.querySelector('#registration-quote'));
     document.querySelector('#network-settings')?.addEventListener('click', async event => {
       const button = event.target.closest('[data-copy-network]');
       if (!button) return;
@@ -1751,6 +1839,7 @@ export function renderConsole() {
           if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
           state.candidate = offer.network_name;
           state.nameOffer = offer.offer_token;
+          scheduleSessionExpiry(Math.min(state.setupExpires, offer.expires_at));
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
@@ -1782,7 +1871,17 @@ export function renderConsole() {
         try {
           {
             if (!await validateSessionWallet() || attempt !== authGeneration) return;
-            const payment = await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal);
+            // Resuming a paid setup must never open the payment flow, even
+            // if a wallet RPC temporarily stops reporting the registration.
+            const resumeOnly = state.resumePaidSetup || ['accepted', 'confirmed', 'finalized'].includes(state.registrationReceipt?.status);
+            const alreadyAccepted = state.permanentRegistration
+              ? () => checkAcceptedRegistration(setupToken, wallet, registrar) : undefined;
+            if (resumeOnly && !(alreadyAccepted ? await alreadyAccepted() :
+                await hasNetworkRegistration(provider, wallet, 'finalized'))) {
+              throw Error('This gateway has not confirmed registration yet. Retry setup without paying again.');
+            }
+            const payment = resumeOnly ? null :
+              await registerOnEra(provider, wallet, confirmRegistrationQuote, controller.signal, alreadyAccepted);
             if (attempt !== authGeneration) return;
             if (payment?.hash) {
               state.walletError = '';
@@ -1808,6 +1907,8 @@ export function renderConsole() {
           state.sessionExpires = result.session.expires;
           state.needsRegistration = false;
           state.showAccountSetup = false;
+          state.resumePaidSetup = false;
+          state.networkRegistered = true;
           state.showAccountReady = true;
           clearSavedRegistrationHash(wallet);
           stopRegistrationReceiptWatch();

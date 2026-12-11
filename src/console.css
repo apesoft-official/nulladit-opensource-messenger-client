@@ -1077,3 +1077,15 @@ body:has(.auth-page) {
 }
 .persistent-support-link:hover,
 .persistent-support-link:focus-visible { color: #c40000; }
+
+/* Local nicknames always appear with the permanent messaging ID. */
+.local-contact-name { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.local-contact-name bdi, .nickname-editor bdi { font-weight: 700; text-transform: none; }
+.local-contact-name small { color: var(--muted); font-size: .85rem; font-weight: 400; }
+.approved-contact { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.approved-contact p { margin: 0 0 8px; }
+.nickname-editor { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.nickname-editor label, .nickname-editor small { flex: 1 0 100%; min-width: 0; }
+.nickname-editor input { display: block; width: 100%; max-width: 30rem; margin-top: 6px; padding: 10px; font-size: 1rem; }
+.nickname-editor button { padding: 8px 12px; }
+.nickname-editor button:not(:first-of-type) { background: var(--null-paper); color: var(--null-navy); }

@@ -177,6 +177,12 @@ async function post(path, body) {
     throw challengeCooldown();
   }
   if (!response.ok) {
+    if (response.status === 503 && ['/wallet/login', '/setup/register', '/setup/name'].includes(path)) {
+      const detail = await response.json().catch(() => null);
+      if (detail?.error === 'REGISTRATION_CHECK_UNAVAILABLE') {
+        throw Object.assign(new Error('The gateway cannot verify your ZKsync registration right now. Retry with the same wallet. Do not pay again.'), { status: 503 });
+      }
+    }
     const error = new Error(`NULLADIT authentication rejected at ${path} (${response.status})`);
     error.status = response.status;
     throw error;
@@ -249,30 +255,54 @@ function expectedSetupMessage(wallet, nonce, expires) {
   ].join('\n');
 }
 
-async function authenticateSetupWallet(provider, wallet) {
+// Keep diagnostics local and independent of any text returned by the gateway.
+function setupError(code, detail) {
+  return Object.assign(new Error('[' + code + '] ' + detail), {code});
+}
+
+async function authenticateSetupWallet(provider, wallet, setupCurrent) {
+  const checkAttempt = () => {
+    if (setupCurrent && !setupCurrent()) throw Error('Account setup cancelled');
+    if (Date.now() < challengeRetryAt) throw challengeCooldown();
+  };
   await ensureEra(provider, wallet);
+  checkAttempt();
   const challenge = await post('/setup/challenge', {
     wallet,
     chain_id: CHAIN_ID,
+  }).catch(error => {
+    if (error?.name === 'SyntaxError')
+      throw setupError('SETUP-RESPONSE', 'The gateway returned an unreadable setup request. Retry account setup');
+    throw error;
   });
-  const now = Math.floor(Date.now() / 1000);
-
-  if (
-    typeof challenge?.nonce !== 'string' ||
-    !NONCE.test(challenge.nonce) ||
-    !Number.isInteger(challenge?.expires) ||
-    challenge.expires <= now ||
-    challenge.expires > now + MAX_CHALLENGE_TTL + ISSUANCE_CLOCK_TOLERANCE ||
-    !challengeMatches(challenge.message, expectedSetupMessage(
-      wallet,
-      challenge.nonce,
-      challenge.expires
-    ))
-  ) {
-    throw new Error('Invalid account-setup challenge');
+  checkAttempt();
+  if (typeof challenge?.nonce !== 'string' || !NONCE.test(challenge.nonce) ||
+      !Number.isSafeInteger(challenge.expires) || Math.abs(challenge.expires) > 8640000000000 ||
+      typeof challenge.message !== 'string') {
+    throw setupError('SETUP-RESPONSE', 'The gateway returned an invalid setup request. Retry account setup');
+  }
+  if (!challengeMatches(challenge.message, expectedSetupMessage(wallet, challenge.nonce, challenge.expires))) {
+    throw setupError('SETUP-MISMATCH', 'The gateway signing request does not match this wallet or client. Check the selected wallet and reload if this repeats');
   }
 
-  const signature = await signOnEra(provider, wallet, challenge.message, challenge.expires);
+  // Wait briefly for a near-boundary request to enter the original validity
+  // window. Never extend its expiry or use the gateway to set the local clock.
+  const earliest = challenge.expires - MAX_CHALLENGE_TTL - ISSUANCE_CLOCK_TOLERANCE;
+  const waitMs = earliest * 1000 - Date.now();
+  if (waitMs > 0 && waitMs <= 5000) {
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+  }
+  const checkSetup = () => {
+    checkAttempt();
+    const now = Math.floor(Date.now() / 1000);
+    if (now < earliest)
+      throw setupError('SETUP-CLOCK', 'The setup expiry is too far ahead. Enable automatic date and time, then retry account setup');
+    if (now >= challenge.expires)
+      throw setupError('SETUP-EXPIRED', 'The setup request expired. Retry account setup for a fresh request. If this repeats, check automatic date and time');
+  };
+  checkSetup();
+  const signature = await signWalletMessage(provider, wallet, challenge.message, challenge.expires, CHAIN_ID, undefined, checkSetup);
+  checkSetup();
 
   const result = await post('/setup/authenticate', {
     wallet,
@@ -335,6 +365,24 @@ export async function generateNameOffer(setupToken) {
   }
 
   return result;
+}
+
+// The wallet is derived from the authenticated setup session by the gateway.
+// This request does not consume the selected name or authorize a transaction.
+export async function checkAcceptedRegistration(setupToken, wallet, registrar) {
+  if (typeof setupToken !== 'string' || !NONCE.test(setupToken) ||
+      typeof wallet !== 'string' || !ADDRESS.test(wallet) ||
+      typeof registrar !== 'string' || !ADDRESS.test(registrar)) {
+    throw Error('Reconnect the original wallet to verify registration.');
+  }
+  const result = await post('/setup/name', { token: setupToken, registration_only: true });
+  if (result?.messaging_registration !== 'era-permanent-v1' ||
+      typeof result.accepted !== 'boolean' ||
+      typeof result.wallet !== 'string' || result.wallet.toLowerCase() !== wallet.toLowerCase() ||
+      typeof result.registrar !== 'string' || result.registrar.toLowerCase() !== registrar.toLowerCase()) {
+    throw Error('Registration check did not match this wallet and contract. Do not pay again.');
+  }
+  return result.accepted;
 }
 
 function randomNonce() {
@@ -470,7 +518,7 @@ export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {})
   return false;
 }
 
-export async function authenticateWallet(provider, wallet, { createAccount = false, phantom = false } = {}) {
+export async function authenticateWallet(provider, wallet, { createAccount = false, phantom = false, setupCurrent } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -522,7 +570,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // A successful HTTP response for an identity is not evidence of absence,
   // even if its challenge body is malformed. Never route that case to setup.
   if (!selected) {
-    if (createAccount) return authenticateSetupWallet(provider, wallet);
+    if (createAccount) return authenticateSetupWallet(provider, wallet, setupCurrent);
     // A failed login is not consent to restore or register an account.
     if (byWallet) {
       throw Object.assign(new Error('This wallet was not matched to a messaging account.'), {code: 'ACCOUNT_NOT_SET_UP'});
