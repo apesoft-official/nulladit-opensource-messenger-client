@@ -1,4 +1,5 @@
 import { nodeBase } from './session-auth.js';
+import { removeWithdrawnNicknames } from './contact-nicknames.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
 async function post(path, sessionToken) {
@@ -36,6 +37,7 @@ export async function loadAccountSnapshot(state) {
       throw new Error('The gateway returned an invalid account snapshot');
     }
     if (state.session !== token) return;
+    removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
     state.accountSnapshot = {
       token,
       contacts: contactResult.contacts,
@@ -64,7 +66,7 @@ export function accountSnapshotView(state, esc) {
     </aside>
     <section class="chat-panel">
       <header class="chat-head">
-        <h2>${esc(selected || 'Conversations')}</h2>
+        <h2 data-chat-peer="${esc(selected || '')}">${esc(selected || 'Conversations')}</h2>
         ${chatHistoryTransfer}
       </header>
       <div class="chat-body">

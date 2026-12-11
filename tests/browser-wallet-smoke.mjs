@@ -63,6 +63,7 @@ page.on('response',r=>{
 });
 page.on('console',m=>{if(m.type()==='error')console.error('Browser error:',m.text());});
 let offers=0, signed=0, approved=false, sent=0;
+let returnedApproval = false, receivedEnvelope;
 let throttleFirstNameOffer = true;
 let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
@@ -238,10 +239,15 @@ await page.route('https://node.nulladit.org/**',async route=>{
           'Retry-After':'60',
         }});
       }
-      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:true}]:[]};
+      result={identity:registeredIdentity,contacts:approved?[{identity:'test-recipient',mutual:returnedApproval}]:[]};
     }
   }
-  else if(path==='/submit'){assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);assert.ok(!JSON.stringify(body).includes('private smoke message'));sent++;result={accepted:true,index:sent};}
+  else if(path==='/submit'){
+    assert.equal(body.session_token,session);assert.ok(approved);assert.ok(body.signed.signature);
+    assert.ok(!JSON.stringify(body).includes('private smoke message'));
+    receivedEnvelope = body.signed.envelope;
+    sent++;result={accepted:true,index:sent};
+  }
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview',installed_updates:healthUpdates};
   else if(path.endsWith('/logout'))result={revoked:true};
@@ -576,7 +582,11 @@ try{
   await page.locator('[data-tab=contacts]').click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
-  const key=await page.evaluate(async()=>{const k=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw',k.publicKey))));});
+  const key = await page.evaluate(async () => {
+    const { generateIdentity, exportPublicKeys } = await import('/src/crypto.js');
+    window.testRecipient = await generateIdentity();
+    return (await exportPublicKeys(window.testRecipient)).encryption_public;
+  });
   await page.getByLabel('Their permanent account ID').fill('test-recipient');
   await page.getByLabel('Their public encryption key').fill(key);
   await page.getByLabel('I verified this key independently').check();
@@ -585,11 +595,39 @@ try{
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
   await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  assert.equal(await page.locator('.nickname-editor').count(), 0);
+  returnedApproval = true;
+  await page.locator('#refresh-approvals').click();
   await page.getByText('test-recipient · Added you back',{exact:true}).waitFor();
+  const marker = 'TESTLOCALONLY';
+  let nicknameSent = false;
+  page.on('request', request => {
+    if (JSON.stringify([request.url(), request.headers(), request.postData()]).includes(marker)) nicknameSent = true;
+  });
+  const nicknameInput = page.getByLabel('Private nickname for test-recipient');
+  const beforeNickname = requests.length;
+  await page.getByRole('button',{name:'Add nickname for test-recipient'}).click();
+  await nicknameInput.fill(marker + ' <b>River</b>');
+  await page.getByRole('button',{name:'Save nickname'}).click();
+  assert.equal(await page.locator('[data-contact] bdi').textContent(), marker + ' <b>River</b>');
+  assert.equal(await page.locator('[data-contact] b').count(), 0);
+  await page.getByRole('button',{name:'Edit nickname for test-recipient'}).click();
+  await nicknameInput.fill(marker + ' River 🍁');
+  await nicknameInput.press('Enter');
+  assert.equal(requests.length, beforeNickname);
   await page.locator('[data-tab=messages]').click();
+  assert.equal(await page.locator('.chat-head bdi').textContent(), marker + ' River 🍁');
+  assert.equal(await page.locator('.chat-head [data-chat-peer] small').textContent(), 'test-recipient');
   await page.getByLabel('Message (maximum 500 Unicode characters)',{exact:true}).fill('private smoke message');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await page.getByText('Gateway accepted ciphertext',{exact:true}).waitFor();
+  assert.equal(receivedEnvelope.recipient, 'test-recipient');
+  const decrypted = await page.evaluate(async envelope => {
+    const { decryptMessage } = await import('/src/crypto.js');
+    return decryptMessage(window.testRecipient.encryption.privateKey, envelope);
+  }, receivedEnvelope);
+  assert.ok(decrypted.includes('private smoke message') && !decrypted.includes(marker));
   await page.locator('#refresh-inbox').click();
   await page.getByText('Inbox refreshed',{exact:true}).waitFor();
   assert.equal(approved,true);assert.equal(sent,1);assert.equal(signed,5);
@@ -614,6 +652,7 @@ try{
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await page.locator('.chat-head bdi').textContent(), marker + ' River 🍁');
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.getByText('Network session active',{exact:true}).waitFor();
   const beforeApprovalRead = approvalReads;
@@ -638,6 +677,8 @@ try{
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
+  assert.equal(nicknameSent, false);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('nulladit:nickname:'))), false);
   if (kind === 'metamask') {
     await page.evaluate(() => {
       window.testTemporaryWalletReadFailure = true;

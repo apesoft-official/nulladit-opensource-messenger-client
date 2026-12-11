@@ -1,3 +1,4 @@
+import { forgetNickname } from './contact-nicknames.js';
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
@@ -188,7 +189,7 @@ export function messengerView(state, esc) {
     </aside>
     <section class="chat-panel">
       <header class="chat-head">
-        <h2>${esc(selected || 'Select a contact')}</h2>
+        <h2 data-chat-peer="${esc(selected)}">${esc(selected || 'Select a contact')}</h2>
         ${chatHistoryTransfer}
       </header>
       <div class="chat-body">
@@ -300,7 +301,19 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     task(async(api,active)=>{
     const result=await api.setContact(id,false);
     if(result.accepted!==true)throw new Error('Withdrawal not confirmed');
-    if(active()){contacts.delete(id);persistContacts();history=history.filter(m=>m.peer!==id);selected='';feedback='Approval withdrawn';void refreshApprovals?.();}
+    if (active()) {
+      contacts.delete(id);
+      history = history.filter(m => m.peer !== id);
+      selected = '';
+      feedback = 'Approval withdrawn';
+      try { forgetNickname(state, nodeBase().origin, id); }
+      catch { feedback += '. Could not remove the local nickname.'; }
+      if (state.contactApprovals?.contacts) {
+        state.contactApprovals.contacts = state.contactApprovals.contacts.filter(c => c.identity !== id);
+      }
+      persistContacts();
+      void refreshApprovals?.();
+    }
   });});
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
