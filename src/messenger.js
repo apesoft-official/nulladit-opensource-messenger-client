@@ -287,7 +287,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       if(contacts.has(id)&&contacts.get(id)!==key)throw new Error('Withdraw approval before replacing a trusted key');
       const result=await api.setContact(id);
       if(result.accepted!==true)throw new Error('Approval not confirmed');
-      if(active()){contacts.set(id,key);selected=id;persistContacts();archiveLoaded=false;feedback='Approval accepted and saved on this device. Your contact must also approve you.';void refreshApprovals?.();}
+      if(active()){contacts.set(id,key);selected=id;persistContacts();archiveLoaded=false;feedback='Approval accepted and saved on this device. Your contact must also approve you.';void refreshApprovals?.({ afterMutation: true });}
     }, 'Approval requires the original messaging device keys. Open NULLADIT in the browser profile you used to finish account setup, then try again.');
   });
   document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
@@ -313,7 +313,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
         state.contactApprovals.contacts = state.contactApprovals.contacts.filter(c => c.identity !== id);
       }
       persistContacts();
-      void refreshApprovals?.();
+      void refreshApprovals?.({ afterMutation: true });
     }
   }, 'Withdrawal requires the original messaging device keys. Open NULLADIT in the browser profile you used to finish account setup, then try again.');});
   on('#composer','submit',event=>{

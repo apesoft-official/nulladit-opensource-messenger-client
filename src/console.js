@@ -180,14 +180,20 @@ function showApprovals() {
   else output.textContent = approvals.message || 'No saved messaging contacts.';
 }
 
-async function refreshApprovals() {
+async function refreshApprovals({ afterMutation = false } = {}) {
   const token = state.session;
   const identity = state.identity;
   if (!token || state.sessionExpires * 1000 <= Date.now()) return;
   const previous = state.contactApprovals;
-  if (previous?.token === token && (previous.pending || previous.retryAt > Date.now())) return;
+  if (previous?.token === token && previous.identity === identity) {
+    if (previous.pending) {
+      if (afterMutation) previous.dirty = true;
+      return;
+    }
+    if (previous.retryAt > Date.now()) return;
+  }
 
-  const approvals = { token, pending: true, message: 'Checking approvals…' };
+  const approvals = { token, identity, pending: true, message: 'Checking approvals…' };
   state.contactApprovals = approvals;
   showApprovals();
   try {
@@ -208,7 +214,8 @@ async function refreshApprovals() {
     if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
     approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
     approvals.message = '';
-    if (state.contactApprovals === approvals && state.session === token && state.identity === identity) {
+    if (!approvals.dirty && state.contactApprovals === approvals && state.session === token &&
+        state.identity === identity && state.sessionExpires * 1000 > Date.now()) {
       removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
       paintNicknames(state, nodeBase().origin);
     }
@@ -216,7 +223,11 @@ async function refreshApprovals() {
     approvals.message = 'Approval status unavailable. Refresh to retry.';
   } finally {
     approvals.pending = false;
-    if (state.session === token && state.sessionExpires * 1000 > Date.now()) showApprovals();
+    if (state.contactApprovals === approvals && state.session === token &&
+        state.identity === identity && state.sessionExpires * 1000 > Date.now()) {
+      if (approvals.dirty && !(approvals.retryAt > Date.now())) void refreshApprovals();
+      else showApprovals();
+    }
   }
 }
 
@@ -1668,7 +1679,7 @@ function bind() {
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
-    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
+    document.querySelector('#refresh-approvals')?.addEventListener('click', () => void refreshApprovals());
     if (state.contactApprovals?.token === state.session) showApprovals();
     else void refreshApprovals();
   }
