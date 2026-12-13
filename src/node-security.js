@@ -12,8 +12,9 @@ export const observedAurora = Object.freeze({
 });
 
 export function updateEmoji(release) {
-  const emoji = designations.get(release);
-  return emoji ? '<span class="update-emoji" aria-hidden="true" title="' + release + '">' + emoji + '</span> ' : '';
+  const family = release === observedAurora.revision ? 'Aurora Passage' : release;
+  const emoji = designations.get(family);
+  return emoji ? '<span class="update-emoji" aria-hidden="true" title="' + family + '">' + emoji + '</span> ' : '';
 }
 
 export function profileDetails(profile, source) {
@@ -40,10 +41,14 @@ export function stagingDetails(report, fresh) {
     : 'Staging endpoint observation · ' + observedAurora.checked;
   const receipt = (!hasReport || report.aurora_receipt_key === true)
     ? '<p>Receipt verification key advertised</p>' : '';
-  const testedRevision = (hasReport ? revision : observedAurora.revision) === observedAurora.revision;
-  return profileDetails(profile, source) + receipt + '<section class="node-security" aria-label="History transfer"><h5>Vorticavium wormholes</h5>' +
+  return profileDetails(profile, source) + receipt + historyDetails(hasReport ? revision : observedAurora.revision);
+}
+
+export function historyDetails(revision) {
+  const testedRevision = revision === observedAurora.revision;
+  return '<section class="node-security" aria-label="History transfer"><h5>Vorticavium wormholes</h5>' +
     (testedRevision
-      ? '<p>December 2 release test passed. Two devices used an authenticated invitation to transfer 16 messages in 180 fixed-size writes. The receiving browser restored the messages after restart.</p><small>Hosted SFO3 transfer unverified.</small>'
+      ? '<p>December 2 release test passed. Two devices used an authenticated invitation to transfer 16 messages in 180 fixed-size writes. The receiving browser restored the messages after restart.</p><small>Hosted transfer unverified.</small>'
       : '<p>Transfer verification is unavailable for the reported revision.</p>') +
     '</section>';
 }

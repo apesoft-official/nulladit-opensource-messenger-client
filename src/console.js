@@ -1,4 +1,4 @@
-import {observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from './node-security.js';
+import {historyDetails, observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames, removeWithdrawnNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
@@ -435,6 +435,7 @@ function activeNodesView() {
           <div class="node-title"><h3>${updateEmoji(node.release)}${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
           <p><strong>Running update</strong> · ${release(node)}</p><small>Node reported ${reportedTime(node)}</small>
           ${profileDetails(node.security_profile, 'From the signed node report.')}
+          ${historyDetails(node.release)}
           ${nodeUpdatesView(node)}
         </div></article>`).join('')}
       </div>

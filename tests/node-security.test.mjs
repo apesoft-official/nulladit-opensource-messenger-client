@@ -6,7 +6,7 @@ test('security details remain scoped to the service, release and observation', (
   const observation = stagingDetails(null, false);
   assert.match(observation, /Hybrid post-quantum/);
   assert.match(observation, /2026-12-13 13:15 UTC/);
-  assert.match(observation, /Hosted SFO3 transfer unverified/);
+  assert.match(observation, /Hosted transfer unverified/);
   assert.doesNotMatch(walletSecurity(null), /post-quantum/);
   const report = {aurora_staging_release:'1'.repeat(40)};
   assert.doesNotMatch(stagingDetails(report,true), /release test passed|Hybrid post-quantum/i);
@@ -18,6 +18,8 @@ test('security details remain scoped to the service, release and observation', (
 
 test('only designated releases carry their update emoji', () => {
   assert.match(updateEmoji('Aurora Passage'),/🌌/);
+  assert.match(updateEmoji(observedAurora.revision),/🌌/);
+  assert.equal(updateEmoji(observedAurora.revision.slice(0,7)),'');
   assert.match(updateEmoji('Otter Passage'),/🦦/);
   assert.match(updateEmoji('Pre-Aurora'),/🛡️/);
   assert.equal(updateEmoji('ERA355'),'');
