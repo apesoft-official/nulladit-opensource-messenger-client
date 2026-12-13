@@ -1207,3 +1207,11 @@ body:has(.auth-page) {
 .wallet-send-review input { width: 100%; min-width: 0; font-size: 16px; padding: 8px; }
 .wallet-send-review button { padding: 9px; margin: 4px; }
 .wallet-send-review button[value="cancel"] { background: var(--null-paper); color: var(--null-navy); }
+
+.node-card .node-security { margin: .8rem 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--null-teal); }
+.node-card .node-security h5 { margin: 0 0 .3rem; font-size: 1em; }
+.node-card .node-security dl { margin: .4rem 0; }
+.node-card .node-security dt { font-weight: 600; }
+.node-card .node-security dd { margin: 0 0 .4rem; overflow-wrap: anywhere; }
+.node-card .node-security p { margin: .25rem 0; }
+.node-card .node-security small { display: block; }

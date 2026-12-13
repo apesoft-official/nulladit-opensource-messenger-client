@@ -50,7 +50,12 @@ export async function onRequestPost({request, env}) {
   try {
     raw = await boundedBody(request);
     report = JSON.parse(raw);
-    const {aurora_staging_release, ...required} = report;
+    const {aurora_staging_release, aurora_staging_profile, aurora_receipt_key, registration, security_profile, ...required} = report;
+    const profileId = 'nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768';
+    if ((aurora_staging_profile !== undefined && (aurora_staging_profile !== profileId || !aurora_staging_release)) ||
+        (security_profile !== undefined && security_profile !== profileId) ||
+        (aurora_receipt_key !== undefined && (aurora_receipt_key !== true || !aurora_staging_release)) ||
+        (registration !== undefined && registration !== 'era-permanent-v1')) throw Error();
     if (aurora_staging_release !== undefined && (typeof aurora_staging_release !== 'string' ||
         !/^[a-f0-9]{40}$/.test(aurora_staging_release))) throw Error();
     if (Object.keys(required).sort().join(',') !== 'id,installed_updates,mode,observed_at,release,version' ||

@@ -1,6 +1,7 @@
 """Publish one local node observation. Run on the node, every 30 seconds."""
 import argparse
 import base64
+import binascii
 import ipaddress
 import json
 import re
@@ -40,6 +41,22 @@ def read_local(url, path):
     return health
 
 
+def confirmed_profile(config):
+    """Recognize only an exact advertised combination and publish its public ID."""
+    expected = {
+        "id": "nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768",
+        "handshake_classical": "X25519",
+        "handshake_post_quantum": "Kyber1024-round3-pre-FIPS-203",
+        "continuous_classical": "X25519-Double-Ratchet",
+        "continuous_post_quantum": "SPQR-v1-ML-KEM-768",
+    }
+    profile = config.get("crypto_profile")
+    if (config.get("suite") == "nulladit-ratchet-multidevice-v3" and isinstance(profile, dict)
+            and all(profile.get(field) == value for field, value in expected.items())):
+        return expected["id"]
+    return None
+
+
 def observe(node_id, health):
     reported = health.get("node")
     matches = isinstance(reported, str) and reported.removeprefix("nd-") == node_id
@@ -61,8 +78,14 @@ def observe(node_id, health):
         for item in source[:20]:
             if isinstance(item, dict) and isinstance(item.get("title"), str):
                 updates.append({field: item[field] for field in fields if field in item})
-    return dict(version=1, id=node_id, mode=mode, observed_at=int(time.time()),
-                release=release, installed_updates=updates)
+    report = dict(version=1, id=node_id, mode=mode, observed_at=int(time.time()),
+                  release=release, installed_updates=updates)
+    profile = confirmed_profile(health)
+    if profile:
+        report["security_profile"] = profile
+    if health.get("messaging_registration") == "era-permanent-v1":
+        report["registration"] = "era-permanent-v1"
+    return report
 
 
 def publish(args):
@@ -79,16 +102,26 @@ def publish(args):
             if (config.get("production") is False and config.get("suite") == "nulladit-ratchet-multidevice-v3"
                     and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)):
                 report["aurora_staging_release"] = revision
+                receipt_key = config.get("receipt_public")
+                if isinstance(receipt_key, str):
+                    try:
+                        if len(base64.b64decode(receipt_key, validate=True)) == 32:
+                            report["aurora_receipt_key"] = True
+                    except (ValueError, binascii.Error):
+                        pass
+                profile = confirmed_profile(config)
+                if profile:
+                    report["aurora_staging_profile"] = profile
         except (OSError, ValueError):
             pass  # A staging outage must not suppress a healthy wallet gateway's report.
     if args.image_map and args.container:
-        # Look up the immutable image of the currently running local container.
+        # A release designation in health cannot identify an unmapped running image.
         import subprocess
         image = subprocess.check_output(["docker", "inspect", "--type", "container", "--format",
             "{{if .State.Running}}{{.Image}}{{end}}", args.container], text=True, timeout=4).strip()
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
             raise ValueError("Cannot identify a running container")
-        report["release"] = json.loads(Path(args.image_map).read_text()).get(image, report["release"])
+        report["release"] = json.loads(Path(args.image_map).read_text()).get(image)
     body = json.dumps(report, separators=(",", ":"), ensure_ascii=True).encode()
     signature = base64.b64encode(key.sign(DOMAIN + body)).decode()
     request = Request(SERVICE, data=body, headers={"Content-Type":"application/json", "X-Node-Signature":signature})

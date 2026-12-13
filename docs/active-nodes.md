@@ -13,3 +13,11 @@ Run ops/node-reports/publish.py on each reporting node with --node-id, --health 
 Only the latest accepted report is retained per enrolled node. Reports expire from the live count after 90 seconds. SFO3 displays its last report with its observation time. The deployment history identifies ERA355 on December 13, 2026, independently of current liveness. Account, message and wallet data do not enter the report. Operators choosing to publish disclose their enrolled name and service metadata to website visitors.
 
 SFO3 also served the Aurora Passage staging interface and ratchet configuration on December 13, 2026. The staging listener returned HTTP 200, release `e379cd034104f9d9f40fbf09290d02e2cf4ca866` and `production: false`. This is a dated observation of the staging listener. The wallet gateway has its own release record. To include current staging revisions in SFO3's signed reports, pass the local staging listener's /ratchet/v3/config URL as --aurora-config. Directory visitors never request that URL.
+
+## Security details and release icons
+
+The Aurora staging publisher recognizes the advertised four-part handshake and ratchet profile. It sends the recognized ID and may report that a receipt verification key is advertised. It sends no key bytes. The wallet publisher reads its own local health response independently. A displayed profile describes the service configuration; individual message negotiation and production approval require separate evidence.
+
+The SFO3 card can display a dated public endpoint observation while awaiting a signed report. A signed report with omitted or changed algorithm evidence never inherits the recorded profile. Vorticavium results are tied to the exact tested release. A successful isolated device transfer establishes release capability; a hosted end-to-end check requires authorized staging devices.
+
+🌌 identifies Aurora Passage, 🛡️ Pre-Aurora, 🦦 Otter Passage, ⚛️1️⃣ Polaris Passage V1 and ⚛️2️⃣ Polaris Passage V2. A node's release emoji refers to the named update. Unmapped release labels are shown as text.
