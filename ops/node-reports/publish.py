@@ -115,13 +115,13 @@ def publish(args):
         except (OSError, ValueError):
             pass  # A staging outage must not suppress a healthy wallet gateway's report.
     if args.image_map and args.container:
-        # Look up the immutable image of the currently running local container.
+        # A release designation in health cannot identify an unmapped running image.
         import subprocess
         image = subprocess.check_output(["docker", "inspect", "--type", "container", "--format",
             "{{if .State.Running}}{{.Image}}{{end}}", args.container], text=True, timeout=4).strip()
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
             raise ValueError("Cannot identify a running container")
-        report["release"] = json.loads(Path(args.image_map).read_text()).get(image, report["release"])
+        report["release"] = json.loads(Path(args.image_map).read_text()).get(image)
     body = json.dumps(report, separators=(",", ":"), ensure_ascii=True).encode()
     signature = base64.b64encode(key.sign(DOMAIN + body)).decode()
     request = Request(SERVICE, data=body, headers={"Content-Type":"application/json", "X-Node-Signature":signature})
