@@ -1,0 +1,35 @@
+name: Active Nodes security details
+on:
+  pull_request:
+    paths: ['src/node-security.js', 'tests/node-security.test.mjs', 'ops/node-reports/publish.py', 'functions/api/node-reports.js']
+  push:
+    branches: [main]
+    paths: ['src/node-security.js', 'ops/node-reports/publish.py', 'functions/api/node-reports.js']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/node-security.test.mjs tests/node-reports.test.mjs
+      - run: python3 -m py_compile ops/node-reports/publish.py
+      - name: Verify published directory assets after deployment
+        if: github.event_name == 'push'
+        run: |
+          set -eu
+          for attempt in $(seq 1 24); do
+            if curl -fsS --max-time 8 'https://nulladit-opensource.pages.dev/src/node-security.js' -o "$RUNNER_TEMP/security.js" &&
+               cmp -s "$RUNNER_TEMP/security.js" src/node-security.js &&
+               curl -fsS --max-time 8 'https://nulladit-opensource.pages.dev/src/console.js' -o "$RUNNER_TEMP/console.js" &&
+               cmp -s "$RUNNER_TEMP/console.js" src/console.js; then
+              echo 'Verified the published security details and directory interface.'
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

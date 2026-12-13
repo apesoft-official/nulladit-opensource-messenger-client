@@ -71,6 +71,8 @@ let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
 await page.route('http://127.0.0.1:4173/api/node-reports', route => route.fulfill({json:{
   version:1, reports:[{id:'ab'.repeat(32), site:'sfo3', observed_at:Math.floor(Date.now()/1000),
+  aurora_staging_release:'e379cd034104f9d9f40fbf09290d02e2cf4ca866',
+  ...(healthUpdates ? {aurora_staging_profile:'nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768',aurora_receipt_key:true} : {}),
   release:'fixture-2.3.1', mode:healthUpdates ? 'public' : 'preview', installed_updates:healthUpdates || []}]
 }}));
 let earlyAccess = false;
@@ -354,6 +356,9 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
       await page.getByText('Gateway online', {exact:true}).waitFor();
+      await page.getByText('Encryption profile unreported or unrecognized.', {exact:true}).waitFor();
+      await page.getByText('Vorticavium wormholes', {exact:true}).waitFor();
+      assert.equal(await page.locator('.node-title .update-emoji[title="Aurora Passage"]').textContent(),'🌌');
       await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
@@ -368,6 +373,9 @@ try{
       await refresh.click();
       await page.getByText('Apesoft SFO3 · San Francisco').waitFor();
       await page.getByText('1 live', {exact:true}).waitFor();
+      await page.getByText('Hybrid post-quantum encryption', {exact:true}).waitFor();
+      await page.getByText('Receipt verification key advertised', {exact:true}).waitFor();
+      await page.getByText('Message encryption suite unreported.', {exact:true}).waitFor();
       const updates = page.getByRole('region', { name: 'Installed updates' });
       await updates.getByText('Version 2.3.1', { exact: true }).waitFor();
       assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 3);

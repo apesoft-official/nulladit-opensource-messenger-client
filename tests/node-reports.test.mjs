@@ -35,9 +35,13 @@ test('enrolled nodes publish signed updates and names come from enrollment', asy
   assert.equal(readReports(view,now*1000).nodes[0].name,'Silver Falcon');
   assert.equal(readReports(view,(now+90)*1000).nodes.length,0);
   const revision = 'fd'.repeat(20);
-  const staging = {...report,aurora_staging_release:revision};
+  const staging = {...report,aurora_staging_release:revision,aurora_receipt_key:true,
+    aurora_staging_profile:'nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768'};
   const stagingSig = sign(null, Buffer.from('NULLADIT:node-report:v1:'+JSON.stringify(staging)), privateKey).toString('base64');
   assert.equal((await post(staging,stagingSig)).status,403);
+  assert.equal((await post({...report,aurora_staging_profile:staging.aurora_staging_profile})).status,400);
+  assert.equal((await post({...report,aurora_receipt_key:true})).status,400);
+  assert.equal((await post({...report,security_profile:'unrecognized'})).status,400);
   db.prepare("UPDATE node_reporters SET site = 'sfo3', observed_at = 0").run();
   assert.equal((await post({...staging,aurora_staging_release:'unknown'},stagingSig)).status,400);
   assert.equal((await post(staging,stagingSig)).status,200);

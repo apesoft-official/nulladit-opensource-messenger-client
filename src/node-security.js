@@ -1,0 +1,60 @@
+// Human-readable names for owner-designated update families. A release label
+// comes from the enrolled operator or the dated deployment record.
+const designations = new Map([
+  ['Pre-Aurora', '🛡️'], ['Aurora Passage', '🌌'], ['Otter Passage', '🦦'],
+  ['Polaris Passage V1', '⚛️1️⃣'], ['Polaris Passage V2', '⚛️2️⃣'],
+]);
+
+export const observedAurora = Object.freeze({
+  revision: 'e379cd034104f9d9f40fbf09290d02e2cf4ca866',
+  checked: '2026-12-13 13:15 UTC',
+  profile: 'nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768',
+});
+
+export function updateEmoji(release) {
+  const emoji = designations.get(release);
+  return emoji ? '<span class="update-emoji" aria-hidden="true" title="' + release + '">' + emoji + '</span> ' : '';
+}
+
+export function profileDetails(profile, source) {
+  // Only constant copy is rendered. Unknown profiles never inherit these labels.
+  if (profile !== observedAurora.profile) return '<p>Encryption profile unreported or unrecognized.</p>';
+  const safeSource = String(source).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  return `<section class="node-security" aria-label="Encryption profile">
+    <h5>Hybrid post-quantum encryption</h5>
+    <dl>
+      <dt>Initial key agreement</dt><dd>X25519 + Kyber1024 (Round 3, pre-FIPS 203)</dd>
+      <dt>Ongoing key updates</dt><dd>X25519 Double Ratchet + SPQR v1 with ML-KEM-768</dd>
+    </dl>
+    <small>${safeSource}</small>
+  </section>`;
+}
+
+export function stagingDetails(report, fresh) {
+  const revision = report?.aurora_staging_release;
+  // A newer signed observation that omits its profile cannot confirm an older one.
+  const hasReport = Boolean(report);
+  const profile = hasReport ? report.aurora_staging_profile : observedAurora.profile;
+  const source = hasReport
+    ? (fresh ? 'Node-reported staging configuration.' : 'Expired staging report.')
+    : 'Staging endpoint observation · ' + observedAurora.checked;
+  const receipt = (!hasReport || report.aurora_receipt_key === true)
+    ? '<p>Receipt verification key advertised</p>' : '';
+  const testedRevision = (hasReport ? revision : observedAurora.revision) === observedAurora.revision;
+  return profileDetails(profile, source) + receipt + '<section class="node-security" aria-label="History transfer"><h5>Vorticavium wormholes</h5>' +
+    (testedRevision
+      ? '<p>Release test passed. An authenticated device invitation and 180 fixed-size writes restored 16 messages after a browser restart.</p><small>Hosted SFO3 transfer unverified.</small>'
+      : '<p>Transfer verification is unavailable for the reported revision.</p>') +
+    '</section>';
+}
+
+export function walletSecurity(report) {
+  const registration = report ? report.registration : 'era-permanent-v1';
+  const enrollment = registration === 'era-permanent-v1'
+    ? '<p>Permanent ZKsync Era wallet registration</p>' : '<p>Registration mode unreported.</p>';
+  return '<section class="node-security" aria-label="Wallet gateway security"><h5>Wallet gateway security</h5>' +
+    enrollment + (report?.security_profile
+      ? profileDetails(report.security_profile, 'From the gateway report.')
+      : '<small>Message encryption suite unreported.</small>') +
+    (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
+}
