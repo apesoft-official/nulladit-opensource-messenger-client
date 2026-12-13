@@ -259,6 +259,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }
   else if(path==='/inbox'){assert.equal(body.session_token,session);assert.ok(body.signed.signature);result={messages:[]};}
   else if(path==='/health')result={service:'NULLADIT',status:'experimental-local-preview',installed_updates:healthUpdates,
+    ...(healthUpdates ? {node:'ab'.repeat(32), node_enabled:true, network_mode:'public', region:'sfo3'} : {}),
     messaging_registration:earlyAccess ? 'era-permanent-v1' : null};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
@@ -341,7 +342,9 @@ try{
     await page.locator('[data-tab='+tab+']').evaluate(button => button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
-      await page.getByText(/Apesoft Canada HTTPS endpoint responds/).waitFor();
+      await page.getByText(/The gateway responds/).waitFor();
+      await page.getByText(/does not identify SFO3/).waitFor();
+      await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
       await page.getByText('Installed update details and government-order status are unavailable.').waitFor();
@@ -353,6 +356,8 @@ try{
         { title: 'Update D' },
       ];
       await refresh.click();
+      await page.getByText('Apesoft SFO3 · San Francisco').waitFor();
+      await page.getByText('1 live', {exact:true}).waitFor();
       const updates = page.getByRole('region', { name: 'Installed updates' });
       await updates.getByText('Version 2.3.1', { exact: true }).waitFor();
       assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 3);

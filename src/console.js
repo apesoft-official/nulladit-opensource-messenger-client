@@ -1,3 +1,4 @@
+import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames, removeWithdrawnNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
@@ -54,7 +55,6 @@ const state = {
   tab: 'messages',
   candidate: 'Cedar Loon 4827',
   selectedNode: null,
-  autoSelect: true,
   strictRelays: true,
   ageConfirmed: false,
   wallet: null,
@@ -85,7 +85,6 @@ const state = {
   localNodeInfo: null,
   localNodeMessage: '',
   gatewayHealth: null,
-  nodeDirectoryMessage: 'Independent-node directory has not been checked.',
   activeNodesBusy: false,
   nodeWalletChecking: false,
   nodeWalletAddress: '',
@@ -396,37 +395,36 @@ function nodeUpdatesView(health) {
 }
 
 function activeNodesView() {
-  const gateway = state.gatewayHealth;
-  const status = gateway?.node_enabled ? 'Public node responding' :
-    gateway?.endpointReachable ? 'Apesoft gateway responding; node unverified' :
-      gateway ? 'Public node unverified' : 'Gateway not checked';
+  const snapshot = state.gatewayHealth;
+  const nodes = snapshot?.nodes.filter(n => !n.until || n.until*1000 > Date.now()) || [];
+  const online = snapshot?.updateReport;
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(state.activeNodesBusy ? 'Checking live status…' : status, gateway?.node_enabled ? 'safe' : 'warning')}
+        ${statusPill(snapshot ? nodes.length + ' live' : 'Checking…', nodes.length ? 'safe' : 'warning')}
       </div>
-      <article class="card selection-card">
-        <label class="toggle-row">
-          <input id="auto-select" type="checkbox" disabled ${state.autoSelect ? 'checked' : ''}>
-          <span><strong>Choose the most reliable eligible node</strong><small>Selection remains unavailable until node discovery and verification are connected.</small></span>
-        </label>
-      </article>
       <div class="node-list">
         <article class="node-card">
-          <div><div class="node-title"><h3>Apesoft Canada gateway</h3>
-            ${statusPill(gateway?.node_enabled ? 'Public node responding' : gateway?.endpointReachable ? 'Gateway responding; node unverified' : gateway ? 'Not confirmed active' : 'Not checked', gateway?.node_enabled ? 'safe' : 'warning')}
-          </div>
-          <p>${escapeHTML(gateway?.statusText || 'Live HTTPS health has not been checked.')}</p>
-          <small>${gateway?.node ? 'Reported node ID: ' + escapeHTML(gateway.node) : 'Endpoint: https://node.nulladit.org'}</small>
-          ${nodeUpdatesView(gateway?.updateReport)}</div>
+          <div><strong>${snapshot ? 'Checked at ' + escapeHTML(new Date(snapshot.checked).toLocaleTimeString()) : 'Checking network status…'}</strong>
+            <p>Refreshes every 30 seconds while visible.</p>
+            <small>Only the Apesoft gateway receives these checks. It can see your IP address.</small></div>
           <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
         </article>
-        <article class="node-card">
-          <div><div class="node-title"><h3>Independent operators</h3>${statusPill('Directory unavailable', 'warning')}</div>
-            <p>${escapeHTML(state.nodeDirectoryMessage)}</p>
-            <small>Update details will appear on each node’s card when its operator is listed and its endpoint reports them.</small></div>
-        </article>
+        ${nodes.map(n => `<article class="node-card"><div>
+          <div class="node-title"><h3>${escapeHTML(n.name)}</h3>${statusPill('Live', 'safe')}</div>
+          <small>Node ID · ${n.id.slice(0,12)}…${n.id.slice(-8)}</small>
+          ${!n.until ? nodeUpdatesView(online) : ''}
+        </div></article>`).join('')}
+        ${snapshot && !snapshot.gatewayLive ? `<article class="node-card"><div>
+          <div class="node-title"><h3>${escapeHTML(snapshot.gatewayName)}</h3>
+          ${statusPill(online ? 'Gateway online' : 'Unavailable', 'warning')}</div>
+          <p>${online ? 'The gateway responds but has not confirmed a running public node.' : 'The gateway health check failed.'}</p>
+          ${online ? nodeUpdatesView(online) : ''}
+        </div></article>` : ''}
+        ${snapshot && snapshot.gatewayName === 'Apesoft gateway' && !nodes.some(n => n.name.startsWith('Apesoft SFO3')) ?
+          '<p>SFO3 · San Francisco is the designated Apesoft gateway site. The current report does not identify SFO3 as the responding site.</p>' : ''}
+        ${snapshot && !snapshot.directory ? '<p>Independent node status is unavailable from the signed directory.</p>' : ''}
       </div>
     </div>
   `;
@@ -1506,59 +1504,45 @@ window.addEventListener('online', () => {
 });
 
 
-async function refreshActiveNodes() {
+let nodeTimer;
+function directoryVisible() {
+  return state.tab === 'active-nodes' && !document.hidden && document.querySelector('#refresh-active-nodes');
+}
+
+function scheduleDirectory() {
+  clearTimeout(nodeTimer);
+  if (!directoryVisible()) {
+    state.gatewayHealth = null;
+    return;
+  }
   if (state.activeNodesBusy) return;
+  const snapshot = state.gatewayHealth;
+  if (!snapshot || Date.now() >= snapshot.checked + 30000) {
+    void refreshActiveNodes();
+    return;
+  }
+  const expiry = Math.min(snapshot.checked + 30000,
+    ...snapshot.nodes.filter(n => n.until).map(n => n.until*1000));
+  nodeTimer = setTimeout(() => {
+    if (!directoryVisible()) return;
+    state.gatewayHealth = null;
+    void refreshActiveNodes();
+  }, Math.max(0, expiry-Date.now()));
+}
+
+document.addEventListener('visibilitychange', scheduleDirectory);
+
+async function refreshActiveNodes() {
+  if (state.activeNodesBusy || !directoryVisible()) return;
   state.activeNodesBusy = true;
   state.gatewayHealth = null;
-  state.nodeDirectoryMessage = 'Checking the Apesoft gateway. No authenticated independent-node directory is configured in this client build.';
   renderConsole();
   try {
-    const origin = window.NULLADIT_CONFIG?.nodeUrl;
-    if (typeof origin !== 'string' || new URL(origin).origin !== 'https://node.nulladit.org') {
-      throw new Error('The configured Apesoft HTTPS endpoint is unavailable or untrusted.');
-    }
-    const response = await fetch(new URL('/health', origin), {
-      cache: 'no-store', credentials: 'omit', redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error('Gateway health returned HTTP ' + response.status + '.');
-    const data = await response.json();
-    if (!data || data.service !== 'NULLADIT') {
-      throw new Error('The gateway returned an unrecognized health response.');
-    }
-    const updateReport = {
-      status: data.status,
-      installed_updates: data.installed_updates,
-    };
-    if (typeof data.node_enabled !== 'boolean' ||
-        typeof data.node !== 'string' || !/^[0-9a-f]{64}$/.test(data.node)) {
-      state.gatewayHealth = {
-        endpointReachable: true,
-        node_enabled: false,
-        updateReport,
-        statusText: 'The Apesoft Canada HTTPS endpoint responds, but it does not report a verified node identity or running public-node status. It is not counted as an active node.',
-      };
-      state.nodeDirectoryMessage = 'The Apesoft gateway responded, but its current health response does not verify an active node. No authenticated independent-node directory is configured, so independent operators cannot be listed yet.';
-      return;
-    }
-    const publicMode = data.network_mode === 'public';
-    state.gatewayHealth = {
-      node: data.node,
-      updateReport,
-      node_enabled: data.node_enabled && publicMode,
-      statusText: !data.node_enabled
-        ? 'HTTPS endpoint responded, but its node runtime reports stopped.'
-        : publicMode
-          ? 'HTTPS endpoint responded and reports public network mode. This is a live health check, not independent audit evidence.'
-          : 'Endpoint responded, but the runtime does not report public network mode; it is not counted as an active public node.',
-    };
-    state.nodeDirectoryMessage = 'The Apesoft gateway was checked live. This app has no authenticated independent-node directory configured, so additional operators cannot yet be verified or listed.';
-  } catch (error) {
-    state.gatewayHealth = {node_enabled:false,statusText:error?.message||'Live health check failed.'};
-    state.nodeDirectoryMessage = 'The live node check failed. No independent nodes are listed because this app has no verified directory response.';
+    const result = await checkActiveNodes();
+    if (directoryVisible()) state.gatewayHealth = result;
   } finally {
     state.activeNodesBusy = false;
-    renderConsole();
+    if (directoryVisible()) renderConsole();
   }
 }
 
@@ -1670,7 +1654,7 @@ function bind() {
   document.querySelector('#check-wallet-node')?.addEventListener('click', checkWalletNode);
   document.querySelector('#local-health')?.addEventListener('click', refreshLocalNodeHealth);
   document.querySelector('#refresh-active-nodes')?.addEventListener('click', refreshActiveNodes);
-  if (state.tab === 'active-nodes' && !state.gatewayHealth && !state.activeNodesBusy) void refreshActiveNodes();
+  scheduleDirectory();
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
@@ -1737,11 +1721,6 @@ function bind() {
     ?.addEventListener('click', () => {
       document.querySelector('#name-feedback').textContent =
         'Connect the wallet that will own this account before locking.';
-    });
-
-  document.querySelector('#auto-select')
-    ?.addEventListener('change', (event) => {
-      state.autoSelect = event.target.checked;
     });
 
   document.querySelector('#strict-relays')
