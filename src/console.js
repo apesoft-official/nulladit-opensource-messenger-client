@@ -400,15 +400,19 @@ function activeNodesView() {
   const nodes = snapshot?.nodes.filter(node => node.until * 1000 > now) || [];
   const sfo3 = snapshot?.sfo3;
   const fresh = sfo3 && sfo3.until * 1000 > now;
-  const status = !sfo3 ? 'Awaiting node report' : !fresh ? 'Report expired' :
+  const status = !sfo3 ? 'Awaiting signed report' : !fresh ? 'Report expired' :
     sfo3.mode === 'public' ? 'Public node live' : sfo3.mode === 'preview' ? 'Gateway online' : 'Stopped';
   const reportedTime = node => escapeHTML(new Date(node.observed_at * 1000).toLocaleString());
+  const auroraRelease = sfo3?.aurora_staging_release;
+  const auroraObservation = typeof auroraRelease === 'string' && /^[a-f0-9]{40}$/.test(auroraRelease)
+    ? `Node reported release <code>${auroraRelease.slice(0,7)}</code> · ${reportedTime(sfo3)}`
+    : 'Last verified release <code>e379cd0</code> · December 13, 2026';
   const release = node => escapeHTML(publicUpdateText(node?.release,80) || 'Version unreported');
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(!snapshot ? 'Loading…' : snapshot.available ? nodes.length + ' live' : 'Live count unavailable', nodes.length ? 'safe' : 'warning')}
+        ${statusPill(!snapshot ? 'Loading…' : snapshot.available ? nodes.length + ' live' : 'Public node count unavailable', nodes.length ? 'safe' : 'warning')}
       </div>
       <div class="node-list">
         <article class="node-card"><div>
@@ -417,7 +421,9 @@ function activeNodesView() {
         </article>
         <article class="node-card"><div>
           <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
-          <p>San Francisco, California, USA · Apesoft preview and beta gateway site</p>
+          <p>San Francisco, California, USA</p>
+          <h4>Aurora Passage · Staging</h4><p>${auroraObservation}</p>
+          <h4>Wallet gateway · Preview and beta</h4>
           ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Running update' : 'Last reported update'}</strong> · ${release(sfo3)}</p>
           <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
           : '<p><strong>Last verified installation</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}

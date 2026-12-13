@@ -23,11 +23,11 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read_health(url):
+def read_local(url, path):
     parts = urlsplit(url)
     if (parts.scheme != "http" or not ipaddress.ip_address(parts.hostname).is_loopback
-            or parts.username or parts.password or parts.path != "/health" or parts.query or parts.fragment):
-        raise ValueError("Expected a loopback /health endpoint")
+            or parts.username or parts.password or parts.path != path or parts.query or parts.fragment):
+        raise ValueError("Expected the configured loopback endpoint")
     # No browser request or visitor metadata participates in the observation.
     local = build_opener(ProxyHandler({}), NoRedirect())
     with local.open(url, timeout=3) as response:
@@ -35,7 +35,7 @@ def read_health(url):
     if len(raw) > 32768:
         raise ValueError("Oversized health report")
     health = json.loads(raw)
-    if health.get("service") != "NULLADIT":
+    if not isinstance(health, dict) or health.get("service") != "NULLADIT":
         raise ValueError("Unexpected local service")
     return health
 
@@ -71,7 +71,16 @@ def publish(args):
     key = serialization.load_pem_private_key(Path(args.key).read_bytes(), password=None)
     if not isinstance(key, Ed25519PrivateKey):
         raise ValueError("Expected a dedicated Ed25519 reporting key")
-    report = observe(args.node_id, read_health(args.health))
+    report = observe(args.node_id, read_local(args.health, "/health"))
+    if args.aurora_config:
+        try:
+            config = read_local(args.aurora_config, "/ratchet/v3/config")
+            revision = config.get("release")
+            if (config.get("production") is False and config.get("suite") == "nulladit-ratchet-multidevice-v3"
+                    and isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision)):
+                report["aurora_staging_release"] = revision
+        except (OSError, ValueError):
+            pass  # A staging outage must not suppress a healthy wallet gateway's report.
     if args.image_map and args.container:
         # Look up the immutable image of the currently running local container.
         import subprocess
@@ -93,6 +102,7 @@ if __name__ == "__main__":
     parser.add_argument("--node-id", required=True)
     parser.add_argument("--key", required=True, help="Operator-controlled Ed25519 PEM reporting key")
     parser.add_argument("--health", required=True)
+    parser.add_argument("--aurora-config", help="Optional loopback /ratchet/v3/config on the SFO3 staging listener")
     parser.add_argument("--container")
     parser.add_argument("--image-map", help="Local JSON mapping of approved image IDs to installed release labels")
     args = parser.parse_args()
