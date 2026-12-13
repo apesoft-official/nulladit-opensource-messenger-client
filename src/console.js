@@ -1678,7 +1678,7 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) {
     bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
   }
-  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {

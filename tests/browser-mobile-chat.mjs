@@ -26,9 +26,13 @@ async function render(snapshot) {
     const { paintNicknames } = await import('/src/contact-nicknames.js');
     const peer = 'sample-loon-1234', wallet = '0x' + '1'.repeat(40);
     const state = { tab: 'messages', identity: 'demo', session: 'fixture', wallet,
-      sessionWallet: wallet, sessionExpires: Date.now() / 1000 + 300,
+      walletOnly: Boolean(snapshot), sessionWallet: wallet, sessionExpires: Date.now() / 1000 + 300,
       accountSnapshot: { token: 'fixture', contacts: [{identity: peer}],
         encryptedMessages: Array.from({length: 120}, () => ({sender: peer})) } };
+    if (snapshot === 'send-only') {
+      state.accountSnapshot.sendAuthorization = 'wallet-envelope-v1';
+      Object.assign(state.accountSnapshot.contacts[0], {mutual: true, encryption_public: btoa('x'.repeat(32))});
+    }
     const origin = new URL(window.NULLADIT_CONFIG.nodeUrl).origin;
     localStorage.setItem('nulladit:verified-contacts:v1:' + origin + ':324:' + wallet + ':demo',
       JSON.stringify([[peer, btoa('x'.repeat(32))]]));
@@ -91,11 +95,11 @@ async function openChat() {
 try {
   await page.goto('https://layout.test/?client=1');
   await page.locator('.auth-page').waitFor({timeout: 10000});
-  for (const snapshot of [true, false]) {
+  for (const snapshot of [true, false, 'send-only']) {
     await render(snapshot);
-    const name = snapshot ? 'encrypted' : 'composer';
+    const name = snapshot === 'send-only' ? snapshot : snapshot ? 'encrypted' : 'composer';
     assert.equal(await page.locator('.chat-body .bubble').count(), 120);
-    assert.equal(await page.locator('.composer').count(), snapshot ? 0 : 1);
+    assert.equal(await page.locator('.composer').count(), snapshot === true ? 0 : 1);
     if (snapshot) assert.match(await page.locator('.bubble').first().textContent(), /device key required/);
     for (const [w,h] of widths) {
       for (const [width,height] of [[w,h], [h,w]]) {
@@ -103,7 +107,7 @@ try {
         await openChat();
         const label = name + '-' + width + 'x' + height;
         await measure(label);
-        if (!snapshot) {
+        if (snapshot !== true) {
           await page.locator('.composer input').fill('Test draft');
           await page.setViewportSize({width, height: Math.floor(height * .52)});
           await measure(label + '-keyboard');
@@ -115,7 +119,7 @@ try {
     await page.setViewportSize({width: 393, height: 658});
     await openChat();
     await measure(name + '-toolbar');
-    if (!snapshot) {
+    if (snapshot !== true) {
       // A keyboard can shrink and pan only the visual viewport on mobile Safari.
       await page.locator('.composer input').focus();
       await page.evaluate(() => {

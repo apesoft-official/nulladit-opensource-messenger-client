@@ -1187,3 +1187,23 @@ body:has(.auth-page) {
     line-height: 1.1;
   }
 }
+
+.send-options { min-width: 0; }
+.send-options .device-key-info { border-top: 0; padding: 0; max-height: none; overflow: visible; }
+.send-options summary { padding-block: 5px; }
+#wallet-send-status { overflow-wrap: anywhere; color: var(--null-blue); font-size: .94rem; text-align: center; }
+.wallet-send-review {
+  width: min(28rem, 92vw);
+  max-height: 85dvh;
+  color: var(--null-navy);
+  background: var(--null-paper);
+  border: 2px solid var(--null-navy);
+  padding: 16px;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.wallet-send-review::backdrop { background: rgb(21 36 62 / .55); }
+.wallet-send-review p { margin-block: 10px; text-indent: 0; }
+.wallet-send-review input { width: 100%; min-width: 0; font-size: 16px; padding: 8px; }
+.wallet-send-review button { padding: 9px; margin: 4px; }
+.wallet-send-review button[value="cancel"] { background: var(--null-paper); color: var(--null-navy); }
