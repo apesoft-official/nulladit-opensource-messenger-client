@@ -396,35 +396,37 @@ function nodeUpdatesView(health) {
 
 function activeNodesView() {
   const snapshot = state.gatewayHealth;
-  const nodes = snapshot?.nodes.filter(n => !n.until || n.until*1000 > Date.now()) || [];
-  const online = snapshot?.updateReport;
+  const now = Date.now();
+  const nodes = snapshot?.nodes.filter(node => node.until * 1000 > now) || [];
+  const sfo3 = snapshot?.sfo3;
+  const fresh = sfo3 && sfo3.until * 1000 > now;
+  const status = !sfo3 ? 'Awaiting node report' : !fresh ? 'Report expired' :
+    sfo3.mode === 'public' ? 'Public node live' : sfo3.mode === 'preview' ? 'Gateway online' : 'Stopped';
+  const reportedTime = node => escapeHTML(new Date(node.observed_at * 1000).toLocaleString());
+  const release = node => escapeHTML(publicUpdateText(node?.release,80) || 'Version unreported');
   return `
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(snapshot ? nodes.length + ' live' : 'Checking…', nodes.length ? 'safe' : 'warning')}
+        ${statusPill(!snapshot ? 'Loading…' : snapshot.available ? nodes.length + ' live' : 'Live count unavailable', nodes.length ? 'safe' : 'warning')}
       </div>
       <div class="node-list">
-        <article class="node-card">
-          <div><strong>${snapshot ? 'Checked at ' + escapeHTML(new Date(snapshot.checked).toLocaleTimeString()) : 'Checking network status…'}</strong>
-            <p>Refreshes every 30 seconds while visible.</p>
-            <small>Only the Apesoft gateway receives these checks. It can see your IP address.</small></div>
-          <button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Checking…' : 'Refresh live status'}</button>
+        <article class="node-card"><div>
+          <h3>Node reports</h3><p>This page reads published node reports every 30 seconds.</p>
+          </div><button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Loading…' : 'Refresh reports'}</button>
         </article>
-        ${nodes.map(n => `<article class="node-card"><div>
-          <div class="node-title"><h3>${escapeHTML(n.name)}</h3>${statusPill('Live', 'safe')}</div>
-          <small>Node ID · ${n.id.slice(0,12)}…${n.id.slice(-8)}</small>
-          ${!n.until ? nodeUpdatesView(online) : ''}
+        <article class="node-card"><div>
+          <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
+          <p>San Francisco, California, USA · Apesoft preview and beta gateway site</p>
+          ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Running update' : 'Last reported update'}</strong> · ${release(sfo3)}</p>
+          <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
+          : '<p><strong>Last verified installation</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}
+        </div></article>
+        ${nodes.filter(node => node.site !== 'sfo3').map(node => `<article class="node-card"><div>
+          <div class="node-title"><h3>${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
+          <p><strong>Running update</strong> · ${release(node)}</p><small>Node reported ${reportedTime(node)}</small>
+          ${nodeUpdatesView(node)}
         </div></article>`).join('')}
-        ${snapshot && !snapshot.gatewayLive ? `<article class="node-card"><div>
-          <div class="node-title"><h3>${escapeHTML(snapshot.gatewayName)}</h3>
-          ${statusPill(online ? 'Gateway online' : 'Unavailable', 'warning')}</div>
-          <p>${online ? 'The gateway responds but has not confirmed a running public node.' : 'The gateway health check failed.'}</p>
-          ${online ? nodeUpdatesView(online) : ''}
-        </div></article>` : ''}
-        ${snapshot && snapshot.gatewayName === 'Apesoft gateway' && !nodes.some(n => n.name.startsWith('Apesoft SFO3')) ?
-          '<p>SFO3 · San Francisco is the designated Apesoft gateway site. The current report does not identify SFO3 as the responding site.</p>' : ''}
-        ${snapshot && !snapshot.directory ? '<p>Independent node status is unavailable from the signed directory.</p>' : ''}
       </div>
     </div>
   `;
@@ -891,7 +893,7 @@ function accountSetupGate() {
       </section>
       ${audioGridControl()}
       ${technicalSupportLink()}
-      <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
+      <footer class="auth-footer"><a href="/?client=1&amp;view=active-nodes">Active Nodes</a> · <a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
@@ -995,7 +997,7 @@ function authenticationGate() {
       </section>
       ${audioGridControl()}
       ${technicalSupportLink()}
-      <footer class="auth-footer"><a href="https://apesoft.ca">Apesoft Canada</a></footer>
+      <footer class="auth-footer"><a href="/?client=1&amp;view=active-nodes">Active Nodes</a> · <a href="https://apesoft.ca">Apesoft Canada</a></footer>
     </main>
   `;
 }
@@ -1203,6 +1205,9 @@ async function connectBrowserWallet() {
     if (state.phantomSetupAddress && wallet.toLowerCase() !== state.phantomSetupAddress.toLowerCase()) {
       throw new Error('Select the same Ethereum address you used in Phantom. No payment was requested.');
     }
+    const {selectMessagingGateway} = await import('./messaging-gateway.js');
+    await selectMessagingGateway();
+    if (attempt !== authGeneration) return;
     if (!phantom) await ensureEra(provider, wallet);
 
     const currentAccounts = await provider.request({method:'eth_accounts'});
@@ -1521,7 +1526,9 @@ function scheduleDirectory() {
     void refreshActiveNodes();
     return;
   }
+  const sfo3Expiry = snapshot.sfo3?.until * 1000;
   const expiry = Math.min(snapshot.checked + 30000,
+    sfo3Expiry > snapshot.checked ? sfo3Expiry : Infinity,
     ...snapshot.nodes.filter(n => n.until).map(n => n.until*1000));
   nodeTimer = setTimeout(() => {
     if (!directoryVisible()) return;
@@ -1744,6 +1751,13 @@ export function renderConsole() {
   stopNoticeClock = undefined;
   stopLoginGridVisualizer?.();
   stopLoginGridVisualizer = null;
+  if (new URLSearchParams(location.search).get('view') === 'active-nodes') {
+    state.tab = 'active-nodes';
+    document.querySelector('#app').innerHTML = '<main class="console-main"><a href="/?client=1">Back to messenger</a>' + activeNodesView() + '</main>';
+    document.querySelector('#refresh-active-nodes').addEventListener('click', refreshActiveNodes);
+    scheduleDirectory();
+    return;
+  }
   const accountReady = state.showAccountReady && state.session;
   const authenticationMode = !state.wallet || state.showAccountSetup || accountReady;
   document.body.style.overflowX = 'hidden';

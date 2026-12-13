@@ -41,7 +41,7 @@ function cleanOrigin(value) {
   return url.origin;
 }
 
-export function verifyCatalog(document, publicKey, now = Math.floor(Date.now() / 1000), options = {}) {
+export function verifyCatalog(document, publicKey, now = Math.floor(Date.now() / 1000)) {
   if (!document || Object.keys(document).sort().join(',') !== 'payload,signature')
     throw Error('Invalid bootstrap catalog');
   const payload = document.payload;
@@ -59,19 +59,13 @@ export function verifyCatalog(document, publicKey, now = Math.floor(Date.now() /
     throw Error('Invalid bootstrap signature');
   const seen = new Set();
   return payload.peers.map(peer => {
-    if (!peer || Object.keys(peer).sort().join(',') !==
-        (options.directory && peer.directory ? 'directory,endpoint,identity' : 'endpoint,identity') ||
+    if (!peer || Object.keys(peer).sort().join(',') !== 'endpoint,identity' ||
         !peer.identity?.payload?.node_id || !ASCII.test(peer.identity.payload.node_id))
       throw Error('Invalid peer entry');
     const endpoint = cleanOrigin(peer.endpoint);
     if (seen.has(peer.identity.payload.node_id)) throw Error('Duplicate peer');
     seen.add(peer.identity.payload.node_id);
-    const entry = { endpoint, nodeId: peer.identity.payload.node_id };
-    if (options.directory && peer.directory) {
-      entry.directory = peer.directory;
-      entry.expiresAt = payload.expires_at;
-    }
-    return entry;
+    return { endpoint, nodeId: peer.identity.payload.node_id };
   });
 }
 
@@ -84,38 +78,37 @@ async function fetchJSON(url) {
   return response.json();
 }
 
-async function fromBootstrap(origin, options) {
+async function fromBootstrap(origin) {
   const keyName = CACHE + origin;
   let cached;
   try { cached = JSON.parse(localStorage.getItem(keyName) || 'null'); } catch {}
   try {
     const [keyResponse, catalog] = await Promise.all([
       fetchJSON(new URL('/bootstrap/v1/key', origin)),
-      fetchJSON(new URL(options.directory ? '/bootstrap/v1/catalog?directory=1' : '/bootstrap/v1/catalog', origin)),
+      fetchJSON(new URL('/bootstrap/v1/catalog', origin)),
     ]);
     if (keyResponse?.algorithm !== 'Ed25519') throw Error('Invalid bootstrap key');
     if (cached?.publicKey && cached.publicKey !== keyResponse.public_key)
       throw Error('Bootstrap key changed');
-    const peers = verifyCatalog(catalog, keyResponse.public_key, undefined, options);
-    if (options.directory) return peers;
+    const peers = verifyCatalog(catalog, keyResponse.public_key);
     localStorage.setItem(keyName, JSON.stringify({
       publicKey: keyResponse.public_key, catalog,
     }));
     return peers;
   } catch (error) {
-    if (options.directory || !cached?.publicKey || !cached?.catalog) throw error;
+    if (!cached?.publicKey || !cached?.catalog) throw error;
     return verifyCatalog(cached.catalog, cached.publicKey);
   }
 }
 
-export async function discoverGateways(config, options = {}) {
+export async function discoverGateways(config) {
   const origins = Array.isArray(config?.bootstrapOrigins)
     ? config.bootstrapOrigins : [config?.nodeUrl].filter(Boolean);
   const discovered = [];
   for (const raw of origins.slice(0, 4)) {
     try {
       const origin = cleanOrigin(raw);
-      discovered.push(...await fromBootstrap(origin, options));
+      discovered.push(...await fromBootstrap(origin));
     } catch {
       // One unavailable bootstrap origin must not suppress another.
     }

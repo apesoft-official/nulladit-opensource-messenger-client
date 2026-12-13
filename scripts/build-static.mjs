@@ -64,6 +64,7 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(path.join(root, "src"), path.join(output, "src"), { recursive: true });
 await cp(path.join(root, "public"), output, { recursive: true, filter: (source) => !source.endsWith("nulladit-config.js") });
+await cp(path.join(root, "functions", "api", "node-reports.js"), path.join(output, "_worker.js"));
 const musicDirectory = path.join(root, "public", "music", "swc");
 const trackNames = (await readdir(musicDirectory, { withFileTypes: true }))
   .filter(entry => entry.isFile() && /\.mp3$/i.test(entry.name))

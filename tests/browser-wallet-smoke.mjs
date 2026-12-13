@@ -69,6 +69,10 @@ let approvalReads = 0, throttleApprovalRead = false;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
+await page.route('http://127.0.0.1:4173/api/node-reports', route => route.fulfill({json:{
+  version:1, reports:[{id:'ab'.repeat(32), site:'sfo3', observed_at:Math.floor(Date.now()/1000),
+  release:'fixture-2.3.1', mode:healthUpdates ? 'public' : 'preview', installed_updates:healthUpdates || []}]
+}}));
 let earlyAccess = false;
 let accepted = false;
 let expireNextSetup = false;
@@ -338,12 +342,18 @@ try{
   assert.equal(signed,0,'no local-only signature is requested on return');
   assert.equal(await page.getByLabel('Wallet to whitelist').count(),0,
     'local whitelist controls stay hidden before messaging authentication');
+  let directoryVisible = false;
+  const directoryProbes = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (directoryVisible && url.origin === 'https://node.nulladit.org') directoryProbes.push(url.pathname);
+  });
   for(const tab of ['my-node','active-nodes','wallet','updates','governance','settings','messages']){
+    directoryVisible = tab === 'active-nodes';
     await page.locator('[data-tab='+tab+']').evaluate(button => button.click());
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
-      await page.getByText(/The gateway responds/).waitFor();
-      await page.getByText(/does not identify SFO3/).waitFor();
+      await page.getByText('Gateway online', {exact:true}).waitFor();
       await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
@@ -371,6 +381,7 @@ try{
       await refresh.click();
       await updates.getByText('Installed update details and government-order status are unavailable.').waitFor();
       assert.equal(await updates.getByText('Government-ordered update', { exact: true }).count(), 0);
+      assert.deepEqual(directoryProbes, [], 'Active Nodes never contacts a gateway');
     }
     if(tab==='updates') {
       await page.getByText(/Awaiting a verified Aurora Passage election-opening transaction/).waitFor();
