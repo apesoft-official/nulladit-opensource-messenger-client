@@ -3,11 +3,14 @@ const VORTICAVIUM_EVIDENCE_URL = 'https://github.com/apesoft-official/nulladit-p
 let lastCheck;
 
 export const chatHistoryTransfer = `
-  <div class="chat-history-transfer">
-    <button type="button" class="secondary" disabled aria-describedby="chat-history-description chat-history-status">Merge chat history to another device</button>
-    <em id="chat-history-description">send message history through <a href="${VORTICAVIUM_EVIDENCE_URL}" data-url-check>vorticavium</a> wormhole to another device</em>
-    <small id="chat-history-status" role="status">Checking the connected node for Aurora Passage…</small>
-  </div>`;
+  <details class="chat-history-transfer">
+    <summary>Chat history</summary>
+    <div class="chat-history-options">
+      <button type="button" class="secondary" disabled aria-describedby="chat-history-description chat-history-status">Merge chat history to another device</button>
+      <em id="chat-history-description">send message history through <a href="${VORTICAVIUM_EVIDENCE_URL}" data-url-check>vorticavium</a> wormhole to another device</em>
+      <small id="chat-history-status" role="status">Checking the connected node for Aurora Passage…</small>
+    </div>
+  </details>`;
 
 export async function checkHistoryTransferAvailability(node) {
   try {
