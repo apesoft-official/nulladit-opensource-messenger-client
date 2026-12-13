@@ -1,3 +1,4 @@
+import { usesAurora, auroraPanel, auroraContacts } from './aurora-client.js';
 import { nodeBase } from './session-auth.js';
 import { removeWithdrawnNicknames } from './contact-nicknames.js';
 import { bindWalletComposer, walletComposer } from './wallet-message.js';
@@ -21,17 +22,20 @@ async function post(path, sessionToken) {
 }
 
 export async function loadAccountSnapshot(state) {
-  if (!state.session || !state.walletOnly) return;
+  if (!state.session || (!usesAurora && !state.walletOnly)) return;
   const token = state.session;
   const selected = state.accountSnapshot?.token === token ? state.accountSnapshot.selected : undefined;
   state.accountSnapshot = null;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
   try {
-    const [contactResult, inboxResult] = await Promise.all([
-      post('/contacts', state.session),
-      post('/inbox', state.session),
-    ]);
+    if (usesAurora && !state.sessionWallet) throw Error('An active wallet is required');
+    const [contactResult, inboxResult] = usesAurora
+      ? [await auroraContacts(state, token), {identity:state.identity,messages:[]}]
+      : await Promise.all([
+          post('/contacts', state.session),
+          post('/inbox', state.session),
+        ]);
     if (contactResult.identity !== state.identity ||
         inboxResult.identity !== state.identity ||
         !Array.isArray(contactResult.contacts) ||
@@ -39,7 +43,11 @@ export async function loadAccountSnapshot(state) {
       throw new Error('The gateway returned an invalid account snapshot');
     }
     if (state.session !== token) return;
-    removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
+    if (!usesAurora) removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
+    if (usesAurora && contactResult.contacts.some(c => !c || c.mutual !== true ||
+        typeof c.identity !== 'string' || !/^[a-z0-9_-]{3,32}$/.test(c.identity) || c.identity === state.identity)) {
+      throw Error('Invalid Aurora contact roster');
+    }
     state.accountSnapshot = {
       token,
       selected,
@@ -61,9 +69,9 @@ export function accountSnapshotView(state, esc) {
   const contacts = snapshot?.contacts || [];
   const selected = contacts.find(contact => contact.identity === snapshot.selected)?.identity || contacts[0]?.identity;
   const messages = selected ? snapshot.encryptedMessages.filter(message => message?.sender === selected) : [];
-  const composer = walletComposer(state, snapshot);
+  const composer = usesAurora ? null : walletComposer(state, snapshot);
   const selectedContact = contacts.find(contact => contact.identity === selected);
-  const unavailable = !selectedContact || composer ? '' :
+  const unavailable = usesAurora || !selectedContact || composer ? '' :
     selectedContact.mutual === false ? 'Both contacts must approve each other before sending.' :
     state.walletKind === 'phantom' ? 'Use a ZKsync Era messaging session to send.' :
     'Use your registered browser to send. This session can only show encrypted messages.';
@@ -77,9 +85,9 @@ export function accountSnapshotView(state, esc) {
       ${state.accountSnapshotBusy ? '<p role="status">Loading conversations…</p>' : ''}
       ${state.accountSnapshotError ? `<p role="alert">${esc(state.accountSnapshotError)}</p>` : ''}
       ${unavailable ? `<p>${unavailable}</p>` : ''}
-      <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>Refresh inbox</button>
+      <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>${usesAurora ? 'Refresh contacts' : 'Refresh inbox'}</button>
     </aside>
-    <section class="chat-panel">
+    ${usesAurora ? auroraPanel(selected, esc) : `<section class="chat-panel">
       <header class="chat-head">
         <h2 data-chat-peer="${esc(selected || '')}">${esc(selected || 'Conversations')}</h2>
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
@@ -90,11 +98,11 @@ export function accountSnapshotView(state, esc) {
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>
       ${composer || keyInfo}
-    </section></div>`;
+    </section>`}</div>`;
 }
 
 export function bindAccountSnapshot(state, render, validate) {
-  bindWalletComposer(state, validate);
+  if (!usesAurora) bindWalletComposer(state, validate);
   for (const button of document.querySelectorAll('[data-snapshot-peer]')) {
     button.addEventListener('click', () => {
       if (state.accountSnapshot?.token !== state.session) return;
