@@ -343,6 +343,8 @@ try{
     assert.equal(await page.locator('[data-tab='+tab+']').getAttribute('aria-current'),'page');
     if(tab==='active-nodes') {
       await page.getByText(/The gateway responds/).waitFor();
+      await page.getByText(/does not identify SFO3/).waitFor();
+      await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
       await page.getByText('Installed update details and government-order status are unavailable.').waitFor();

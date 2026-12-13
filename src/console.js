@@ -422,6 +422,8 @@ function activeNodesView() {
           <p>${online ? 'The gateway responds but has not confirmed a running public node.' : 'The gateway health check failed.'}</p>
           ${online ? nodeUpdatesView(online) : ''}
         </div></article>` : ''}
+        ${snapshot && snapshot.gatewayName === 'Apesoft gateway' && !nodes.some(n => n.name.startsWith('Apesoft SFO3')) ?
+          '<p>SFO3 · San Francisco is the designated Apesoft gateway site. The current report does not identify SFO3 as the responding site.</p>' : ''}
         ${snapshot && !snapshot.directory ? '<p>Independent node status is unavailable from the signed directory.</p>' : ''}
       </div>
     </div>
