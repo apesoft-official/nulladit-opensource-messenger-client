@@ -10,7 +10,15 @@ export function watchChatViewport() {
     const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight <= 2;
     // iOS can resize only the visual viewport, leaving dvh unchanged.
     panel.parentElement.style.setProperty('--chat-height', (viewport?.height ?? innerHeight) + 'px');
-    if (atEnd) body.scrollTop = body.scrollHeight;
+    if (atEnd) {
+      body.scrollTop = body.scrollHeight;
+      // A container query may settle one frame after the viewport resize.
+      // Do not drag a reader back down if they have scrolled up meanwhile.
+      const position = body.scrollTop;
+      requestAnimationFrame(() => {
+        if (body.isConnected && body.scrollTop === position) body.scrollTop = body.scrollHeight;
+      });
+    }
     if (reveal || panel.querySelector('.composer:focus-within')) {
       const delta = panel.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
       if (Math.abs(delta) > 1) window.scrollBy(0, delta);

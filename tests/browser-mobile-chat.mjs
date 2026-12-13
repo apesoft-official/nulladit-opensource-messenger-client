@@ -66,11 +66,12 @@ async function measure(label, desktop = false) {
     const overflow = [document.documentElement, panel, head, body, foot, ...body.querySelectorAll('.bubble')]
       .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
     const pageY = scrollY, footerY = rect(foot).top;
+    const bottomGap = body.scrollHeight - body.scrollTop - body.clientHeight;
     body.scrollTop = 0;
     const first = rect(body.firstElementChild).top >= rect(body).top - 1;
     body.scrollTop = body.scrollHeight;
     const last = rect(body.lastElementChild).bottom <= rect(body).bottom + 1;
-    return { height: viewport.height, visible: Math.round(visible), percent: +(visible * 100 / viewport.height).toFixed(1),
+    return { bottomGap, height: viewport.height, visible: Math.round(visible), percent: +(visible * 100 / viewport.height).toFixed(1),
       overflow, independent: first && last && body.scrollTop > 0 && pageY === scrollY && footerY === rect(foot).top,
       separate: rect(head).bottom <= rect(body).top + 1 && rect(body).bottom <= rect(foot).top + 1,
       controls: rect(foot).bottom <= bottom + 1 && rect(head).top >= top - 1 &&
@@ -78,6 +79,7 @@ async function measure(label, desktop = false) {
   });
   console.log(engine, label, JSON.stringify(result));
   assert.ok(result.percent >= 50 && result.independent && result.separate && result.controls && !result.overflow.length, label);
+  if (label.endsWith('-keyboard')) assert.ok(result.bottomGap <= 2, 'Keep the latest message visible when typing');
   if (desktop) assert.ok(await page.evaluate(() => document.querySelector('.contact-panel').getBoundingClientRect().right <=
     document.querySelector('.chat-panel').getBoundingClientRect().left));
 }
