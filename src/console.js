@@ -258,6 +258,14 @@ async function checkWalletNode() {
   }
 }
 
+function pelaviumTestCreditsCard() {
+  return `<article class="card" aria-labelledby="pelavium-test-credits">
+  <h3 id="pelavium-test-credits">PELAVIUM test credits</h3>
+  <p><strong>Balance unavailable.</strong> This client is not connected to the test-credit ledger.</p>
+  <p>These credits are for testing Proof-of-Service only. They cannot be redeemed for NULL22, now or after launch.</p>
+</article>`;
+}
+
 function myNodeView() {
   const runtimeLabel = state.localHealthBusy
     ? 'CHECKING LOCAL NODE'
@@ -284,6 +292,8 @@ function myNodeView() {
         </div>
         ${statusPill(runtimeLabel, runtimeTone)}
       </div>
+
+      ${pelaviumTestCreditsCard()}
 
       <article class='card'>
         <h3>Check if this wallet has a node</h3>
@@ -316,12 +326,6 @@ function myNodeView() {
           <div class="metric">NOT VERIFIED</div>
           <p>This client has no trusted live registry response proving this node is enrolled, enforcing the required contracts, or eligible for network service.</p>
           <small>A local health response alone cannot establish a valid public node. Mining remains paused.</small>
-        </article>
-
-        <article class="card" aria-labelledby="pelavium-test-credits">
-          <h3 id="pelavium-test-credits">PELAVIUM test credits</h3>
-          <p><strong>Balance unavailable.</strong> This client is not connected to the test-credit ledger.</p>
-          <p>These credits are for testing Proof-of-Service only. They cannot be redeemed for NULL22, now or after launch.</p>
         </article>
 
         <article class="card">
@@ -969,6 +973,7 @@ function authenticationGate() {
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
         ${setupAddress ? `<button id="cancel-phantom-setup" type="button" class="secondary" ${state.authBusy ? 'disabled' : ''}>Back to wallet selection</button>` : ''}
+        ${pelaviumTestCreditsCard()}
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
