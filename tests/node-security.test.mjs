@@ -9,7 +9,7 @@ test('security details remain scoped to the service, release and observation', (
   assert.match(observation, /Hosted SFO3 transfer unverified/);
   assert.doesNotMatch(walletSecurity(null), /post-quantum/);
   const report = {aurora_staging_release:'1'.repeat(40)};
-  assert.doesNotMatch(stagingDetails(report,true), /Release test passed|Hybrid post-quantum/);
+  assert.doesNotMatch(stagingDetails(report,true), /release test passed|Hybrid post-quantum/i);
   report.aurora_staging_profile = observedAurora.profile;
   assert.match(stagingDetails(report,false), /Expired staging report/);
   assert.doesNotMatch(stagingDetails(report,true), /Receipt verification key advertised/);

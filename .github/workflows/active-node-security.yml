@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/node-security.test.mjs tests/node-reports.test.mjs
-      - run: python3 -m py_compile ops/node-reports/publish.py
+      - run: /usr/bin/python3 tests/test_node_security_report.py
       - name: Verify published directory assets after deployment
         if: github.event_name == 'push'
         run: |
@@ -28,6 +28,9 @@ jobs:
                curl -fsS --max-time 8 'https://nulladit-opensource.pages.dev/src/console.js' -o "$RUNNER_TEMP/console.js" &&
                cmp -s "$RUNNER_TEMP/console.js" src/console.js; then
               echo 'Verified the published security details and directory interface.'
+              curl -fsS --max-time 10 https://staging-node.nulladit.org/ratchet/v3/config -o "$RUNNER_TEMP/staging-config.json"
+              python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); p=c.get("crypto_profile",{}); print("Staging observation",c.get("release"),p.get("id"),p.get("handshake_post_quantum"),p.get("continuous_post_quantum"),"production",c.get("production"))' "$RUNNER_TEMP/staging-config.json"
+              curl -sS --max-time 10 -o /dev/null -w 'Node reporting endpoint HTTP %{http_code}\n' https://nulladit-opensource.pages.dev/api/node-reports
               exit 0
             fi
             sleep 10

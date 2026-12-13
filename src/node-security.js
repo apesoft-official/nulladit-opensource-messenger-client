@@ -43,7 +43,7 @@ export function stagingDetails(report, fresh) {
   const testedRevision = (hasReport ? revision : observedAurora.revision) === observedAurora.revision;
   return profileDetails(profile, source) + receipt + '<section class="node-security" aria-label="History transfer"><h5>Vorticavium wormholes</h5>' +
     (testedRevision
-      ? '<p>Release test passed. An authenticated device invitation and 180 fixed-size writes restored 16 messages after a browser restart.</p><small>Hosted SFO3 transfer unverified.</small>'
+      ? '<p>December 2 release test passed. Two devices used an authenticated invitation to transfer 16 messages in 180 fixed-size writes. The receiving browser restored the messages after restart.</p><small>Hosted SFO3 transfer unverified.</small>'
       : '<p>Transfer verification is unavailable for the reported revision.</p>') +
     '</section>';
 }
