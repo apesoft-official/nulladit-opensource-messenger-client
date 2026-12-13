@@ -23,6 +23,7 @@ async function post(path, sessionToken) {
 export async function loadAccountSnapshot(state) {
   if (!state.session || !state.walletOnly) return;
   const token = state.session;
+  const selected = state.accountSnapshot?.token === token ? state.accountSnapshot.selected : undefined;
   state.accountSnapshot = null;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
@@ -41,6 +42,7 @@ export async function loadAccountSnapshot(state) {
     removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
     state.accountSnapshot = {
       token,
+      selected,
       contacts: contactResult.contacts,
       sendAuthorization: contactResult.send_authorization,
       encryptedMessages: inboxResult.messages,
@@ -67,7 +69,7 @@ export function accountSnapshotView(state, esc) {
     'Use your registered browser to send. This session can only show encrypted messages.';
   const keyInfo = `<details class="device-key-info">
         <summary>About device keys</summary>
-        <p>This browser profile stores your private identity keys in IndexedDB as non-exportable WebCrypto keys. Another browser can show your encrypted inbox, but cannot decrypt those messages. Secure device transfer or recovery is not available yet.</p>
+        <p>Your original browser stores private identity keys in IndexedDB as non-exportable WebCrypto keys. This browser can show your encrypted inbox. Reading messages and replies still requires the original keys.</p>
       </details>`;
   return `<div class="message-layout">
     <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>

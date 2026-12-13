@@ -1,11 +1,29 @@
 import { MAX_MESSAGE_CHARACTERS, NulladitClient } from './api.js';
-import { encryptMessage, signMessage } from './crypto.js';
+import { encryptMessage, signPayload } from './crypto.js';
 import { observeEra, encodeBody } from './message-order.js';
 import { nodeBase, signOnEra } from './session-auth.js';
 
-export const walletSendVersion = 'wallet-envelope-v1';
+export const walletSendVersion = 'wallet-chat-session-v1';
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{3,32}$/.test(value);
 const drafts = new WeakMap();
+const activations = new WeakMap();
+const signing = new WeakMap();
+
+export function forgetWalletActivation(state) {
+  activations.delete(state);
+  signing.delete(state);
+}
+
+function activeChat(state) {
+  const grant = activations.get(state);
+  if (!grant) return;
+  if (grant.token === state.session && grant.identity === state.identity &&
+      grant.wallet === state.wallet && grant.provider === state.walletProvider &&
+      grant.proof.expires === state.sessionExpires && state.sessionExpires * 1000 > Date.now()) {
+    return grant;
+  }
+  forgetWalletActivation(state);
+}
 
 function selected(snapshot) {
   return snapshot.contacts.find(c => c.identity === snapshot.selected) || snapshot.contacts[0];
@@ -28,7 +46,7 @@ function conversation(snapshot, peer) {
   return peers.get(peer);
 }
 
-function trusted(state, contact, chat) {
+function trusted(state, contact) {
   const scope = 'nulladit:verified-contacts:v1:' + nodeBase().origin + ':324:' +
     state.wallet.toLowerCase() + ':' + state.identity;
   const entries = JSON.parse(localStorage.getItem(scope) ?? '[]');
@@ -36,7 +54,9 @@ function trusted(state, contact, chat) {
       entries.some(pair => !Array.isArray(pair) || pair.length !== 2)) throw Error();
   const pins = entries.filter(pair => pair[0] === contact.identity);
   if (pins.some(pair => pair[1] !== contact.encryption_public)) throw Error();
-  return pins.length > 0 || chat.confirmed === contact.encryption_public;
+  const confirmed = activeChat(state)?.verified.get(contact.identity);
+  if (confirmed && confirmed !== contact.encryption_public) throw Error();
+  return pins.length > 0 || confirmed === contact.encryption_public;
 }
 
 export function walletComposer(state, snapshot) {
@@ -48,31 +68,37 @@ export function walletComposer(state, snapshot) {
   </form>`;
 }
 
-async function prepare(state, contact, text) {
-  const order = await observeEra(state.walletProvider);
-  const envelope = await encryptMessage(contact.encryption_public, encodeBody(text, order),
-    state.identity, contact.identity);
-  const once = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']);
-  const bytes = await crypto.subtle.exportKey('raw', once.publicKey);
+async function prepareActivation(state) {
+  const { session: token, identity, wallet, walletProvider: provider, sessionExpires: expires } = state;
+  const pair = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']);
+  const bytes = await crypto.subtle.exportKey('raw', pair.publicKey);
   const device_public = btoa(String.fromCharCode(...new Uint8Array(bytes)));
-  const signed = await signMessage(once.privateKey, envelope);
-  const expires = Math.min(Math.floor(Date.now() / 1000) + 120, state.sessionExpires);
-  const fields = [walletSendVersion, state.session, expires, contact.encryption_public,
-    device_public, envelope.version, envelope.sender, envelope.recipient, envelope.ephemeral_public,
-    envelope.nonce, envelope.ciphertext, signed.signature];
+  const fields = [walletSendVersion, token, identity, expires, device_public];
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(fields)));
   const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   const code = digest.slice(0, 12);
   const prompt = [
-    'NULLADIT | Authorize one encrypted message',
+    'NULLADIT | Activate chat on this device',
     'https://nulladit.org | ZKsync Era (324)',
-    'Only sign if you just pressed Send and the code matches.',
-    'No transaction, account changes or access to history.',
+    'Allow this browser to send messages to mutual contacts until sign-out or expiry.',
+    'Further messages will not require wallet prompts. Check the code before signing.',
+    'No transaction, contact changes or access to encrypted history.',
     'Code: ' + code,
     'Expires (UTC): ' + new Date(expires * 1000).toISOString().replace('.000Z', 'Z'),
-    'Envelope: ' + digest,
+    'Session commitment: ' + digest,
   ].join('\n');
-  return { code, prompt, signed, proof: { version: walletSendVersion, expires, device_public } };
+  return { code, prompt, token, identity, wallet, provider, digest, privateKey: pair.privateKey,
+    verified: new Map(), proof: { version: walletSendVersion, expires, device_public } };
+}
+
+async function prepareMessage(grant, contact, text) {
+  const order = await observeEra(grant.provider);
+  const envelope = await encryptMessage(contact.encryption_public, encodeBody(text, order),
+    grant.identity, contact.identity);
+  const { signature } = await signPayload(grant.privateKey, 'NULLADIT:session-message:v1:', {
+    activation: grant.digest, recipient_key: contact.encryption_public, envelope,
+  });
+  return { envelope, signature };
 }
 
 function review(form, contact, code, verified) {
@@ -80,17 +106,17 @@ function review(form, contact, code, verified) {
   dialog.className = 'wallet-send-review';
   dialog.setAttribute('aria-labelledby', 'wallet-send-title');
   dialog.innerHTML = `<form method="dialog" autocomplete="off">
-    <h2 id="wallet-send-title">Send to <bdi></bdi>?</h2>
-    <p>Check code <strong></strong> in your wallet. One signature sends one message.
-      Replies and older messages still need your original device.</p>
+    <h2 id="wallet-send-title">${code ? 'Activate chat and send to' : 'Send to'} <bdi></bdi>?</h2>
+    ${code ? `<p>Check code <strong></strong> in your wallet. Sign once to send to any mutual contact
+      until this session ends. Read replies and older messages on your original device.</p>` : ''}
     ${verified ? '' : `<label>Paste this contact’s public encryption key from a trusted source to verify it for this conversation.
         <input aria-label="Contact public encryption key" required spellcheck="false"></label>`}
     <p role="alert"></p>
     <button type="submit" value="cancel" formnovalidate>Cancel</button>
-    <button type="submit" value="approve">Continue to wallet</button>
+    <button type="submit" value="approve">${code ? 'Continue to wallet' : 'Verify and send'}</button>
   </form>`;
   dialog.querySelector('bdi').textContent = contact.identity;
-  dialog.querySelector('strong').textContent = code;
+  if (code) dialog.querySelector('strong').textContent = code;
   dialog.querySelector('form').addEventListener('submit', event => {
     if (event.submitter?.value === 'approve' && !verified &&
         dialog.querySelector('input').value.trim() !== contact.encryption_public) {
@@ -121,11 +147,11 @@ export function bindWalletComposer(state, validate) {
   const chat = conversation(snapshot, contact.identity);
   const input = form.elements.message;
   const output = document.querySelector('#wallet-send-status');
-  const { session, wallet, walletProvider, identity } = state;
+  const { session, sessionExpires, wallet, walletProvider, identity } = state;
   const current = () => form.isConnected && state.tab === 'messages' && state.accountSnapshot === snapshot &&
     state.session === session && state.wallet === wallet && state.walletProvider === walletProvider &&
     state.identity === identity && selected(snapshot) === contact && enabled(state, snapshot, contact) &&
-    state.sessionExpires * 1000 > Date.now();
+    state.sessionExpires === sessionExpires && sessionExpires * 1000 > Date.now();
   // A console render can replace this form while a wallet prompt is open.
   // Update only the current mount of this conversation when it settles.
   chat.paint = () => {
@@ -133,7 +159,8 @@ export function bindWalletComposer(state, validate) {
     if (input.value !== chat.draft) input.value = chat.draft;
     input.readOnly = chat.pending;
     form.querySelector('button').disabled = chat.pending;
-    output.textContent = chat.status || 'Send only · Read replies on your original device.';
+    output.textContent = chat.status || (activeChat(state) ? 'Chat active · Read replies on your original device.' :
+      'Sign once to activate sending for this session.');
     output.parentElement.scrollTop = output.parentElement.scrollHeight;
   };
   function showSent(text) {
@@ -165,26 +192,48 @@ export function bindWalletComposer(state, validate) {
     try {
       if (!await validate(session) || !current()) throw Error();
       failure = 'Cannot verify the saved recipient key. Send stopped.';
-      const verified = trusted(state, contact, chat);
-      failure = 'Cannot prepare this message. Check browser support and ZKsync Era.';
-      const { code, prompt, signed, proof } = await prepare(state, contact, text);
-      if (!current() || !await review(form, contact, code, verified)) {
+      const verified = trusted(state, contact);
+      let grant = activeChat(state);
+      if (!grant) {
+        if (signing.get(state) === session) {
+          chat.status = 'Finish the pending wallet request first.';
+          return;
+        }
+        signing.set(state, session);
+        try {
+          failure = 'Chat activation unavailable. Check browser support and ZKsync Era.';
+          grant = await prepareActivation(state);
+          if (!current() || !await review(form, contact, grant.code, verified)) {
+            chat.status = 'Cancelled. No message sent.';
+            return;
+          }
+          failure = 'Wallet approval cancelled or expired. No message sent.';
+          if (!current() || !await validate(session) || !current()) throw Error();
+          chat.status = 'Check code ' + grant.code + ' in your wallet.';
+          chat.paint();
+          const signature = await signOnEra(walletProvider, wallet, grant.prompt, sessionExpires);
+          if (typeof signature !== 'string' || !/^0x[0-9a-f]{130}$/i.test(signature) ||
+              !current() || !await validate(session) || !current()) throw Error();
+          grant.proof.signature = signature;
+          activations.set(state, grant);
+        } finally {
+          if (signing.get(state) === session) signing.delete(state);
+        }
+      } else if (!verified && !await review(form, contact, null, false)) {
         chat.status = 'Cancelled. No message sent.';
         return;
       }
-      failure = 'Wallet approval cancelled or expired. No message sent.';
-      if (!current() || !await validate(session) || !current()) throw Error();
-      if (!verified) chat.confirmed = contact.encryption_public;
-      chat.status = 'Check code ' + code + ' in your wallet.';
-      chat.paint();
-      const signature = await signOnEra(walletProvider, wallet, prompt, proof.expires);
-      if (typeof signature !== 'string' || !/^0x[0-9a-f]{130}$/i.test(signature)) throw Error();
-      proof.signature = signature;
-      const guard = async () => current() && await validate(session) && current() && trusted(state, contact, chat);
-      if (!await guard() || proof.expires * 1000 <= Date.now()) throw Error();
+      if (!current() || grant !== activeChat(state)) throw Error();
+      if (!verified) grant.verified.set(contact.identity, contact.encryption_public);
+      const guard = async () => current() && await validate(session) && current() &&
+        activeChat(state) === grant && trusted(state, contact);
+      failure = 'Cannot send. Check the current wallet, contact key and session.';
+      if (!await guard()) throw Error();
+      const signed = await prepareMessage(grant, contact, text);
+      if (!await guard()) throw Error();
       failure = 'Acceptance unknown. Check with your contact before resending.';
       const api = new NulladitClient(nodeBase().origin, identity, null, session, guard);
-      const result = await api.post('/submit', {sender: identity, signed, wallet_send: proof});
+      const result = await api.post('/submit', {sender: identity, signed, wallet_send: grant.proof});
       if (result.accepted !== true || !Number.isSafeInteger(result.index) || result.index < 0) throw Error();
       chat.draft = '';
       chat.sent.push(text);

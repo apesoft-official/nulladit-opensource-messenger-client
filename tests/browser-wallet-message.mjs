@@ -74,7 +74,7 @@ try {
   const status = page.locator('#wallet-send-status');
   assert.equal(await button.count(), 0);
   await page.evaluate(() => {
-    fixture.snapshot.sendAuthorization = 'wallet-envelope-v1';
+    fixture.snapshot.sendAuthorization = 'wallet-chat-session-v1';
     fixture.peer.mutual = false;
     fixture.render();
   });
@@ -100,6 +100,7 @@ try {
   assert.equal(messages.length, 0);
   cancel = false;
   await button.click();
+  await field.fill(key);
   const code = await page.locator('dialog.wallet-send-review strong').textContent();
   await approve.click();
   await page.locator('.message.mine .bubble').waitFor();
@@ -110,11 +111,11 @@ try {
   assert.equal(prompts.length, 2);
   const {signed, wallet_send: proof, session_token: token} = messages[0];
   const e = signed.envelope;
-  const fields = ['wallet-envelope-v1', token, proof.expires, key, proof.device_public, e.version,
-    e.sender, e.recipient, e.ephemeral_public, e.nonce, e.ciphertext, signed.signature];
+  const fields = ['wallet-chat-session-v1', token, e.sender, proof.expires, proof.device_public];
   const digest = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
   assert.equal(code, digest.slice(0,12));
-  assert.ok(prompts[1].endsWith('Envelope: ' + digest));
+  assert.match(prompts[1], /Activate chat on this device/);
+  assert.ok(prompts[1].endsWith('Session commitment: ' + digest));
   assert.equal(verifyMessage(prompts[1], proof.signature), wallet.address);
   for (const privateValue of [token, key, text, e.sender, e.recipient]) assert.ok(!prompts[1].includes(privateValue));
   assert.ok(!JSON.stringify(messages).includes(text));
@@ -122,20 +123,64 @@ try {
   assert.equal(body.text, text);
   assert.equal(body.order.height, 0x345);
   assert.ok(await page.evaluate(text => !JSON.stringify([localStorage, sessionStorage]).includes(text), text));
+  // Inbox refresh can replace both snapshot and DOM without changing the login.
+  await page.evaluate(() => {
+    fixture.state.accountSnapshot = {...fixture.snapshot};
+    fixture.render();
+  });
+  await input.fill('Second message');
+  await button.click();
+  await page.getByText('Second message').waitFor();
+  assert.equal(prompts.length, 2); // One cancelled prompt and one actual signature.
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[1].wallet_send, proof);
+  assert.notEqual(messages[1].signed.signature, signed.signature);
+  assert.equal((await page.evaluate(e => fixture.read(e), messages[1].signed.envelope)).text, 'Second message');
+  await page.evaluate(() => {
+    fixture.state.accountSnapshot.contacts.push({...fixture.peer, identity: 'second-friend'});
+    fixture.render();
+  });
+  await page.locator('[data-snapshot-peer="second-friend"]').click();
+  await input.fill('Different approved contact');
+  await button.click();
+  await field.fill(key);
+  await page.getByText('Verify and send').click();
+  await page.getByText('Different approved contact').waitFor();
+  assert.equal(prompts.length, 2);
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].signed.envelope.recipient, 'second-friend');
+  assert.deepEqual(messages[2].wallet_send, proof);
   confirmed = false;
   await input.fill('Keep this draft');
   await button.click();
-  await approve.click();
   await page.getByText(/Acceptance unknown/).waitFor();
   assert.equal(await input.inputValue(), 'Keep this draft');
   assert.equal(await page.locator('.message.mine').count(), 1);
-  await page.evaluate(() => { window.changeAccount = true; });
+  assert.equal(prompts.length, 2);
+  assert.equal(messages.length, 4);
+  // Expiry rejects the old form. A new session cannot inherit activation.
+  await page.evaluate(() => { fixture.state.sessionExpires = 1; });
   await button.click();
+  await page.getByText(/Session changed/).waitFor();
+  assert.equal(messages.length, 4);
+  await page.evaluate(() => {
+    const state = fixture.state;
+    state.session = 'b'.repeat(64);
+    state.sessionExpires = Math.floor(Date.now()/1000) + 600;
+    state.accountSnapshot = {...fixture.snapshot, token: state.session};
+    window.changeAccount = true;
+    fixture.render();
+  });
+  assert.equal(await input.inputValue(), '');
+  await input.fill('Fresh session');
+  await button.click();
+  await field.fill(key);
   await approve.click();
   await page.getByText(/cancelled or expired/).waitFor();
-  assert.equal(messages.length, 2);
-  assert.equal(await input.inputValue(), 'Keep this draft');
-  console.log(engine, 'PASS: consent, contact key verification, recipient decryption, locked history, cancellation, ambiguous response and account change');
+  assert.equal(messages.length, 4);
+  assert.equal(prompts.length, 3);
+  assert.equal(await input.inputValue(), 'Fresh session');
+  console.log(engine, 'PASS: one activation, multiple contacts, key verification, locked history, expiry and wallet changes');
 } finally {
   await browser.close();
 }

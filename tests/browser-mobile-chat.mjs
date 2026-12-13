@@ -30,7 +30,7 @@ async function render(snapshot) {
       accountSnapshot: { token: 'fixture', contacts: [{identity: peer}],
         encryptedMessages: Array.from({length: 120}, () => ({sender: peer})) } };
     if (snapshot === 'send-only') {
-      state.accountSnapshot.sendAuthorization = 'wallet-envelope-v1';
+      state.accountSnapshot.sendAuthorization = 'wallet-chat-session-v1';
       Object.assign(state.accountSnapshot.contacts[0], {mutual: true, encryption_public: btoa('x'.repeat(32))});
     }
     const origin = new URL(window.NULLADIT_CONFIG.nodeUrl).origin;
