@@ -50,7 +50,10 @@ export async function onRequestPost({request, env}) {
   try {
     raw = await boundedBody(request);
     report = JSON.parse(raw);
-    if (Object.keys(report).sort().join(',') !== 'id,installed_updates,mode,observed_at,release,version' ||
+    const {aurora_staging_release, ...required} = report;
+    if (aurora_staging_release !== undefined && (typeof aurora_staging_release !== 'string' ||
+        !/^[a-f0-9]{40}$/.test(aurora_staging_release))) throw Error();
+    if (Object.keys(required).sort().join(',') !== 'id,installed_updates,mode,observed_at,release,version' ||
         report.version !== 1 || typeof report.id !== 'string' || !/^[a-f0-9]{64}$/.test(report.id) ||
         !['public','preview','stopped'].includes(report.mode) ||
         !Number.isSafeInteger(report.observed_at) ||
@@ -64,8 +67,8 @@ export async function onRequestPost({request, env}) {
   } catch { return reply({error:'Invalid report'},400); }
 
   const db = env.NODE_REPORTS;
-  const row = await db.prepare('SELECT reporting_key FROM node_reporters WHERE node_id = ?').bind(report.id).first();
-  if (!row) return reply({error:'Report refused'},403);
+  const row = await db.prepare('SELECT reporting_key, site FROM node_reporters WHERE node_id = ?').bind(report.id).first();
+  if (!row || (report.aurora_staging_release !== undefined && row.site !== 'sfo3')) return reply({error:'Report refused'},403);
   const key = await crypto.subtle.importKey('raw',
     Uint8Array.from(atob(row.reporting_key),c=>c.charCodeAt(0)), 'Ed25519', false, ['verify']);
   if (!await crypto.subtle.verify('Ed25519', key, signature, new TextEncoder().encode(prefix+raw)))

@@ -22,8 +22,8 @@ test('enrolled nodes publish signed updates and names come from enrollment', asy
     .run(id,key,'Silver Falcon');
   const report = {version:1,id,mode:'public',release:'release-21',observed_at:now,installed_updates:[]};
   const signature = sign(null, Buffer.from('NULLADIT:node-report:v1:'+JSON.stringify(report)), privateKey).toString('base64');
-  const post = body=>onRequestPost({env,request:new Request('https://example.test/api/node-reports',
-    {method:'POST',body:JSON.stringify(body),headers:{'X-Node-Signature':signature}})});
+  const post = (body, sig = signature)=>onRequestPost({env,request:new Request('https://example.test/api/node-reports',
+    {method:'POST',body:JSON.stringify(body),headers:{'X-Node-Signature':sig}})});
   assert.equal((await post(report)).status,200);
   assert.equal((await post(report)).status,409);
   assert.equal((await post({...report,release:'tampered'})).status,403);
@@ -34,8 +34,15 @@ test('enrolled nodes publish signed updates and names come from enrollment', asy
   const view = await (await onRequestGet({env,get request(){throw Error('read visitor metadata');}})).json();
   assert.equal(readReports(view,now*1000).nodes[0].name,'Silver Falcon');
   assert.equal(readReports(view,(now+90)*1000).nodes.length,0);
-  db.prepare("UPDATE node_reporters SET site = 'sfo3'").run();
+  const revision = 'fd'.repeat(20);
+  const staging = {...report,aurora_staging_release:revision};
+  const stagingSig = sign(null, Buffer.from('NULLADIT:node-report:v1:'+JSON.stringify(staging)), privateKey).toString('base64');
+  assert.equal((await post(staging,stagingSig)).status,403);
+  db.prepare("UPDATE node_reporters SET site = 'sfo3', observed_at = 0").run();
+  assert.equal((await post({...staging,aurora_staging_release:'unknown'},stagingSig)).status,400);
+  assert.equal((await post(staging,stagingSig)).status,200);
   const gateway = await (await onRequestGet({env})).json();
+  assert.equal(readReports(gateway,now*1000).sfo3.aurora_staging_release,revision);
   assert.equal(readReports(gateway,(now+91)*1000).sfo3.release,'release-21');
   db.exec('DELETE FROM node_reporters');
   assert.equal((await post(report)).status,403);
