@@ -60,7 +60,7 @@ export class NulladitClient {
     const verifyWallet = async () => {
       if (!walletBound || !this.sessionWalletGuard) return true;
       const valid = await this.sessionWalletGuard();
-      if (!valid) throw new Error('Wallet changed or disconnected; session ended.');
+      if (!valid) throw new Error('Wallet verification is unavailable. Check your wallet and try again.');
       return true;
     };
     await verifyWallet();

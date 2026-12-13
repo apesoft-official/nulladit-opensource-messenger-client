@@ -103,7 +103,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(method==='eth_requestAccounts'){account=address;return [account];}
     if(method==='eth_accounts'){
-      if (window.testTemporaryWalletReadFailure) throw Error('Temporary provider error');
+      if (window.testTemporaryWalletReadFailure) throw Object.assign(Error('Temporary provider error'), {code:4900});
       return [account];
     }
     if(method==='personal_sign')return window.testSign(...params);
@@ -147,6 +147,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
   window.ethereum={providers:[wrong,selected],request:wrong.request};
   window.testAccountChange=(emit=true)=>{account=other;if(emit)events.accountsChanged?.([other]);};
   window.testReannounceAccount=()=>events.accountsChanged?.([account]);
+  window.testWalletDisconnect=()=>events.disconnect?.({code:4900});
   const swc = window.testSwc = { decks: [], gains: [], captureRequests: 0 };
   const nativeAudio = window.Audio;
   window.Audio = function () {
@@ -392,7 +393,17 @@ try{
   assert.ok(requests.slice(beforeRejectedLogin).includes('/wallet/login/challenge'));
   assert.ok(!requests.slice(beforeRejectedLogin).some(path=>path.startsWith('/setup/') || path==='/wallet/login'));
   assert.equal(signed,0,'rejected returning login does not sign or enter setup');
-  if (kind === 'metamask') await page.setViewportSize({width:390,height:844});
+  if (kind === 'metamask') {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      document.documentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null }));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await page.getByText('Local wallet mode · network not authenticated').waitFor();
+    await page.getByRole('button', {name:'Retry message sign-in',exact:true}).waitFor();
+    assert.equal(signed,0,'leaving the page after failed sign-in keeps the wallet connected without signing');
+    await page.setViewportSize({width:390,height:844});
+  }
   const beforeSetup = requests.length;
   const register = page.getByRole('button',{name:'Register this wallet',exact:true});
   await register.click();
@@ -708,6 +719,7 @@ try{
   if (kind === 'metamask') {
     await page.evaluate(() => {
       window.testTemporaryWalletReadFailure = true;
+      window.testWalletDisconnect();
       window.testReannounceAccount();
       document.documentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', relatedTarget: null }));
       window.dispatchEvent(new Event('blur'));
@@ -719,6 +731,23 @@ try{
       window.testTemporaryWalletReadFailure = false;
       window.dispatchEvent(new Event('online'));
     });
+    const signaturesBeforeRecovery = signed;
+    await page.locator('[data-tab=messages]').click();
+    await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+    await page.getByText('Inbox refreshed', {exact: true}).waitFor();
+    assert.equal(signed, signaturesBeforeRecovery, 'an interrupted wallet resumes the unexpired session without a new login');
+
+    const beforeReload = requests.length;
+    await page.reload();
+    await page.locator('#wallet-choice').selectOption(kind);
+    await page.locator('#age-confirmation').check();
+    await page.locator('#connect-and-authenticate').click();
+    await page.locator('.chat-panel').waitFor();
+    assert.equal(signed, signaturesBeforeRecovery + 1, 'a full reload requires a fresh wallet sign-in');
+    assert.deepEqual(requests.slice(beforeReload).filter(path => path.startsWith('/wallet/') || path.startsWith('/setup/')),
+      ['/wallet/login/challenge', '/wallet/login']);
+    assert.deepEqual(await readDeviceKey(), original);
+    assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   }
   // A different tab may have finished setup while this profile retained its receipt.
   await page.evaluate(address => {
@@ -738,6 +767,18 @@ try{
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.deepEqual(requests.slice(beforeReceiptLogin).filter(path => path.startsWith('/setup/') || path.startsWith('/wallet/')),
     ['/wallet/login/challenge', '/wallet/login']);
+  // Wallet sign-in alone cannot authorize a contact change after device storage is lost.
+  await page.evaluate(async identity => {
+    const {deleteIdentity} = await import('/src/key-storage.js');
+    await deleteIdentity(identity);
+  }, original.identity);
+  await page.locator('[data-tab=contacts]').click();
+  await page.getByLabel('Their permanent account ID').fill('test-recipient');
+  await page.getByLabel('Their public encryption key').fill(key);
+  await page.getByLabel('I verified this key independently').check();
+  await page.getByRole('button',{name:'Approve contact'}).click();
+  await page.getByText(/Approval requires the original messaging device keys/).waitFor();
+  assert.equal(approved, false);
   await page.evaluate(()=>window.testAccountChange(false));
   await page.locator('#connect-and-authenticate').waitFor();
   assert.deepEqual(errors,[]);
