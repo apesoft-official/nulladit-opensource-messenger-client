@@ -1,3 +1,4 @@
+import { watchChatViewport } from './chat-viewport.js';
 import { discoverGateways } from './gateway-discovery.js';
 
 async function selectGateway() {
@@ -35,6 +36,7 @@ async function selectGateway() {
 async function start() {
   await selectGateway();
   const {renderConsole} = await import('./console.js');
+  watchChatViewport();
   renderConsole();
 }
 
