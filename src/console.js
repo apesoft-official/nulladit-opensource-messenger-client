@@ -318,6 +318,12 @@ function myNodeView() {
           <small>A local health response alone cannot establish a valid public node. Mining remains paused.</small>
         </article>
 
+        <article class="card" aria-labelledby="pelavium-test-credits">
+          <h3 id="pelavium-test-credits">PELAVIUM test credits</h3>
+          <p><strong>Balance unavailable.</strong> This client is not connected to the test-credit ledger.</p>
+          <p>These credits are for testing Proof-of-Service only. They cannot be redeemed for NULL22, now or after launch.</p>
+        </article>
+
         <article class="card">
           <h3>Operator support</h3>
           <p>
