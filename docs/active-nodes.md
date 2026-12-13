@@ -1,29 +1,13 @@
-# Active Nodes · proposed directory extension
+# Active Nodes
 
-The visible tab checks the official gateway every 30 seconds. Its HTTPS
-/health response can identify the San Francisco deployment with region
-`sfo3`. Reporting the region alone never establishes public node status.
-A live gateway node requires a 64-hex node ID (optional nd- prefix),
-node_enabled true, network_mode public and no explicit network shutdown.
+Open `/?client=1&view=active-nodes` to read reports without a wallet. The messenger uses the same view. The page reads only GET /api/node-reports on its own origin. This handler reads stored reports. It never probes a node, accesses request headers, logs visitors or forwards traffic. Website infrastructure still receives ordinary connection metadata. Messaging gateway selection starts separately when connecting a wallet.
 
-The proposed GET /bootstrap/v1/catalog?directory=1 uses the existing v1
-catalog signature and key. Only this view may add a signed directory
-object per peer, for example
+## Publishing
 
-```json
-{"operator":"independent","permanent_network_name":"Silver Falcon",
- "last_seen":1800000000,"network_mode":"public","node_enabled":true}
-```
+Apply ops/node-reports/schema.sql to a Cloudflare D1 database and bind it to the Pages project as NODE_REPORTS. Redeploy after binding. An unconfigured directory returns 503. Signatures cover the exact POST body following the UTF-8 prefix NULLADIT:node-report:v1:. Only the reporting node sends requests to the publication endpoint. The reader needs no credential.
 
-The publisher must derive the name from the permanent registration bound
-to the authenticated operator and node, never a self-selected label.
-Use operator apesoft and region sfo3 for the corresponding managed node.
-Only publish consenting operators. last_seen is the Unix second of the
-last authenticated service observation. Entries expire after 90 seconds
-or at catalog expiry, whichever is first. No cached fallback or peer
-requests. No changes to routing, node selection or reward eligibility.
+For each consenting operator, verify the existing registered node ID, permanent network name and control of a dedicated Ed25519 reporting key. Enroll the raw 32-byte public key in base64 in node_reporters. Use the registered permanent name for an independent operator and site sfo3 only for the designated Apesoft gateway. No wallet addresses are published. Delete the enrollment to revoke the key and remove its report. Clear the prior report when reassigning an enrollment. The publisher cannot choose a name or site in a report.
 
-Only the gateway sees the requesting IP. No cookies, wallet identifiers,
-message content or referrer are sent. Directory results live in memory
-for the visible view. Confirm public name disclosure, consent and gateway
-log retention with Canadian counsel before enabling publication.
+Run ops/node-reports/publish.py on each reporting node with --node-id, --health (loopback HTTP), and --key (operator-only PEM). Schedule it every 30 seconds. On SFO3 supply --container and --image-map to resolve the actual running image to an operator-verified release label when the runtime omits its release. Keep the key on the host. The script requires Python 3.9+ and cryptography. A failed local check leaves the prior report to expire. A preview gateway can report its release and uptime separately from public relay eligibility.
+
+Only the latest accepted report is retained per enrolled node. Reports expire from the live count after 90 seconds. SFO3 displays its last report with its observation time. The deployment history identifies ERA355 on December 13, 2026, independently of current liveness. Account, message and wallet data do not enter the report. Operators choosing to publish disclose their enrolled name and service metadata to website visitors.
