@@ -76,3 +76,13 @@ export async function onRequestPost({request, env}) {
   ).bind(report.observed_at,raw,report.id,row.reporting_key,report.observed_at).run();
   return result.meta.changes ? reply({accepted:true}) : reply({error:'Superseded report'},409);
 }
+
+// Advanced-mode Pages worker for Git builds and the downloadable website archive.
+export default {
+  fetch(request, env) {
+    if (new URL(request.url).pathname !== '/api/node-reports') return env.ASSETS.fetch(request);
+    if (request.method === 'GET') return onRequestGet({env});
+    if (request.method === 'POST') return onRequestPost({request,env});
+    return new Response(null,{status:405,headers:{Allow:'GET, POST'}});
+  }
+};
