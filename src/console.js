@@ -5,6 +5,7 @@ import { checkAcceptedRegistration, ensureEra, signOnEra, nodeBase, PHANTOM_SIGN
 import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLabels } from './wallet-selection.js';
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
+import { forgetWalletActivation } from './wallet-message.js';
 import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
 import { showHistoryTransferAvailability } from './chat-history.js';
 import { getSwcPlayer } from './swc-player.js';
@@ -1002,6 +1003,7 @@ function authenticationGate() {
 }
 
 async function clearSession(reason, revoke = true, broadcast = true) {
+  forgetWalletActivation(state);
   if (broadcast) publishWalletContextInvalidation();
   const token = state.session;
   const setupToken = state.setupToken;
@@ -1495,6 +1497,7 @@ window.addEventListener('offline', () => {
   registrationAttempt?.abort();
   stopRegistrationReceiptWatch();
   state.showAccountReady = false;
+  forgetWalletActivation(state);
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
@@ -1678,7 +1681,7 @@ function bind() {
   if (state.session && (!state.walletOnly || state.tab === 'contacts')) {
     bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
   }
-  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole);
+  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {

@@ -1,5 +1,6 @@
 import { nodeBase } from './session-auth.js';
 import { removeWithdrawnNicknames } from './contact-nicknames.js';
+import { bindWalletComposer, walletComposer } from './wallet-message.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
 async function post(path, sessionToken) {
@@ -22,6 +23,7 @@ async function post(path, sessionToken) {
 export async function loadAccountSnapshot(state) {
   if (!state.session || !state.walletOnly) return;
   const token = state.session;
+  const selected = state.accountSnapshot?.token === token ? state.accountSnapshot.selected : undefined;
   state.accountSnapshot = null;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
@@ -40,7 +42,9 @@ export async function loadAccountSnapshot(state) {
     removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
     state.accountSnapshot = {
       token,
+      selected,
       contacts: contactResult.contacts,
+      sendAuthorization: contactResult.send_authorization,
       encryptedMessages: inboxResult.messages,
     };
   } catch (error) {
@@ -57,30 +61,40 @@ export function accountSnapshotView(state, esc) {
   const contacts = snapshot?.contacts || [];
   const selected = contacts.find(contact => contact.identity === snapshot.selected)?.identity || contacts[0]?.identity;
   const messages = selected ? snapshot.encryptedMessages.filter(message => message?.sender === selected) : [];
+  const composer = walletComposer(state, snapshot);
+  const selectedContact = contacts.find(contact => contact.identity === selected);
+  const unavailable = !selectedContact || composer ? '' :
+    selectedContact.mutual === false ? 'Both contacts must approve each other before sending.' :
+    state.walletKind === 'phantom' ? 'Use a ZKsync Era messaging session to send.' :
+    'Use your registered browser to send. This session can only show encrypted messages.';
+  const keyInfo = `<details class="device-key-info">
+        <summary>About device keys</summary>
+        <p>Your original browser stores private identity keys in IndexedDB as non-exportable WebCrypto keys. This browser can show your encrypted inbox. Reading messages and replies still requires the original keys.</p>
+      </details>`;
   return `<div class="message-layout">
     <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>
       ${contacts.map(contact => `<button type="button" class="contact" data-snapshot-peer="${esc(contact.identity)}" aria-pressed="${contact.identity === selected}">${esc(contact.identity)}</button>`).join('')}
       ${state.accountSnapshotBusy ? '<p role="status">Loading conversations…</p>' : ''}
       ${state.accountSnapshotError ? `<p role="alert">${esc(state.accountSnapshotError)}</p>` : ''}
+      ${unavailable ? `<p>${unavailable}</p>` : ''}
       <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>Refresh inbox</button>
     </aside>
     <section class="chat-panel">
       <header class="chat-head">
         <h2 data-chat-peer="${esc(selected || '')}">${esc(selected || 'Conversations')}</h2>
-        ${chatHistoryTransfer}
+        ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
       </header>
       <div class="chat-body">
         ${messages.map(() => '<div class="message"><div class="bubble">Encrypted message · device key required</div></div>').join('')}
+        ${composer ? '<div id="wallet-send-status" role="status"></div>' : ''}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>
-      <details class="device-key-info">
-        <summary>About device keys</summary>
-        <p>This browser profile stores your private identity keys in IndexedDB as non-exportable WebCrypto keys. Another browser can show your encrypted inbox, but cannot decrypt those messages. Secure device transfer or recovery is not available yet.</p>
-      </details>
+      ${composer || keyInfo}
     </section></div>`;
 }
 
-export function bindAccountSnapshot(state, render) {
+export function bindAccountSnapshot(state, render, validate) {
+  bindWalletComposer(state, validate);
   for (const button of document.querySelectorAll('[data-snapshot-peer]')) {
     button.addEventListener('click', () => {
       if (state.accountSnapshot?.token !== state.session) return;
