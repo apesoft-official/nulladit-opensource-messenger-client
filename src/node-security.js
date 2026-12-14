@@ -87,9 +87,9 @@ function classicalDetails() {
       <dt>Key agreement · ${github(clientSource + 'src/crypto.js#L67-L81', 'X25519')}</dt><dd>Your browser combines a fresh private key with the recipient’s public key to establish a shared secret.</dd>
       <dt>Message key · ${github(clientSource + 'src/crypto.js#L82-L96', 'HKDF-SHA-256')}</dt><dd>Your browser derives a key for this message from the shared secret. This v1 format has no ongoing chat ratchet.</dd>
       <dt>Encryption · ${github(clientSource + 'src/crypto.js#L98-L117', 'AES-256-GCM')}</dt><dd>This protects the message text and lets the recipient detect changes.</dd>
-      <dt>Signature · ${github(clientSource + 'src/crypto.js#L164-L175', 'Ed25519')}</dt><dd>The sender’s browser signs the encrypted message so its origin can be checked against the sender’s public signing key.</dd>
+      <dt>Signature · ${github(clientSource + 'src/crypto.js#L56-L65', 'Ed25519')}</dt><dd>The browser signs the encrypted message. For wallet chats it uses a session signing key, so the signature can be checked with the matching public key.</dd>
     </dl>
-    <small>GitHub · ${github(clientSource + 'src/messenger.js#L328', 'Browser client')} · ${github(clientSource + 'src/api.js#L139-L154', 'Message submission')} · ${github(clientSource + 'src/crypto.js#L67-L175', 'message format v1')}<br>These links identify the public client source. The running gateway version is unconfirmed.</small>`;
+    <small>GitHub · ${github(clientSource + 'src/wallet-message.js#L73-L102', 'Wallet chat')} · ${github(clientSource + 'src/wallet-message.js#L226-L237', 'Wallet submission')} · ${github(clientSource + 'src/crypto.js#L67-L175', 'message format v1')} · ${github(clientSource + 'src/api.js#L139-L154', 'Standard client send')}<br>These links identify the public client source. The running gateway version is unconfirmed.</small>`;
 }
 
 export function walletSecurity(report, fresh = false) {
