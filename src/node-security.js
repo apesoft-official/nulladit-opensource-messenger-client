@@ -99,7 +99,7 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : !report?.security_profile
-    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
+    ? '<p>' + updateEmoji('Pre-Aurora') + '<strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
     : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
