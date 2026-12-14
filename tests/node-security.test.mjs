@@ -90,7 +90,7 @@ test('GitHub targets are fixed public snapshots scoped to the matching release',
 test('all operators show evidence in both panels without expanding controls', () => {
   for (const official of [true, false]) {
     const html = messagingPanels(official ? null : {mode:'public'}, !official, official, '', '');
-    assert.ok(html.indexOf('Production · Live messaging') < html.indexOf('Staging ·'));
+    assert.ok(html.indexOf('Production — what carries messages now') < html.indexOf('Staging — what is being tested ·'));
     assert.match(html,/aria-label="Production evidence"/);
     assert.match(html,/aria-label="Staging evidence"/);
     assert.doesNotMatch(html, /<details|<summary/);
@@ -122,15 +122,29 @@ test('release icons stay in their own headings as node reports change', () => {
   const panels = (report, fresh = true, official = false) => messagingPanels(report, fresh, official, '', '');
   const staged = {mode:'public', aurora_staging_release:observedAurora.revision};
   const official = panels(null,false,true);
-  assert.match(official, /<h4><span[^>]+>🌌<\/span> Production · Live messaging · Aurora Passage<\/h4>/);
-  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging · Aurora Passage<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Production — what carries messages now · Aurora Passage<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging — what is being tested · Aurora Passage<\/h4>/);
   assert.equal(official.match(/update-emoji/g).length, 2);
   assert.doesNotMatch(walletSecurity(null), /update-emoji/);
   assert.equal(panels(staged).match(/update-emoji/g).length, 1);
   assert.match(panels({...staged,release:'Otter Passage'}), /🦦<\/span> Production/);
-  assert.match(panels({security_profile:observedAurora.profile}), /🌌<\/span> Production/);
+  assert.doesNotMatch(panels({security_profile:observedAurora.profile}), /🌌<\/span> Production/);
   assert.doesNotMatch(panels({release:'Pre-Aurora'},false), /update-emoji/);
   for (const report of [{mode:'stopped'}, {security_profile:'unknown'}]) {
     assert.doesNotMatch(panels(report,true,true).split('<section class="node-staging"')[0], /update-emoji/);
   }
+});
+
+test('a matching profile alone does not identify the operator’s messaging release', () => {
+  const html = messagingPanels({mode:'public',security_profile:observedAurora.profile},true,false,'','');
+  assert.doesNotMatch(html.split('<section class="node-staging"')[0], /Aurora Passage|SFO3/);
+  assert.match(html,/No final approved public implementation/);
+  assert.match(html,/Ratchets refresh the keys/);
+  assert.doesNotMatch(stagingDetails(null,false),/December 2 release test passed/);
+});
+
+test('unknown staging revisions have no Aurora label or borrowed links', () => {
+  const html = messagingPanels({mode:'public',aurora_staging_release:'a'.repeat(40)},true,false,'','');
+  assert.match(html,/Release unverified/);
+  assert.doesNotMatch(html,/Aurora Passage|e379cd0|github.com/);
 });
