@@ -7,7 +7,7 @@ const waiting = 'Awaiting a verified Aurora Passage election-opening transaction
 const repo = 'https://github.com/apesoft-official/nulladit-opensource-messenger-client';
 const evidence = [
   ['Frozen candidate and Frankfurt staging results', repo + '/blob/main/docs/proposals/aurora-passage-test-results.md'],
-  ['Public client history-transfer adapter tests', repo + '/pull/126#verification'],
+  ['Candidate history-transfer adapter tests', repo + '/blob/66c6e9d72e71426259138897aa4751e978792edf/tests/aurora-passage-adapter.test.mjs'],
   ['Public client node capability and browser tests', repo + '/pull/127'],
   ['Earlier VORTICAVIUM research results', 'https://github.com/apesoft-official/nulladit-pelavium/blob/e0891e6f4faee04e1771676d555eb89615578ee6/research/CRYPTOTHERMAL-POOL-COST-HYPOTHESIS.md#prior-project-evidence-not-a-result-of-the-proposed-pool'],
 ];
