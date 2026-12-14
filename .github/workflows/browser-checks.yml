@@ -36,8 +36,11 @@ jobs:
       - name: Verify preinstalled Chromium
         run: node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close();'
       - run: |
-          python3 -m http.server 4173 --directory dist > /tmp/nulladit-static-check.log 2>&1 &
-          python3 -m http.server 8765 --directory dist > /tmp/nulladit-local-static-check.log 2>&1 &
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist > /tmp/nulladit-static-check.log 2>&1 &
+          primary_pid=$!
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory dist > /tmp/nulladit-local-static-check.log 2>&1 &
+          local_pid=$!
+          trap 'kill "$primary_pid" "$local_pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           NULLADIT_TEST_WALLET=coinbase node tests/browser-wallet-startup-smoke.mjs
           NULLADIT_TEST_WALLET=metamask node tests/browser-wallet-startup-smoke.mjs
