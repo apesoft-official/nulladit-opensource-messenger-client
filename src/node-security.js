@@ -63,6 +63,6 @@ export function walletSecurity(report) {
   return '<section class="node-security" aria-label="Wallet gateway security"><h5>Wallet gateway security</h5>' +
     rollout + enrollment + (report?.security_profile
       ? profileDetails(report.security_profile, 'From the gateway report.')
-      : '<small>No signed production encryption profile available.</small>') +
+      : '<small>Signed node report: <span>Message encryption suite unreported.</span></small>') +
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
 }
