@@ -1,3 +1,4 @@
+import { messageBadge } from './message-badge.js';
 import { nodeBase } from './session-auth.js';
 import { removeWithdrawnNicknames } from './contact-nicknames.js';
 import { bindWalletComposer, walletComposer } from './wallet-message.js';
@@ -180,7 +181,7 @@ export function accountSnapshotView(state, esc) {
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
       </header>
       <div class="chat-body">
-        ${messages.map(() => '<div class="message"><div class="bubble">Encrypted message · device key required</div></div>').join('')}
+        ${messages.map(() => '<div class="message"><div class="bubble">' + messageBadge(null) + 'Encrypted message · device key required</div></div>').join('')}
         ${composer ? '<div id="wallet-send-status" role="status"></div>' : ''}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>

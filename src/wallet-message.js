@@ -1,3 +1,4 @@
+import { messageBadge, messageProfile } from './message-badge.js';
 import { MAX_MESSAGE_CHARACTERS, NulladitClient } from './api.js';
 import { encryptMessage, signPayload } from './crypto.js';
 import { observeEra, encodeBody } from './message-order.js';
@@ -163,14 +164,14 @@ export function bindWalletComposer(state, validate) {
       'Sign once to activate sending for this session.');
     output.parentElement.scrollTop = output.parentElement.scrollHeight;
   };
-  function showSent(text) {
+  function showSent({text, profile}) {
     const row = document.createElement('div');
     row.className = 'message mine';
-    row.innerHTML = '<div class="bubble"></div><div class="receipt">Accepted · visible here until refresh</div>';
-    row.firstChild.textContent = text;
+    row.innerHTML = '<div class="bubble">' + messageBadge(profile) + '</div><div class="receipt">Accepted · visible here until refresh</div>';
+    row.firstChild.append(text);
     output.before(row);
   }
-  for (const text of chat.sent) showSent(text);
+  for (const item of chat.sent) showSent(item);
   chat.paint();
   input.addEventListener('input', () => { if (!chat.pending) chat.draft = input.value; });
   form.addEventListener('submit', async event => {
@@ -236,9 +237,10 @@ export function bindWalletComposer(state, validate) {
       const result = await api.post('/submit', {sender: identity, signed, wallet_send: grant.proof});
       if (result.accepted !== true || !Number.isSafeInteger(result.index) || result.index < 0) throw Error();
       chat.draft = '';
-      chat.sent.push(text);
+      const item = {text, profile: messageProfile(signed.envelope)};
+      chat.sent.push(item);
       if (chat.sent.length > 100) chat.sent.shift();
-      showSent(text);
+      showSent(item);
       chat.status = 'Accepted · Read replies on your original device.';
     } catch (error) {
       chat.status = error?.status === 403 ? 'Send refused. Refresh and check mutual approval.' :

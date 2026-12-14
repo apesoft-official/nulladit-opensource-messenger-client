@@ -1,3 +1,4 @@
+import { messageProfile } from './message-badge.js';
 import { encodeBody } from './message-order.js';
 import {
   exportPublicKeys,
@@ -148,10 +149,11 @@ export class NulladitClient {
       envelope
     );
 
-    return this.post('/submit', {
+    const receipt = await this.post('/submit', {
       sender: this.identity,
       signed
     });
+    return { ...receipt, messageProfile: messageProfile(envelope) };
   }
 
   async inbox() {

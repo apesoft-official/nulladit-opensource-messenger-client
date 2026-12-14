@@ -43,13 +43,15 @@ async function render(snapshot) {
     paintNicknames(state, origin);
     document.querySelector('#chat-history-status').textContent = 'The connected node does not report Aurora Passage history transfer.';
     if (!snapshot) {
+      const { messageBadge } = await import("/src/message-badge.js");
       const body = document.querySelector('.chat-body');
       for (let i = 0; i < 120; i++) {
         const message = document.createElement('div');
         message.className = i % 2 ? 'message mine' : 'message';
         message.innerHTML = '<div class="bubble"></div><div class="receipt">Via Apesoft gateway · Era block 1234</div>';
-        message.firstChild.textContent = i === 6 ? 'x'.repeat(500) :
+        message.firstChild.textContent = i < 2 ? 'hi' : i === 6 ? 'x'.repeat(500) :
           ['The lake is perfectly still.', 'Can you hear the loons?', 'Yes, just across the water.', 'I’ll meet you at the dock.'][i % 4];
+        message.firstChild.insertAdjacentHTML('afterbegin', messageBadge('classical-v1'));
         body.append(message);
       }
     }
@@ -63,6 +65,12 @@ async function measure(label, desktop = false) {
   const result = await page.evaluate(() => {
     const panel = document.querySelector('.chat-panel'), body = panel.querySelector('.chat-body');
     const head = panel.firstElementChild, foot = panel.lastElementChild;
+    for (const bubble of [...body.querySelectorAll(".bubble")].slice(0, 2)) {
+      const icon = bubble.querySelector(".message-encryption").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(bubble.lastChild);
+      if (!icon.width || icon.right > range.getBoundingClientRect().left) throw Error("Encryption badge overlaps text");
+    }
     const rect = el => el.getBoundingClientRect();
     const viewport = window.visualViewport;
     const top = viewport.offsetTop, bottom = top + viewport.height;
