@@ -61,8 +61,11 @@ test('the SFO3 announcement never substitutes staging data for a signed live pro
   const live = production(null,false);
   assert.match(live,/Aurora Passage is live on SFO3/);
   assert.match(live,/signed production encryption profile is still pending/);
-  assert.match(live,/Staging source/);
-  assert.doesNotMatch(live,/classical encryption|Verified staging snapshot|Kyber1024|ML-KEM/);
+  assert.match(live,/4b696f5e967b0f8307cfc74e0b375d43e8700153/);
+  assert.match(live,/X25519 with ML-KEM-768/);
+  assert.match(live,/node\.nulladit\.org\/ratchet\/v3\/config/);
+  assert.doesNotMatch(production({mode:'public'},true,false),/4b696f5|Dated profile record/);
+  assert.doesNotMatch(live,/classical encryption|Verified staging snapshot|Kyber1024|e379cd0/);
   for (const report of [{mode:'stopped'}, {release:'Pre-Aurora'}, {release:'Otter Passage'},
       {security_profile:'unknown'}, {security_profile:observedAurora.profile}]) {
     assert.doesNotMatch(production(report,true),/is live on SFO3|Operator update/);

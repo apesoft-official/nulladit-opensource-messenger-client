@@ -70,7 +70,7 @@ export function stagingDetails(report, fresh, isSfo3 = true) {
   const profile = hasReport ? report.aurora_staging_profile : observedAurora.profile;
   const source = hasReport
     ? (fresh ? 'Node-reported staging configuration.' : 'Expired staging report.')
-    : 'Staging endpoint observation · ' + observedAurora.checked;
+    : 'Staging snapshot · ' + observedAurora.checked + ' · Configuration rechecked December 14, 2026';
   const receipt = (!hasReport || report.aurora_receipt_key === true)
     ? '<p>Receipt verification key advertised</p>' : '';
   const release = hasReport ? revision : observedAurora.revision;
@@ -116,11 +116,16 @@ export function walletSecurity(report, fresh = false) {
 function productionEvidence(recognized, announced) {
   const basis = recognized
     ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
-    : announced ? 'Apesoft reports that Aurora Passage is live. A signed production encryption profile is still pending. The exact messaging build and encryption used for live messages are unknown.'
+    : announced ? 'Apesoft reports that Aurora Passage is live. A signed production encryption profile is still pending. The exact client build and encryption used for individual messages remain unverified.'
     : 'No current, recognized encryption profile is available for this node.';
   return `<section class="node-evidence" aria-label="Production evidence">
     <h5>Encryption evidence</h5><p>${basis}</p>
-    ${announced ? '<p>' + github(transportSource + '#L9-L15', 'Aurora hybrid protocol reference on GitHub') + ' · Staging source. The production build has not been matched to this snapshot.</p>' : ''}
+    ${announced ? `<p><strong>Production gateway configuration · December 14, 2026</strong></p>
+      <p>Apesoft SFO3 · San Francisco · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
+      <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
+      <p>Initial key agreement combines X25519 with ML-KEM-768. Devices use these methods to establish a shared secret.</p>
+      <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
+      <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/32c32006b605f4c07d6342b37e1437fff61c103d/docs/active-nodes.md#L5-L9','Dated profile record on GitHub')}</p>` : ''}
     ${recognized ? '<p>' + github(transportSource + '#L9-L15', 'GitHub · Matching algorithm definitions') + ' · Profile reference only. No verified production build match.</p>' : ''}
     <p>No final approved public implementation has been matched to this node’s running messaging build.</p>
     <small>Live message encryption has not been independently verified for this node.</small>
