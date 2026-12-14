@@ -25,3 +25,16 @@ test('only designated releases carry their update emoji', () => {
   assert.equal(updateEmoji('ERA355'),'');
   assert.equal(updateEmoji('arbitrary 🌌'),'');
 });
+
+test('SFO3 operator update is separate from reported production and staging profiles', () => {
+  for (const report of [null, {mode:'preview', aurora_staging_profile:observedAurora.profile}]) {
+    const html = walletSecurity(report);
+    assert.match(html, /Production messages use classical encryption/);
+    assert.match(html, /Aurora Passage is staged and deployment is underway/);
+    assert.match(html, /Operator update · December 14, 2026/);
+    assert.doesNotMatch(html, /Hybrid post-quantum/);
+  }
+  for (const report of [{mode:'stopped'}, {security_profile:'unknown'}, {security_profile:observedAurora.profile}]) {
+    assert.doesNotMatch(walletSecurity(report), /classical encryption/);
+  }
+});
