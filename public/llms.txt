@@ -2,6 +2,13 @@
 
 > NULLADIT is an encrypted messaging project by Apesoft Canada. The project publishes its messenger client source, a reference for verified deployed encryption, and experimental cryptography research.
 
+## SFO3 · San Francisco
+
+- Production · Current messaging. The December 14, 2026 operator update reports classical encryption on SFO3. The current messaging release is unconfirmed. ERA355 records wallet registration.
+- Staging · Aurora Passage. The December 13, 2026 staging observation identified hybrid post-quantum encryption on release e379cd0. The operator reported deployment underway December 14. Production activation remains unconfirmed.
+
+[Active Nodes](https://nulladit.org/?client=1&view=active-nodes)
+
 ## Official resources
 
 - [Official NULLADIT site](https://nulladit.org/): Browser messenger entry point, documentation, research and current installer status.
