@@ -115,3 +115,20 @@ test('a signed hybrid declaration is not evidence of a production exchange', () 
   assert.match(sameBuild,/Release reference only/);
   assert.doesNotMatch(sameBuild,/Verified staging snapshot|Operator update|December 2 release test passed/);
 });
+
+test('release icons stay in their own headings as node reports change', () => {
+  const panels = (report, fresh = true, official = false) => messagingPanels(report, fresh, official, '', '');
+  const staged = {mode:'public', aurora_staging_release:observedAurora.revision};
+  const official = panels(null,false,true);
+  assert.match(official, /<h4><span[^>]+>🛡️<\/span> Production · Live messaging<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging · Aurora Passage<\/h4>/);
+  assert.equal(official.match(/update-emoji/g).length, 2);
+  assert.doesNotMatch(walletSecurity(null), /update-emoji/);
+  assert.equal(panels(staged).match(/update-emoji/g).length, 1);
+  assert.match(panels({...staged,release:'Otter Passage'}), /🦦<\/span> Production/);
+  assert.match(panels({security_profile:observedAurora.profile}), /🌌<\/span> Production/);
+  assert.doesNotMatch(panels({release:'Pre-Aurora'},false), /update-emoji/);
+  for (const report of [{mode:'stopped'}, {security_profile:'unknown'}]) {
+    assert.doesNotMatch(panels(report,true,true), /🛡️/);
+  }
+});
