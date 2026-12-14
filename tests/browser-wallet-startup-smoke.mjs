@@ -6,6 +6,58 @@ import { randomBytes } from 'node:crypto';
 const kind = process.env.NULLADIT_TEST_WALLET || 'metamask';
 assert.ok(['metamask', 'coinbase', 'phantom'].includes(kind));
 
+// Run inside a synthetic wallet-only session. Hold the final reads until after sign-out.
+async function checkAccountRefresh(page) {
+  await page.locator('[data-snapshot-peer="fixture-peer"]').waitFor();
+  await page.locator('.chat-body .bubble').waitFor();
+  await page.clock.install();
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const reads = window.accountReads = { paths: [], held: [], limit: true, hold: false };
+    window.fetch = async (url, options) => {
+      const path = new URL(url, location.href).pathname;
+      if (!['/contacts', '/inbox'].includes(path)) return original(url, options);
+      reads.paths.push(path);
+      if (path === '/contacts' && reads.limit) {
+        return Response.json({}, { status: 429, headers: { 'Retry-After': '10' } });
+      }
+      if (reads.hold && (path === '/inbox' || reads.held.length)) {
+        await new Promise(resolve => reads.held.push({ signal: options.signal, resolve }));
+      }
+      return Response.json(path === '/contacts'
+        ? { identity: 'test-account', contacts: [{ identity: 'fixture-peer', mutual: true }] }
+        : { identity: 'test-account', messages: [{ sender: 'fixture-peer' }] });
+    };
+  });
+  const tab = name => page.locator('[data-tab="' + name + '"]').click();
+  await tab('contacts');
+  await page.locator('#refresh-approvals').click();
+  await page.getByText(/Contact approvals are rate-limited/).waitFor();
+  await tab('messages');
+  await page.locator('#refresh-account-snapshot').click();
+  await page.locator('[role=alert]').filter({hasText: 'rate-limited'}).waitFor();
+  assert.deepEqual(await page.evaluate(() => accountReads.paths), ['/contacts']);
+  assert.equal(await page.locator('[data-snapshot-peer]').count(), 1);
+  assert.equal(await page.locator('.chat-body .bubble').count(), 1);
+  await tab('contacts');
+  await page.clock.fastForward(10500);
+  await page.getByText('Ready to refresh contact approvals.').waitFor();
+  await page.evaluate(() => { accountReads.limit = false; });
+  await tab('messages');
+  await page.locator('#refresh-account-snapshot').click();
+  await page.locator('.contact-panel [role=alert]').waitFor({ state: 'detached' });
+  await tab('contacts');
+  await page.getByText('fixture-peer · Added you back', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => accountReads.paths), ['/contacts', '/contacts', '/inbox']);
+  await page.evaluate(() => { accountReads.hold = true; });
+  await tab('messages');
+  await page.locator('#refresh-account-snapshot').click();
+  await page.waitForFunction(() => accountReads.held.length === 1);
+  await tab('contacts');
+  await page.locator('#refresh-approvals').click();
+  await page.waitForFunction(() => accountReads.held.length === 2);
+}
+
 async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = false, registered = true, discovery = "normal", handoff = false, connectionOutcome, endSession = "accountsChanged", enrollment = false, legacyRegistration = false, missingAccount = false, finalizedRegistration = true, wallet = Wallet.createRandom() }) {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -20,6 +72,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
   const enrollmentRequests = [];
   let message;
   let expires;
+  const checkRefresh = gatewayOnline && endSession === 'signOut' && kind === 'metamask';
   let eraRegistrationCheck = false;
 
   page.on('pageerror', error => errors.push(error.message));
@@ -213,6 +266,13 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         await route.fulfill({ headers, json: { token, identity: 'test-account', expires } });
         return;
       }
+      if (checkRefresh && (path === '/contacts' || path === '/inbox')) {
+        assert.equal(request.postDataJSON().session_token, token);
+        await route.fulfill({ headers, json: path === '/contacts'
+          ? { identity: 'test-account', contacts: [{ identity: 'fixture-peer', mutual: true }] }
+          : { identity: 'test-account', messages: [{ sender: 'fixture-peer' }] } });
+        return;
+      }
       if (path === '/wallet/logout') {
         assert.deepEqual(request.postDataJSON(), { token });
         await route.fulfill({ headers, json: { revoked: true } });
@@ -329,6 +389,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
       assert.equal(localSignatures.length, 1);
       assert.equal(await page.evaluate(() => window.__walletCounters.wrong), 0);
       assert.equal(await page.locator('#create-messaging-account').count(), 0);
+      if (checkRefresh) await checkAccountRefresh(page);
       const logout = page.waitForRequest('https://node.nulladit.org/wallet/logout');
       const events = {
         accountsChanged: { args: [[]], status: /Wallet account changed/ },
@@ -343,6 +404,12 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
         await page.evaluate(({ name, args }) => window.testWalletEvent(name, ...args), { name: endSession, args });
       }
       await logout;
+      if (checkRefresh) {
+        assert.deepEqual(await page.evaluate(() => accountReads.held.map(read => read.signal.aborted)), [true, true]);
+        await page.evaluate(() => accountReads.held.forEach(read => read.resolve()));
+        await page.locator('.auth-page').waitFor();
+        assert.equal(await page.locator('[data-snapshot-peer], #approval-status').count(), 0);
+      }
       await page.getByText(status).waitFor();
       await page.getByText('Network session active', { exact: true }).waitFor({ state: 'hidden' });
       assert.equal(localSignatures.length, 1, 'session termination must not request a new signature');
