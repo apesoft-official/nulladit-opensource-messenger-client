@@ -103,12 +103,13 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : operatorAurora(report, fresh)
-    ? '<p><strong>Apesoft reports that Aurora Passage is live on SFO3.</strong></p><small>Operator update · December 14, 2026</small>'
+    ? '<p><strong>Apesoft reports that Aurora Passage is fully live on SFO3.</strong></p><small>Operator update · December 14, 2026</small>'
     : report.security_profile === observedAurora.profile ? '<p><strong>Hybrid profile reported by SFO3</strong></p>' : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
       ? profileDetails(report.security_profile, fresh ? 'From the gateway report.' : 'Expired report. Current encryption unverified.')
-      : '<small>Signed node report: <span>Message encryption suite unreported.</span></small>') +
+      : report ? '<small>Signed node report: <span>Message encryption suite unreported.</span></small>'
+      : '<small>Awaiting signed node report.</small>') +
     '<h5>Wallet registration</h5>' + enrollment +
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
 }

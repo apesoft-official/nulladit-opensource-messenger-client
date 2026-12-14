@@ -29,9 +29,9 @@ test('only designated releases carry their update emoji', () => {
 test('SFO3 operator update is separate from reported production and staging profiles', () => {
   for (const report of [null, {mode:'preview', aurora_staging_profile:observedAurora.profile}]) {
     const html = walletSecurity(report, Boolean(report));
-    assert.match(html, /Aurora Passage is live on SFO3/);
+    assert.match(html, /Aurora Passage is fully live on SFO3/);
     assert.doesNotMatch(html, /classical encryption|deployment is underway/);
-    assert.doesNotMatch(stagingDetails(report,true), /deployment is underway|is live on SFO3/);
+    assert.doesNotMatch(stagingDetails(report,true), /deployment is underway|is fully live on SFO3/);
     assert.match(html, /Operator update · December 14, 2026/);
     assert.doesNotMatch(html, /Hybrid post-quantum/);
   }
@@ -51,7 +51,7 @@ test('expired and current gateway reports stay separate from staging', () => {
 test('expired and stopped gateways do not announce a live release', () => {
   const expired = walletSecurity({mode:'preview'}, false);
   assert.match(expired, /Live status unknown/);
-  assert.doesNotMatch(expired, /is live on SFO3/);
+  assert.doesNotMatch(expired, /is fully live on SFO3/);
   assert.match(walletSecurity({mode:'stopped'}, true), /Gateway stopped/);
 });
 
@@ -59,7 +59,8 @@ test('the SFO3 announcement never substitutes staging data for a signed live pro
   const production = (report, fresh, official = true) =>
     messagingPanels(report,fresh,official,'','').split('<section class="node-staging"')[0];
   const live = production(null,false);
-  assert.match(live,/Aurora Passage is live on SFO3/);
+  assert.match(live,/Aurora Passage is fully live on SFO3/);
+  assert.match(live,/Awaiting signed node report/);
   assert.match(live,/signed production encryption profile is still pending/);
   assert.match(live,/4b696f5e967b0f8307cfc74e0b375d43e8700153/);
   assert.match(live,/X25519 with ML-KEM-768/);
@@ -68,9 +69,9 @@ test('the SFO3 announcement never substitutes staging data for a signed live pro
   assert.doesNotMatch(live,/classical encryption|Verified staging snapshot|Kyber1024|e379cd0/);
   for (const report of [{mode:'stopped'}, {release:'Pre-Aurora'}, {release:'Otter Passage'},
       {security_profile:'unknown'}, {security_profile:observedAurora.profile}]) {
-    assert.doesNotMatch(production(report,true),/is live on SFO3|Operator update/);
+    assert.doesNotMatch(production(report,true),/is fully live on SFO3|Operator update/);
   }
-  assert.doesNotMatch(production({mode:'public'},false), /is live on SFO3/);
+  assert.doesNotMatch(production({mode:'public'},false), /is fully live on SFO3/);
   assert.doesNotMatch(production({mode:'public'},true,false), /SFO3|Operator update|Aurora Passage/);
 });
 

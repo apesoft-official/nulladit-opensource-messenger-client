@@ -361,10 +361,10 @@ try{
       await page.getByText('Vorticavium wormholes', {exact:true}).waitFor();
       assert.equal(await page.locator('.node-title .update-emoji').count(),0);
       await page.locator('.node-production + .node-staging').waitFor();
-      await page.locator('.node-production').getByText('Aurora Passage is live on SFO3.').waitFor();
+      await page.locator('.node-production').getByText('Aurora Passage is fully live on SFO3.').waitFor();
       assert.equal(await page.locator('.node-production h4 > .update-emoji').textContent(),'🌌');
       assert.equal(await page.locator('.node-staging h4 > .update-emoji[title="Aurora Passage"]').textContent(),'🌌');
-      await page.getByText('0 live', {exact:true}).waitFor();
+      await page.getByText('Public nodes with current signed reports · 0', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
       await page.getByText('Installed update details and government-order status are unavailable.').waitFor();
@@ -377,7 +377,7 @@ try{
       ];
       await refresh.click();
       await page.getByText('Apesoft SFO3 · San Francisco').waitFor();
-      await page.getByText('1 live', {exact:true}).waitFor();
+      await page.getByText('Public nodes with current signed reports · 1', {exact:true}).waitFor();
       await page.getByText('Hybrid post-quantum encryption', {exact:true}).waitFor();
       await page.getByText('Receipt verification key advertised', {exact:true}).waitFor();
       await page.getByText('Message encryption suite unreported.', {exact:true}).waitFor();
@@ -407,7 +407,7 @@ try{
       assert.equal(await relay.locator('.node-production h4 > .update-emoji').textContent(),'🦦');
       independentReports = [];
       await refresh.click();
-      await page.getByText('0 live', {exact:true}).waitFor();
+      await page.getByText('Public nodes with current signed reports · 0', {exact:true}).waitFor();
       assert.equal(await relay.count(),0);
       assert.deepEqual(directoryProbes, [], 'Active Nodes never contacts a gateway');
     }

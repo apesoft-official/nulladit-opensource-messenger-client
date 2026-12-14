@@ -1,10 +1,10 @@
 # Active Nodes
 
-**December 14, 2026 · SFO3 production** — Apesoft reports that Aurora Passage is live on the San Francisco gateway. The directory labels this as an operator update. Signed configuration reports, verification of the running build and evidence from a particular conversation are separate. The December 13 staging snapshot describes the test environment. Independent operators retain their own release and profile information.
-
 ## Production — what carries messages now
 
-On December 14, 2026 the [SFO3 production gateway configuration](https://node.nulladit.org/ratchet/v3/config) returned release `4b696f5e967b0f8307cfc74e0b375d43e8700153` and profile `nulladit-ordinary-mlkem768-x25519-signal-spqr-v1`. Both `production` and `production_approved` were true. This is a dated public endpoint observation. Apesoft reported Aurora Passage live in San Francisco. The endpoint is not a signed directory report or evidence that a specific message used these algorithms.
+**December 14, 2026 · SFO3 production** — Apesoft reports that Aurora Passage is fully live on its San Francisco gateway. When a signed report is unavailable, the directory shows the dated operator update on the SFO3 card. The public node count includes only current signed public reports. Signed configuration reports, verification of the running build and evidence from a particular conversation are separate. The December 13 staging snapshot describes the test environment. Independent operators retain their own release and profile information.
+
+On December 14, 2026 the [SFO3 production gateway configuration](https://node.nulladit.org/ratchet/v3/config) returned release `4b696f5e967b0f8307cfc74e0b375d43e8700153` and profile `nulladit-ordinary-mlkem768-x25519-signal-spqr-v1`. Both `production` and `production_approved` were true. This is a dated public endpoint observation. The endpoint is not a signed directory report or evidence that a specific message used these algorithms.
 
 The advertised profile combines X25519 and ML-KEM-768 to establish a shared secret. The X25519 Double Ratchet and Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768) refresh keys during a conversation. The first uses conventional cryptography. The second adds a method designed to withstand quantum attacks. A final approved public implementation matching this production release has not been established.
 
@@ -14,7 +14,7 @@ On December 14, 2026 the [SFO3 staging configuration](https://staging-node.nulla
 
 ## Reading the directory
 
-Open `/?client=1&view=active-nodes` to read reports without a wallet. The messenger uses the same view. The page reads only GET /api/node-reports on its own origin. This handler reads stored reports. It never probes a node, accesses request headers, logs visitors or forwards traffic. Website infrastructure still receives ordinary connection metadata. Messaging gateway selection starts separately when connecting a wallet.
+Open [Active Nodes](https://nulladit.org/?client=1&view=active-nodes) to read reports without a wallet. The messenger uses the same view. The page reads only GET /api/node-reports on its own origin. This handler reads stored reports. It never probes a node, accesses request headers, logs visitors or forwards traffic. Website infrastructure still receives ordinary connection metadata. Messaging gateway selection starts separately when connecting a wallet.
 
 ## Publishing
 

@@ -37,7 +37,6 @@ The client sends no chat data, device keys or wallet identifiers in these
 checks and adds no telemetry or persistent results. Server retention and
 cross-border processing require separate review with Canadian counsel.
 
-The usual encrypted messenger continues using its existing protocol. The
-staging service offers a browser check. Live SPQR sessions and Vorticavium
+See [Active Nodes](https://nulladit.org/?client=1&view=active-nodes) for the production release reported by each operator and its separate test build. The staging service offers a browser check. Live SPQR sessions and Vorticavium
 require a published compatible transport, authenticated device exchange and
 interoperability tests. This change includes no device installer.
