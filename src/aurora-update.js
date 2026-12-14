@@ -1,3 +1,4 @@
+import { preflightLink } from './aurora-readiness.js';
 // Populate only after the successful election-opening receipt and its block
 // timestamp have been reconciled against the exact Aurora Passage proposal.
 const verifiedOpening = null;
@@ -43,14 +44,15 @@ export function auroraUpdateView(opening = verifiedOpening) {
     <div class="page-title"><div><p class="eyebrow">Operator choice</p><h2>Proposed Updates</h2></div></div>
     <article class="card">
       <h3>Aurora Passage</h3>
-      <p>Apesoft proposes encrypted messaging and online device-to-device chat history transfer on its Frankfurt node.</p>
+      <p>Apesoft proposes encrypted messaging and online device-to-device chat history transfer.</p>
       <p><strong>Aurora Covenant release registry</strong><br>CA 0x738Ebf0d99D2a0c92d7A667b825ae8aa771E9e4e · ZKsync Era</p>
       <p><strong>30-day voting period</strong><br>
       ${dates ? `<span id="aurora-notice-countdown">${noticeCountdown(Date.now(), opening)}</span><br>
         Opened ${utcTime(dates.opened)} · Closes ${utcTime(dates.closes)}<br>
         <a data-url-check href="${dates.url}">View the election-opening transaction on ZKsync Explorer</a>` : waiting}</p>
       <p>A successful vote is followed by a seven-day execution delay.</p>
-      <p><strong>Frankfurt trial</strong><br>The isolated pilot is installed. Public delivery with the candidate is pending verification.</p>
+      <p><strong>San Francisco staging</strong><br>${preflightLink}</p>
+      <p>The browser test checks the gateway and cryptographic profile. It does not send messages or transfer history. Public delivery with the candidate is pending verification.</p>
       <p><a data-url-check href="${repo}/blob/main/docs/proposals/aurora-passage.md">Read the proposal</a></p>
       <h4>GitHub test results</h4>
       <ul>${evidence.map(([label, url]) => `<li><a data-url-check href="${url}">${label}</a></li>`).join('')}</ul>
