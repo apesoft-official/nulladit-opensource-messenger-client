@@ -55,6 +55,18 @@ export function historyDetails(revision) {
     '</section>';
 }
 
+function classicalDetails() {
+  return `<h5>What does classical encryption mean?</h5>
+    <p>Your browser encrypts each message before sending it. “Classical” means the key exchange and signatures are designed to resist attacks by conventional computers. They are not designed to withstand a sufficiently powerful quantum computer.</p>
+    <dl>
+      <dt>Key agreement · X25519</dt><dd>Your browser combines a fresh private key with the recipient’s public key to establish a shared secret.</dd>
+      <dt>Message key · HKDF-SHA-256</dt><dd>Your browser derives a key for this message from the shared secret.</dd>
+      <dt>Encryption · AES-256-GCM</dt><dd>This protects the message text and lets the recipient detect changes.</dd>
+      <dt>Signature · Ed25519</dt><dd>The sender’s browser signs the encrypted message so its origin can be checked against the sender’s public signing key.</dd>
+    </dl>
+    <small>Source: public browser client, message format v1. The gateway’s live configuration remains unverified.</small>`;
+}
+
 export function walletSecurity(report, fresh = false) {
   const registration = report ? report.registration : 'era-permanent-v1';
   const enrollment = registration === 'era-permanent-v1'
@@ -62,7 +74,7 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : !report?.security_profile
-    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>'
+    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
     : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
