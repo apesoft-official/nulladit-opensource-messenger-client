@@ -29,9 +29,9 @@ test('only designated releases carry their update emoji', () => {
 test('SFO3 operator update is separate from reported production and staging profiles', () => {
   for (const report of [null, {mode:'preview', aurora_staging_profile:observedAurora.profile}]) {
     const html = walletSecurity(report, Boolean(report));
-    assert.match(html, /Production messages use classical encryption/);
-    assert.doesNotMatch(html, /Aurora Passage|deployment is underway/);
-    assert.match(stagingDetails(report,true), /Aurora Passage is staged and deployment is underway/);
+    assert.match(html, /Aurora Passage is live on SFO3/);
+    assert.doesNotMatch(html, /classical encryption|deployment is underway/);
+    assert.doesNotMatch(stagingDetails(report,true), /deployment is underway|is live on SFO3/);
     assert.match(html, /Operator update · December 14, 2026/);
     assert.doesNotMatch(html, /Hybrid post-quantum/);
   }
@@ -48,31 +48,33 @@ test('expired and current gateway reports stay separate from staging', () => {
   assert.doesNotMatch(stagingDetails(null,false), /Production messages use classical/);
 });
 
-test('expired and stopped gateways do not claim live classical encryption', () => {
+test('expired and stopped gateways do not announce a live release', () => {
   const expired = walletSecurity({mode:'preview'}, false);
   assert.match(expired, /Live status unknown/);
-  assert.doesNotMatch(expired, /classical encryption/);
+  assert.doesNotMatch(expired, /is live on SFO3/);
   assert.match(walletSecurity({mode:'stopped'}, true), /Gateway stopped/);
 });
 
-test('classical v1 explanation stays with the dated production statement', () => {
-  for (const html of [walletSecurity(null), walletSecurity({mode:'preview'},true)]) {
-    for (const term of ['X25519','HKDF-SHA-256','AES-256-GCM','Ed25519','message format v1','Message encryption suite unreported.']) {
-      assert.ok(html.includes(term), term);
-    }
-    assert.doesNotMatch(html, /Kyber|ML-KEM|SPQR/);
+test('the SFO3 announcement never substitutes staging data for a signed live profile', () => {
+  const production = (report, fresh, official = true) =>
+    messagingPanels(report,fresh,official,'','').split('<section class="node-staging"')[0];
+  const live = production(null,false);
+  assert.match(live,/Aurora Passage is live on SFO3/);
+  assert.match(live,/signed production encryption profile is still pending/);
+  assert.match(live,/Staging source/);
+  assert.doesNotMatch(live,/classical encryption|Verified staging snapshot|Kyber1024|ML-KEM/);
+  for (const report of [{mode:'stopped'}, {release:'Pre-Aurora'}, {release:'Otter Passage'},
+      {security_profile:'unknown'}, {security_profile:observedAurora.profile}]) {
+    assert.doesNotMatch(production(report,true),/is live on SFO3|Operator update/);
   }
-  for (const html of [walletSecurity({mode:'preview'},false), walletSecurity({mode:'stopped'},true),
-    walletSecurity({security_profile:'unknown'},true), walletSecurity({security_profile:observedAurora.profile},true),
-    stagingDetails(null,false)]) {
-    assert.doesNotMatch(html, /What does classical encryption mean|message format v1/);
-  }
+  assert.doesNotMatch(production({mode:'public'},false), /is live on SFO3/);
+  assert.doesNotMatch(production({mode:'public'},true,false), /SFO3|Operator update|Aurora Passage/);
 });
 
 test('GitHub targets are fixed public snapshots scoped to the matching release', () => {
   const live = walletSecurity(null);
   const staged = stagingDetails(null,false);
-  assert.match(live,/crypto\.js#L67-L81/);
+  assert.match(live,/MESSAGING-REGISTRAR-MAINNET\.md/);
   assert.doesNotMatch(live,/aurora\/staging/);
   assert.match(staged,/transport-v3\.mjs#L13"/);
   assert.match(staged,/transport-v3\.mjs#L14"/);
@@ -120,7 +122,7 @@ test('release icons stay in their own headings as node reports change', () => {
   const panels = (report, fresh = true, official = false) => messagingPanels(report, fresh, official, '', '');
   const staged = {mode:'public', aurora_staging_release:observedAurora.revision};
   const official = panels(null,false,true);
-  assert.match(official, /<h4><span[^>]+>🛡️<\/span> Production · Live messaging<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Production · Live messaging · Aurora Passage<\/h4>/);
   assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging · Aurora Passage<\/h4>/);
   assert.equal(official.match(/update-emoji/g).length, 2);
   assert.doesNotMatch(walletSecurity(null), /update-emoji/);
@@ -129,6 +131,6 @@ test('release icons stay in their own headings as node reports change', () => {
   assert.match(panels({security_profile:observedAurora.profile}), /🌌<\/span> Production/);
   assert.doesNotMatch(panels({release:'Pre-Aurora'},false), /update-emoji/);
   for (const report of [{mode:'stopped'}, {security_profile:'unknown'}]) {
-    assert.doesNotMatch(panels(report,true,true), /🛡️/);
+    assert.doesNotMatch(panels(report,true,true).split('<section class="node-staging"')[0], /update-emoji/);
   }
 });

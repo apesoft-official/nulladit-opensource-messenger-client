@@ -1,5 +1,7 @@
 # Active Nodes
 
+**December 14, 2026 · SFO3 production** — Apesoft reports that Aurora Passage is live on the San Francisco gateway. The directory labels this as an operator update. Signed configuration reports, verification of the running build and evidence from a particular conversation are separate. The December 13 staging snapshot describes the test environment. Independent operators retain their own release and profile information.
+
 Open `/?client=1&view=active-nodes` to read reports without a wallet. The messenger uses the same view. The page reads only GET /api/node-reports on its own origin. This handler reads stored reports. It never probes a node, accesses request headers, logs visitors or forwards traffic. Website infrastructure still receives ordinary connection metadata. Messaging gateway selection starts separately when connecting a wallet.
 
 ## Publishing
