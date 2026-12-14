@@ -1,6 +1,6 @@
 import {historyDetails, observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
-import { nicknameEditor, paintNicknames, removeWithdrawnNicknames } from './contact-nicknames.js';
+import { nicknameEditor, paintNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
 import { clearSavedRegistrationHash, hasNetworkRegistration, registerOnEra, registrationReceiptStatus, savedRegistrationHash, verifySavedRegistrationWallet } from './registration-payment.js';
 import { checkAcceptedRegistration, ensureEra, signOnEra, nodeBase, PHANTOM_SIGN_IN_CHAIN_ID } from './session-auth.js';
@@ -8,7 +8,7 @@ import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLa
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { forgetWalletActivation } from './wallet-message.js';
-import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot } from './account-snapshot.js';
+import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot, loadContactApprovals, resetAccountReads } from './account-snapshot.js';
 import { showHistoryTransferAvailability } from './chat-history.js';
 import { getSwcPlayer } from './swc-player.js';
 import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
@@ -158,11 +158,18 @@ function contactWhitelistView() {
   return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><p>Once you both approve, you can give your contact a nickname in this browser. Your contact won’t see it.</p><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
 }
 
+let approvalRetryTimer;
+
 function showApprovals() {
+  clearTimeout(approvalRetryTimer);
   const output = document.querySelector('#approval-status');
   const button = document.querySelector('#refresh-approvals');
   const approvals = state.contactApprovals;
   if (!output || !button || approvals?.token !== state.session) return;
+  const remaining = approvals.retryAt - Date.now();
+  if (remaining > 0) {
+    approvalRetryTimer = setTimeout(showApprovals, Math.min(remaining, 2147483647));
+  }
   button.disabled = approvals.pending;
   const origin = nodeBase().origin;
   const rows = approvals.contacts?.map(contact => {
@@ -178,46 +185,23 @@ function showApprovals() {
     return group;
   });
   if (rows?.length && !approvals.message) output.replaceChildren(...rows);
-  else output.textContent = approvals.message || 'No saved messaging contacts.';
+  else if (approvals.retryAt && approvals.retryAt <= Date.now()) {
+    output.textContent = 'Ready to refresh contact approvals.';
+  } else output.textContent = approvals.message || 'No saved messaging contacts.';
 }
 
 async function refreshApprovals() {
   const token = state.session;
-  const identity = state.identity;
-  if (!token || state.sessionExpires * 1000 <= Date.now()) return;
-  const previous = state.contactApprovals;
-  if (previous?.token === token && (previous.pending || previous.retryAt > Date.now())) return;
-
-  const approvals = { token, pending: true, message: 'Checking approvals…' };
-  state.contactApprovals = approvals;
+  const pending = loadContactApprovals(state);
   showApprovals();
   try {
-    const response = await fetch(new URL('/contacts', nodeBase()), {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session_token: token}), credentials: 'include',
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)
-    });
-    if (response.status === 429) {
-      const retry = response.headers.get('Retry-After')?.trim();
-      const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
-      approvals.retryAt = Date.now() + (Number.isFinite(delay) && delay > 0 ? delay : 60000);
-      approvals.message = 'Contact approvals are rate-limited. Wait before refreshing.';
-      return;
-    }
-    if (!response.ok) throw Error();
-    const result = await response.json();
-    if (result.identity !== identity || !Array.isArray(result.contacts)) throw Error();
-    approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
-    approvals.message = '';
-    if (state.contactApprovals === approvals && state.session === token && state.identity === identity) {
-      removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
-      paintNicknames(state, nodeBase().origin);
-    }
+    await pending;
   } catch {
-    approvals.message = 'Approval status unavailable. Refresh to retry.';
-  } finally {
-    approvals.pending = false;
-    if (state.session === token && state.sessionExpires * 1000 > Date.now()) showApprovals();
+    // The shared Contacts reader records the error and retry deadline.
+  }
+  if (state.session === token && state.sessionExpires * 1000 > Date.now()) {
+    showApprovals();
+    paintNicknames(state, nodeBase().origin);
   }
 }
 
@@ -1036,8 +1020,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.networkRegistered = null;
   state.resumePaidSetup = false;
   state.permanentRegistration = false;
-  state.accountSnapshot = null;
-  state.contactApprovals = null;
+  resetAccountReads(state);
   state.identity = null;
   state.sessionExpires = null;
   state.ageConfirmed = false;
@@ -1452,13 +1435,14 @@ async function connectNodeSession(createAccount = false) {
     if (supersededSetupToken) void revokeSetupSession(supersededSetupToken);
     clearSavedRegistrationHash(wallet);
     stopRegistrationReceiptWatch();
+    if (state.session && state.session !== result.token) resetAccountReads(state);
     state.session = result.token;
     state.sessionWallet = wallet;
     state.identity = result.identity;
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
     scheduleWalletContextCheck(result.token);
-    if (state.walletOnly) void loadAccountSnapshot(state).then(renderConsole);
+    if (state.walletOnly) void loadAccountSnapshot(state).then(updated => { if (updated) renderConsole(); });
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -1759,6 +1743,7 @@ function bind() {
 let stopNoticeClock;
 
 export function renderConsole() {
+  clearTimeout(approvalRetryTimer);
   stopNoticeClock?.();
   stopNoticeClock = undefined;
   stopLoginGridVisualizer?.();
@@ -1912,6 +1897,7 @@ export function renderConsole() {
           });
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
+          if (state.session && state.session !== result.session.token) resetAccountReads(state);
           state.session = result.session.token;
           state.sessionWallet = state.wallet;
           state.identity = result.identity;

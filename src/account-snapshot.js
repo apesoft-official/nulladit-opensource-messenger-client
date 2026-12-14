@@ -3,57 +3,152 @@ import { removeWithdrawnNicknames } from './contact-nicknames.js';
 import { bindWalletComposer, walletComposer } from './wallet-message.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
-async function post(path, sessionToken) {
-  const url = new URL(path, nodeBase());
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_token: sessionToken }),
-    cache: 'no-store',
-    credentials: 'include',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) {
-    throw new Error('Gateway account data unavailable (' + response.status + ')');
-  }
-  return response.json();
+const sessions = new WeakMap();
+const rateLimitMessage = 'Contact approvals are rate-limited. Wait before refreshing.';
+
+export function resetAccountReads(state) {
+  const session = sessions.get(state);
+  sessions.delete(state);
+  session?.controller.abort();
+  state.contactApprovals = null;
+  state.accountSnapshot = null;
+  state.accountSnapshotError = '';
+  state.accountSnapshotBusy = false;
 }
 
-export async function loadAccountSnapshot(state) {
-  if (!state.session || !state.walletOnly) return;
-  const token = state.session;
-  const selected = state.accountSnapshot?.token === token ? state.accountSnapshot.selected : undefined;
-  state.accountSnapshot = null;
+function sessionFor(state) {
+  if (!state.session || !(state.sessionExpires * 1000 > Date.now())) return null;
+  let session = sessions.get(state);
+  if (!session || session.token !== state.session || session.identity !== state.identity) {
+    resetAccountReads(state);
+    session = { token: state.session, identity: state.identity, controller: new AbortController() };
+    sessions.set(state, session);
+  }
+  return session;
+}
+
+function current(state, session) {
+  return sessions.get(state) === session && session.token === state.session &&
+    session.identity === state.identity && state.sessionExpires * 1000 > Date.now();
+}
+
+function retryDeadline(header) {
+  const value = header?.trim();
+  const now = Date.now();
+  const deadline = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isSafeInteger(deadline) ? Math.max(now, deadline) : now + 60000;
+}
+
+async function post(path, session) {
+  const controller = new AbortController();
+  const owner = session.controller.signal;
+  owner.throwIfAborted();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  const abort = () => {
+    clearTimeout(timeout);
+    controller.abort();
+  };
+  owner.addEventListener('abort', abort, { once: true });
+  try {
+    const response = await fetch(new URL(path, nodeBase()), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_token: session.token }),
+      cache: 'no-store', credentials: 'include', redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) {
+      const limited = path === '/contacts' && response.status === 429;
+      throw Object.assign(new Error(limited ? rateLimitMessage :
+        'Gateway account data unavailable (' + response.status + ')'), {
+        status: response.status, retryAt: limited ? retryDeadline(response.headers.get('Retry-After')) : 0,
+      });
+    }
+    const result = await response.json();
+    if (result?.identity !== session.identity ||
+        !Array.isArray(path === '/contacts' ? result.contacts : result.messages)) {
+      throw Object.assign(new Error('The gateway returned invalid account data'), { invalid: true });
+    }
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    owner.removeEventListener('abort', abort);
+  }
+}
+
+function handleReadError(state, error) {
+  if (error.invalid || error.status === 401 || error.status === 403) {
+    state.accountSnapshot = null;
+    state.contactApprovals = null;
+  } else if (state.accountSnapshot) {
+    // Keep the last conversation list for display. Sending needs fresh capability data.
+    state.accountSnapshot.sendAuthorization = undefined;
+  }
+}
+
+export function loadContactApprovals(state) {
+  const session = sessionFor(state);
+  if (!session) return Promise.resolve(null);
+  if (session.contacts) return session.contacts;
+  if (state.contactApprovals?.retryAt > Date.now()) {
+    return Promise.reject(new Error(rateLimitMessage));
+  }
+
+  const approvals = { token: session.token, pending: true, message: 'Checking approvals…' };
+  state.contactApprovals = approvals;
+  session.contacts = post('/contacts', session).then(result => {
+    if (!current(state, session)) return null;
+    approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
+    approvals.message = '';
+    removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
+    if (state.walletOnly && (state.accountSnapshot || session.snapshot)) {
+      state.accountSnapshot = {
+        encryptedMessages: [], ...state.accountSnapshot, token: session.token,
+        contacts: result.contacts, sendAuthorization: result.send_authorization,
+      };
+    }
+    if (state.accountSnapshotError === rateLimitMessage) state.accountSnapshotError = '';
+    return result;
+  }).catch(error => {
+    if (current(state, session)) {
+      handleReadError(state, error);
+      approvals.retryAt = error.retryAt;
+      approvals.message = error.status === 429 ? rateLimitMessage : 'Approval status unavailable. Refresh to retry.';
+      state.contactApprovals = approvals;
+    }
+    throw error;
+  }).finally(() => {
+    approvals.pending = false;
+    session.contacts = null;
+  });
+  return session.contacts;
+}
+
+export function loadAccountSnapshot(state) {
+  if (!state.walletOnly) return Promise.resolve(false);
+  const session = sessionFor(state);
+  if (!session) return Promise.resolve(false);
+  if (session.snapshot) return session.snapshot;
   state.accountSnapshotBusy = true;
   state.accountSnapshotError = '';
-  try {
-    const [contactResult, inboxResult] = await Promise.all([
-      post('/contacts', state.session),
-      post('/inbox', state.session),
-    ]);
-    if (contactResult.identity !== state.identity ||
-        inboxResult.identity !== state.identity ||
-        !Array.isArray(contactResult.contacts) ||
-        !Array.isArray(inboxResult.messages)) {
-      throw new Error('The gateway returned an invalid account snapshot');
+  session.snapshot = (async () => {
+    try {
+      // Respect the shared Contacts cooldown before starting an inbox request.
+      const contacts = await loadContactApprovals(state);
+      if (!contacts || !current(state, session)) return false;
+      const inbox = await post('/inbox', session);
+      if (!current(state, session)) return false;
+      // A newer Contacts read or a selection change can occur while the inbox loads.
+      if (state.accountSnapshot) state.accountSnapshot.encryptedMessages = inbox.messages;
+    } catch (error) {
+      if (!current(state, session)) return false;
+      handleReadError(state, error);
+      state.accountSnapshotError = error.message || 'Account data could not be synchronized';
+    } finally {
+      session.snapshot = null;
+      if (current(state, session)) state.accountSnapshotBusy = false;
     }
-    if (state.session !== token) return;
-    removeWithdrawnNicknames(state, nodeBase().origin, contactResult.contacts);
-    state.accountSnapshot = {
-      token,
-      selected,
-      contacts: contactResult.contacts,
-      sendAuthorization: contactResult.send_authorization,
-      encryptedMessages: inboxResult.messages,
-    };
-  } catch (error) {
-    if (state.session !== token) return;
-    state.accountSnapshot = null;
-    state.accountSnapshotError = error?.message || 'Account data could not be synchronized';
-  } finally {
-    if (state.session === token) state.accountSnapshotBusy = false;
-  }
+    return current(state, session);
+  })();
+  return session.snapshot;
 }
 
 export function accountSnapshotView(state, esc) {
@@ -103,7 +198,7 @@ export function bindAccountSnapshot(state, render, validate) {
     });
   }
   document.querySelector('#refresh-account-snapshot')?.addEventListener('click', async () => {
-    await loadAccountSnapshot(state);
-    render();
+    if (state.accountSnapshotBusy) return;
+    if (await loadAccountSnapshot(state)) render();
   });
 }
