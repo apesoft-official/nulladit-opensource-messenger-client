@@ -1,3 +1,4 @@
+import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname } from './contact-nicknames.js';
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
@@ -34,9 +35,9 @@ function readArchive() {
   if (!Array.isArray(entries) || entries.length > 5000) throw Error('Invalid local sent archive');
   return entries;
 }
-async function saveSent(api, peer, message, sequence, scope, order) {
+async function saveSent(api, peer, message, sequence, scope, order, profile) {
   const keys = await exportPublicKeys(api.keys);
-  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence,order}), api.identity, api.identity);
+  const sealed = await encryptMessage(keys.encryption_public, JSON.stringify({peer,text:message,sequence,order,profile}), api.identity, api.identity);
   const key=scope+':sent-ciphertext';
   const append = () => {
     const entries=JSON.parse(localStorage.getItem(key)||'[]');
@@ -55,7 +56,7 @@ function paintConversation() {
   for (const m of history.filter(m=>m.peer===selected)) {
     const row = document.createElement('div');
     row.className = 'message' + (m.mine ? ' mine' : '');
-    const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = m.text;
+    const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.innerHTML = messageBadge(m.profile); bubble.append(m.text);
     const receipt = document.createElement('div'); receipt.className = 'receipt';
     receipt.textContent = receiptLabel(m);
     row.append(bubble,receipt); fragment.append(row);
@@ -73,7 +74,7 @@ async function synchronize(api, active) {
       try {
         const item=JSON.parse(await api.decrypt(envelope));
         if (typeof item.peer==='string' && typeof item.text==='string' && Array.from(item.text).length <= MAX_MESSAGE_CHARACTERS && contacts.has(item.peer))
-          saved.push({peer:item.peer,text:item.text,order:item.order,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
+          saved.push({peer:item.peer,profile:item.profile,text:item.text,order:item.order,mine:true,sequence:validSequence(item.sequence)?item.sequence:null});
       } catch { /* corrupt local archive entry is not trusted */ }
     }
     if (!active()) return;
@@ -88,7 +89,7 @@ async function synchronize(api, active) {
   for (const [i,envelope] of result.messages.entries()) {
     if (!active()) return;
     if (!contacts.has(envelope.sender)) continue;
-    try { const {text,order}=decodeBody(await api.decrypt(envelope)); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,mine:false,text,order,sequence:hasSequence?sequences[i]:null}); }
+    try { const {text,order}=decodeBody(await api.decrypt(envelope)); if (Array.from(text).length > MAX_MESSAGE_CHARACTERS) continue; incoming.push({peer:envelope.sender,profile:messageProfile(envelope),mine:false,text,order,sequence:hasSequence?sequences[i]:null}); }
     catch { /* individual corrupt envelopes must not block other messages */ }
   }
   if (!active()) return;
@@ -194,7 +195,7 @@ export function messengerView(state, esc) {
       </header>
       <div class="chat-body">
         ${history.some(m=>m.peer===selected&&!m.order)?'<p>Earlier messages have no recorded Era block.</p>':''}
-        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
+        ${history.filter(m=>m.peer===selected).map(m=>`<div class="message ${m.mine?'mine':''}"><div class="bubble">${messageBadge(m.profile)}${esc(m.text)}</div><div class="receipt">${esc(receiptLabel(m))}</div></div>`).join('')}
         ${!selected ? '<p>Select a conversation, or add a contact in Whitelist.</p>' : ''}
       </div>
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
@@ -328,8 +329,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       const result=await api.send(id,key,message,order);
       if(result.accepted!==true)throw new Error('Gateway acceptance not confirmed');
       const sequence=validSequence(result.index)?result.index:null;
-      if(active()){history=ordered([...history,{peer:id,mine:true,text:message,sequence,order}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
-      try { await saveSent(api,id,message,sequence,scope,order); }
+      if(active()){history=ordered([...history,{peer:id,mine:true,profile:result.messageProfile,text:message,sequence,order}]);feedback=sequence===null?'Gateway accepted ciphertext, but did not return a valid sequence':'Gateway accepted ciphertext';}
+      try { await saveSent(api,id,message,sequence,scope,order,result.messageProfile); }
       catch { if(active()) feedback='Message accepted by node, but local history could not be saved. Do not resend automatically.'; }
     });
   });

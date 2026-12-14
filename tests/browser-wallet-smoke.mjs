@@ -722,6 +722,7 @@ try{
   assert.deepEqual(requests.slice(beforeReturn).filter(p=>p.startsWith('/wallet/')||p.startsWith('/setup/')),['/wallet/login/challenge','/wallet/login']);
   assert.deepEqual(await readDeviceKey(),original);
   await page.locator('.chat-body .bubble').filter({hasText:'private smoke message'}).waitFor();
+  assert.equal(await page.locator('.mine .message-encryption').first().getAttribute('data-emoji'), '🛡️');
   assert.equal(await page.locator('.chat-head bdi').textContent(), marker + ' River 🍁');
   assert.equal(await page.locator('#withdraw-contact, #contact-form, #show-key').count(),0);
   await page.getByText('Network session active',{exact:true}).waitFor();

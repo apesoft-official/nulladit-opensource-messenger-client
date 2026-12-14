@@ -59,7 +59,7 @@ test('sign-out cancels Aurora roster reads and a late result cannot repopulate M
   const dir = await mkdtemp(join(tmpdir(),'aurora-logout-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   await writeFile(join(dir,'package.json'),'{"type":"module"}');
-  for (const name of ['aurora-client.js','account-snapshot.js']) {
+  for (const name of ['aurora-client.js','account-snapshot.js','message-badge.js','node-security.js']) {
     await writeFile(join(dir,name),await readFile(new URL('../src/'+name,import.meta.url)));
   }
   const adapter = {origin:'https://gateway.test',verify:async()=>{}};
