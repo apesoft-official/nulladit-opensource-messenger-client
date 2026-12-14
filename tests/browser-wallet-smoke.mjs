@@ -361,8 +361,8 @@ try{
       await page.getByText('Vorticavium wormholes', {exact:true}).waitFor();
       assert.equal(await page.locator('.node-title .update-emoji').count(),0);
       await page.locator('.node-production + .node-staging').waitFor();
-      await page.locator('.node-production').getByText('Production messages use classical encryption.').waitFor();
-      assert.equal(await page.locator('.node-production h4 > .update-emoji').textContent(),'🛡️');
+      await page.locator('.node-production').getByText('Aurora Passage is live on SFO3.').waitFor();
+      assert.equal(await page.locator('.node-production h4 > .update-emoji').textContent(),'🌌');
       assert.equal(await page.locator('.node-staging h4 > .update-emoji[title="Aurora Passage"]').textContent(),'🌌');
       await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
