@@ -125,8 +125,8 @@ test('release icons stay in their own headings as node reports change', () => {
   const panels = (report, fresh = true, official = false) => messagingPanels(report, fresh, official, '', '');
   const staged = {mode:'public', aurora_staging_release:observedAurora.revision};
   const official = panels(null,false,true);
-  assert.match(official, /<h4><span[^>]+>🌌<\/span> Production — what carries messages now · Aurora Passage<\/h4>/);
-  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging — what is being tested · Aurora Passage<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Production — what carries messages now · Aurora Passage · 4b696f5 · ML-KEM-768<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging — what is being tested · Test build e379cd0 · Kyber1024<\/h4>/);
   assert.equal(official.match(/update-emoji/g).length, 2);
   assert.doesNotMatch(walletSecurity(null), /update-emoji/);
   assert.equal(panels(staged).match(/update-emoji/g).length, 1);
@@ -150,4 +150,13 @@ test('unknown staging revisions have no Aurora label or borrowed links', () => {
   const html = messagingPanels({mode:'public',aurora_staging_release:'a'.repeat(40)},true,false,'','');
   assert.match(html,/Release unverified/);
   assert.doesNotMatch(html,/Aurora Passage|e379cd0|github.com/);
+});
+
+test('SFO3 separates its production endpoint from the distinct test gateway', () => {
+  const [live,stage] = messagingPanels(null,false,true,'','').split('<section class="node-staging"');
+  assert.match(live,/4b696f5 · ML-KEM-768/);
+  assert.match(stage,/Separate test gateway/);
+  assert.doesNotMatch(stage,/4b696f5|Staging — what is being tested · Aurora Passage/);
+  const independent = messagingPanels({mode:'public',aurora_staging_release:observedAurora.revision},true,false,'','');
+  assert.doesNotMatch(independent,/4b696f5|Kyber1024|Separate test gateway/);
 });

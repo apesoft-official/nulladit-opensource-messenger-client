@@ -32,7 +32,7 @@ function stagingReferences(profile, isSfo3) {
        <p>Key updates: ${github(transportSource + '#L13', 'X25519 Double Ratchet')} and ${github(transportSource + '#L14', 'Sparse Post-Quantum Ratchet (SPQR v1, ML-KEM-768)')}.</p>`
     : '';
   return `<section class="node-evidence" aria-label="Staging evidence">
-    <h5>Encryption evidence · Aurora Passage e379cd0</h5>
+    <h5>Encryption evidence · Test build e379cd0</h5>
     <p><strong>${isSfo3 ? 'Verified staging snapshot' : 'Release reference only'}</strong> · December 13, 2026</p>
     <p>The published files match the dated SFO3 snapshot. The links describe the configuration and transport. This snapshot does not include the ratchet implementation. ${isSfo3 ? 'Production approval was off in this December 13 staging snapshot.' : 'This is not a test of this operator’s node. Its approval status is unknown.'}</p>
     <p>${github(stagingSource + 'gateway.json#L3-L14', 'Gateway profile and approval flags')} · ${github(stagingSource + 'verify.mjs', 'Verification code')} · ${github(stagingSource + 'staging.test.mjs', 'Test cases')}</p>
@@ -103,7 +103,7 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : operatorAurora(report, fresh)
-    ? '<p><strong>Aurora Passage is live on SFO3.</strong></p><small>Operator update · December 14, 2026</small>'
+    ? '<p><strong>Apesoft reports that Aurora Passage is live on SFO3.</strong></p><small>Operator update · December 14, 2026</small>'
     : report.security_profile === observedAurora.profile ? '<p><strong>Hybrid profile reported by SFO3</strong></p>' : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
@@ -116,12 +116,12 @@ export function walletSecurity(report, fresh = false) {
 function productionEvidence(recognized, announced) {
   const basis = recognized
     ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
-    : announced ? 'Apesoft reports that Aurora Passage is live. A signed production encryption profile is still pending. The exact client build and encryption used for individual messages remain unverified.'
+    : announced ? 'A signed production encryption profile is still pending. The exact client build and encryption used for individual messages remain unverified.'
     : 'No current, recognized encryption profile is available for this node.';
   return `<section class="node-evidence" aria-label="Production evidence">
     <h5>Encryption evidence</h5><p>${basis}</p>
     ${announced ? `<p><strong>Production gateway configuration · December 14, 2026</strong></p>
-      <p>Gateway release · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
+      <p>Observed gateway revision · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
       <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
       <p>Initial key agreement combines X25519 with ML-KEM-768. Devices use these methods to establish a shared secret.</p>
       <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
@@ -143,17 +143,20 @@ export function messagingPanels(report, fresh, isSfo3, gatewayHtml, observationH
     : profileDetails(report?.security_profile, fresh ? 'From the signed node report.' : 'Expired report. Current encryption unverified.');
   const stage = report ? report.aurora_staging_release : isSfo3 ? observedAurora.revision : null;
   const hasStage = Boolean(stage || report?.aurora_staging_profile);
-  const stageLabel = stage === observedAurora.revision ? updateEmoji('Aurora Passage') + 'Staging — what is being tested · Aurora Passage'
+  const knownTest = stage === observedAurora.revision;
+  const testProfile = report ? report.aurora_staging_profile : isSfo3 ? observedAurora.profile : null;
+  const stageLabel = knownTest ? updateEmoji('Aurora Passage') + 'Staging — what is being tested · Test build e379cd0' +
+    (testProfile === observedAurora.profile ? ' · Kyber1024' : '')
     : hasStage ? 'Staging — what is being tested · Release unverified' : 'Staging — what is being tested · No report';
   return `<section class="node-production" aria-label="Production messaging">
-    <h4>${updateEmoji(productionRelease)}Production — what carries messages now${productionRelease === 'Aurora Passage' ? ' · Aurora Passage' : ''}</h4>
+    <h4>${updateEmoji(productionRelease)}Production — what carries messages now${announced ? ' · Aurora Passage · 4b696f5 · ML-KEM-768' : productionRelease === 'Aurora Passage' ? ' · Aurora Passage' : ''}</h4>
     ${live}
     ${productionEvidence(recognized, announced)}
     ${gatewayHtml}
   </section>
   <section class="node-staging" aria-label="${stage === observedAurora.revision ? 'Aurora staging' : 'Staging'}">
     <div><h4>${stageLabel}</h4>
-    <strong>Test environment only</strong></div>
+    <strong>${knownTest && announced ? 'Separate test gateway. This build is for testing only. Production runs a different version according to Apesoft.' : 'Test environment only'}</strong></div>
     ${observationHtml}
     ${stagingDetails(report, fresh, isSfo3)}
   </section>`;
