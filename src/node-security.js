@@ -121,7 +121,7 @@ function productionEvidence(recognized, announced) {
   return `<section class="node-evidence" aria-label="Production evidence">
     <h5>Encryption evidence</h5><p>${basis}</p>
     ${announced ? `<p><strong>Production gateway configuration · December 14, 2026</strong></p>
-      <p>Apesoft SFO3 · San Francisco · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
+      <p>Gateway release · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
       <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
       <p>Initial key agreement combines X25519 with ML-KEM-768. Devices use these methods to establish a shared secret.</p>
       <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
