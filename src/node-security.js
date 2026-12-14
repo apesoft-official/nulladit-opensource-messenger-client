@@ -108,7 +108,7 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : !report?.security_profile
-    ? '<p>' + updateEmoji('Pre-Aurora') + '<strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
+    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
     : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
@@ -118,10 +118,7 @@ export function walletSecurity(report, fresh = false) {
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
 }
 
-function productionEvidence(report, fresh, isSfo3) {
-  const current = fresh && report?.mode !== 'stopped';
-  const recognized = current && report?.security_profile === observedAurora.profile;
-  const classical = isSfo3 && (!report || (current && !report.security_profile));
+function productionEvidence(report, recognized, classical) {
   const basis = recognized
     ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
     : classical ? 'The operator describes classical messaging. The linked code documents the browser client.'
@@ -134,13 +131,20 @@ function productionEvidence(report, fresh, isSfo3) {
 }
 
 export function messagingPanels(report, fresh, isSfo3, gatewayHtml, observationHtml) {
+  const current = fresh && report?.mode !== 'stopped';
+  const recognized = current && report?.security_profile === observedAurora.profile;
+  const classical = isSfo3 && (!report || (current && !report.security_profile));
+  // Only use this node's production evidence for its live heading.
+  const productionRelease = classical ? 'Pre-Aurora'
+    : recognized ? 'Aurora Passage'
+    : current && !report?.security_profile ? report?.release : null;
   const live = isSfo3 ? walletSecurity(report, fresh)
     : profileDetails(report?.security_profile, fresh ? 'From the signed node report.' : 'Expired report. Current encryption unverified.');
   const hasStage = isSfo3 || Boolean(report?.aurora_staging_release);
   return `<section class="node-production" aria-label="Production messaging">
-    <h4>Production · Live messaging</h4>
+    <h4>${updateEmoji(productionRelease)}Production · Live messaging</h4>
     ${live}
-    ${productionEvidence(report, fresh, isSfo3)}
+    ${productionEvidence(report, recognized, classical)}
     ${gatewayHtml}
   </section>
   <section class="node-staging" aria-label="${hasStage ? 'Aurora staging' : 'Staging'}">

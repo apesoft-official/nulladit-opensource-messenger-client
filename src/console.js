@@ -1,4 +1,4 @@
-import {messagingPanels, observedAurora, updateEmoji} from './node-security.js';
+import {messagingPanels, observedAurora} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames } from './contact-nicknames.js';
 import {auroraUpdateView, startNoticeClock} from './aurora-update.js';
@@ -422,7 +422,7 @@ function activeNodesView() {
           ${panels(sfo3, true)}
         </div></article>
         ${nodes.filter(node => node.site !== 'sfo3').map(node => `<article class="node-card"><div>
-          <div class="node-title"><h3>${updateEmoji(node.release)}${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
+          <div class="node-title"><h3>${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
           <p>Independent public relay</p>${panels(node, false)}
         </div></article>`).join('')}
       </div>
