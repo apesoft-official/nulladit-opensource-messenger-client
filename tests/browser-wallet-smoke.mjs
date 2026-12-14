@@ -358,7 +358,10 @@ try{
       await page.getByText('Gateway online', {exact:true}).waitFor();
       await page.getByText('Encryption profile unreported or unrecognized.', {exact:true}).waitFor();
       await page.getByText('Vorticavium wormholes', {exact:true}).waitFor();
-      assert.equal(await page.locator('.node-title .update-emoji[title="Aurora Passage"]').textContent(),'🌌');
+      assert.equal(await page.locator('.node-title .update-emoji').count(),0);
+      await page.locator('.node-production + .node-staging').waitFor();
+      await page.locator('.node-production').getByText('Production messages use classical encryption.').waitFor();
+      assert.equal(await page.locator('.node-staging .update-emoji[title="Aurora Passage"]').textContent(),'🌌');
       await page.getByText('0 live', {exact:true}).waitFor();
       const refresh = page.locator('#refresh-active-nodes:not([disabled])');
       await refresh.waitFor();
