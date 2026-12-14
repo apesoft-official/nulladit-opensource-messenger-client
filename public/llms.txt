@@ -3,6 +3,7 @@
 > NULLADIT is an encrypted messaging project by Apesoft Canada. The project publishes its messenger client source, a reference for verified deployed encryption, and experimental cryptography research.
 
 ## Official resources
+- [Active Nodes](https://nulladit.org/?client=1&view=active-nodes): Current messaging and staging reports, with sources and verification status.
 
 - [Official NULLADIT site](https://nulladit.org/): Browser messenger entry point, documentation, research and current installer status.
 - [NOMC — NULLADIT Open Source Messenger Client](https://github.com/apesoft-official/nulladit-opensource-messenger-client): Public client source, build instructions and compatibility documentation.
