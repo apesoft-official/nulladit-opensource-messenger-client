@@ -392,7 +392,7 @@ function activeNodesView() {
   const auroraRelease = sfo3?.aurora_staging_release;
   const auroraObservation = typeof auroraRelease === 'string' && /^[a-f0-9]{40}$/.test(auroraRelease)
     ? `${fresh ? 'Reported staging release' : 'Expired staging report'} <code>${auroraRelease.slice(0,7)}</code> · ${reportedTime(sfo3)}`
-    : 'Last verified staging release <code>' + observedAurora.revision.slice(0,7) + '</code> · December 13, 2026';
+    : sfo3 ? 'Staging version unreported.' : 'Last verified staging release <code>' + observedAurora.revision.slice(0,7) + '</code> · December 13, 2026';
   const release = node => escapeHTML(publicUpdateText(node?.release,80) || 'Version unreported');
   return `
     <div class="content-page">
@@ -408,7 +408,7 @@ function activeNodesView() {
         <article class="node-card"><div>
           <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
           <p>San Francisco, California, USA · Apesoft-operated gateway</p>
-          <section aria-label="Production messaging"><h4>Production · Current messaging</h4>
+          <section class="node-production" aria-label="Production messaging"><h4>Production · Live messaging</h4>
           ${walletSecurity(sfo3, fresh)}
           <h5>Gateway release</h5>
           ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Reported gateway release' : 'Last reported gateway release'}</strong> · ${release(sfo3)}</p>
@@ -416,17 +416,17 @@ function activeNodesView() {
           <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
           : '<p><strong>Last verified registration update</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}
           </section>
-          <section aria-label="Aurora staging"><div class="node-title"><h4>${updateEmoji('Aurora Passage')}Staging · Aurora Passage</h4></div>
+          <section class="node-staging" aria-label="Aurora staging"><div><h4>${updateEmoji('Aurora Passage')}Staging · Aurora Passage</h4><strong>Test environment only</strong></div>
           <p>${auroraObservation}</p>
           ${stagingDetails(sfo3, fresh)}
           </section>
         </div></article>
         ${nodes.filter(node => node.site !== 'sfo3').map(node => `<article class="node-card"><div>
           <div class="node-title"><h3>${updateEmoji(node.release)}${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
-          <p>Independent public relay</p><p><strong>Running update</strong> · ${release(node)}</p><small>Node reported ${reportedTime(node)}</small>
+          <p>Independent public relay</p><section class="node-production" aria-label="Production messaging"><h4>Production · Live messaging</h4><p><strong>Running update</strong> · ${release(node)}</p><small>Node reported ${reportedTime(node)}</small>
           ${profileDetails(node.security_profile, 'From the signed node report.')}
           ${historyDetails(node.release)}
-          ${nodeUpdatesView(node)}
+          ${nodeUpdatesView(node)}</section>
         </div></article>`).join('')}
       </div>
     </div>
