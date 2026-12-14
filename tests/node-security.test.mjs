@@ -30,11 +30,20 @@ test('SFO3 operator update is separate from reported production and staging prof
   for (const report of [null, {mode:'preview', aurora_staging_profile:observedAurora.profile}]) {
     const html = walletSecurity(report);
     assert.match(html, /Production messages use classical encryption/);
-    assert.match(html, /Aurora Passage is staged and deployment is underway/);
+    assert.doesNotMatch(html, /Aurora Passage|deployment is underway/);
+    assert.match(stagingDetails(report,true), /Aurora Passage is staged and deployment is underway/);
     assert.match(html, /Operator update · December 14, 2026/);
     assert.doesNotMatch(html, /Hybrid post-quantum/);
   }
   for (const report of [{mode:'stopped'}, {security_profile:'unknown'}, {security_profile:observedAurora.profile}]) {
     assert.doesNotMatch(walletSecurity(report), /classical encryption/);
   }
+});
+
+test('expired and current gateway reports stay separate from staging', () => {
+  const reported = {security_profile:observedAurora.profile};
+  assert.match(walletSecurity(reported,false), /Expired report/);
+  assert.doesNotMatch(walletSecurity(reported,true), /Expired report|classical encryption/);
+  assert.doesNotMatch(stagingDetails(reported,true), /deployment is underway/);
+  assert.doesNotMatch(stagingDetails(null,false), /Production messages use classical/);
 });
