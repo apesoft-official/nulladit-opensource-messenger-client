@@ -415,7 +415,7 @@ function activeNodesView() {
           <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
           : '<p><strong>Last verified registration update</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}
           </section>
-          <section aria-label="Aurora staging"><h4>${updateEmoji('Aurora Passage')}Staging · Aurora Passage</h4>
+          <section aria-label="Aurora staging"><div class="node-title"><h4>${updateEmoji('Aurora Passage')}Staging · Aurora Passage</h4></div>
           <p>${auroraObservation}</p>
           ${stagingDetails(sfo3, fresh)}
           </section>
