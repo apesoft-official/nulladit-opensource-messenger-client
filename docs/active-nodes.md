@@ -2,6 +2,18 @@
 
 **December 14, 2026 · SFO3 production** — Apesoft reports that Aurora Passage is live on the San Francisco gateway. The directory labels this as an operator update. Signed configuration reports, verification of the running build and evidence from a particular conversation are separate. The December 13 staging snapshot describes the test environment. Independent operators retain their own release and profile information.
 
+## Production — what carries messages now
+
+On December 14, 2026 the [SFO3 production gateway configuration](https://node.nulladit.org/ratchet/v3/config) returned release `4b696f5e967b0f8307cfc74e0b375d43e8700153` and profile `nulladit-ordinary-mlkem768-x25519-signal-spqr-v1`. Both `production` and `production_approved` were true. This is a dated public endpoint observation. Apesoft reported Aurora Passage live in San Francisco. The endpoint is not a signed directory report or evidence that a specific message used these algorithms.
+
+The advertised profile combines X25519 and ML-KEM-768 to establish a shared secret. The X25519 Double Ratchet and Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768) refresh keys during a conversation. The first uses conventional cryptography. The second adds a method designed to withstand quantum attacks. A final approved public implementation matching this production release has not been established.
+
+## Staging — what is being tested
+
+On December 14, 2026 the [SFO3 staging configuration](https://staging-node.nulladit.org/ratchet/v3/config) still reported `e379cd034104f9d9f40fbf09290d02e2cf4ca866`. Both approval and production flags were false. Its initial exchange uses X25519 with Kyber1024 Round 3, unlike the production configuration. The [published staging evidence](https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic/blob/86d6268e70f7766874fbb87ba13f144331f639a8/aurora/staging/e379cd0/README.md) covers configuration and browser files only.
+
+## Reading the directory
+
 Open `/?client=1&view=active-nodes` to read reports without a wallet. The messenger uses the same view. The page reads only GET /api/node-reports on its own origin. This handler reads stored reports. It never probes a node, accesses request headers, logs visitors or forwards traffic. Website infrastructure still receives ordinary connection metadata. Messaging gateway selection starts separately when connecting a wallet.
 
 ## Publishing

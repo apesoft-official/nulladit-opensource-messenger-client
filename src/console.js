@@ -401,7 +401,7 @@ function activeNodesView() {
           ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Reported gateway release' : 'Last reported gateway release'}</strong> · ${release(sfo3)}</p>
           ${sfo3.release ? '' : '<small>Last verified registration update · ERA355 · December 13, 2026</small>'}
           <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
-          : '<p><strong>Last verified registration update</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}` :
+          : '<p><strong>Last verified registration update</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Registration only. The signed messaging release is pending.</small>'}` :
       `<h5>Gateway release</h5><p><strong>Reported gateway release</strong> · ${release(node)}</p>
        <small>Node reported ${reportedTime(node)}</small>${nodeUpdatesView(node)}`;
     return messagingPanels(node, current, isSfo3, gateway, observation);
