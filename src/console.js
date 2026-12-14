@@ -386,7 +386,7 @@ function activeNodesView() {
   const nodes = snapshot?.nodes.filter(node => node.until * 1000 > now) || [];
   const sfo3 = snapshot?.sfo3;
   const fresh = sfo3 && sfo3.until * 1000 > now;
-  const status = !sfo3 ? 'Awaiting signed report' : !fresh ? 'Report expired' :
+  const status = !sfo3 ? 'Fully live · operator-reported' : !fresh ? 'Report expired' :
     sfo3.mode === 'public' ? 'Public node live' : sfo3.mode === 'preview' ? 'Gateway online' : 'Stopped';
   const reportedTime = node => escapeHTML(new Date(node.observed_at * 1000).toLocaleString());
   const release = node => escapeHTML(publicUpdateText(node?.release,80) || 'Version unreported');
@@ -410,15 +410,15 @@ function activeNodesView() {
     <div class="content-page">
       <div class="page-title">
         <div><p class="eyebrow">Network directory</p><h2>Active Nodes</h2></div>
-        ${statusPill(!snapshot ? 'Loading…' : snapshot.available ? nodes.length + ' live' : 'Public node count unavailable', nodes.length ? 'safe' : 'warning')}
+        ${statusPill(!snapshot ? 'Loading…' : snapshot.available ? 'Public nodes with current signed reports · ' + nodes.length : 'Signed public node count unavailable', nodes.length ? 'safe' : 'warning')}
       </div>
       <div class="node-list">
         <article class="node-card"><div>
-          <h3>Node reports</h3><p>This page reads published node reports every 30 seconds.</p>
+          <h3>Node reports</h3><p>The directory refreshes signed reports every 30 seconds. Only current public reports count toward the total.</p>
           </div><button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Loading…' : 'Refresh reports'}</button>
         </article>
         <article class="node-card"><div>
-          <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
+          <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, !sfo3 ? 'neutral' : fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
           <p>San Francisco, California, USA · Apesoft-operated gateway</p>
           ${panels(sfo3, true)}
         </div></article>

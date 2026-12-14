@@ -32,8 +32,10 @@ test('the proposal links to clean GitHub test results and keeps installation dis
   assert.match(html, /Public delivery with the candidate is pending/);
   assert.match(html, /<button type="button" disabled>Install update \(Aurora Passage\) on my node<\/button>/);
   assert.ok(html.includes('href="https://staging.nulladit.org/mobile-staging/?gateway=https://staging-node.nulladit.org&amp;release=e379cd034104f9d9f40fbf09290d02e2cf4ca866"'));
-  const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => new URL(url));
+  const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, url]) => new URL(url.replaceAll('&amp;', '&'), 'https://nulladit.org/'));
+  const directory = 'https://nulladit.org/?client=1&view=active-nodes';
+  assert.ok(links.some(url => url.href === directory));
   assert.ok(links.some(url => url.pathname.endsWith('aurora-passage-test-results.md')));
   assert.ok(links.every(url => (url.hostname === 'github.com' && url.search === '') ||
-    url.href === 'https://staging.nulladit.org/mobile-staging/?gateway=https://staging-node.nulladit.org&amp;release=e379cd034104f9d9f40fbf09290d02e2cf4ca866'));
+    url.href === directory || url.href === 'https://staging.nulladit.org/mobile-staging/?gateway=https://staging-node.nulladit.org&release=e379cd034104f9d9f40fbf09290d02e2cf4ca866'));
 });
