@@ -57,9 +57,12 @@ export function walletSecurity(report) {
   const registration = report ? report.registration : 'era-permanent-v1';
   const enrollment = registration === 'era-permanent-v1'
     ? '<p>Permanent ZKsync Era wallet registration</p>' : '<p>Registration mode unreported.</p>';
+  const rollout = !report?.security_profile && report?.mode !== 'stopped'
+    ? '<p>Production messages use classical encryption. Aurora Passage is staged and deployment is underway. Hybrid encryption is not yet confirmed in production.</p><small>Operator update · December 14, 2026</small>'
+    : '';
   return '<section class="node-security" aria-label="Wallet gateway security"><h5>Wallet gateway security</h5>' +
-    enrollment + (report?.security_profile
+    rollout + enrollment + (report?.security_profile
       ? profileDetails(report.security_profile, 'From the gateway report.')
-      : '<small>Message encryption suite unreported.</small>') +
+      : '<small>Signed node report: <span>Message encryption suite unreported.</span></small>') +
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
 }
