@@ -59,8 +59,10 @@ export function walletSecurity(report, fresh = false) {
   const registration = report ? report.registration : 'era-permanent-v1';
   const enrollment = registration === 'era-permanent-v1'
     ? '<p>Permanent ZKsync Era wallet registration</p>' : '<p>Registration mode unreported.</p>';
-  const rollout = !report?.security_profile && report?.mode !== 'stopped'
-    ? '<p>Production messages use classical encryption.</p><small>Operator update · December 14, 2026</small>'
+  const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
+    : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
+    : !report?.security_profile
+    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>'
     : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile

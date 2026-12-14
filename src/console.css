@@ -1215,3 +1215,16 @@ body:has(.auth-page) {
 .node-card .node-security dd { margin: 0 0 .4rem; overflow-wrap: anywhere; }
 .node-card .node-security p { margin: .25rem 0; }
 .node-card .node-security small { display: block; }
+
+.node-card > div:has(.node-production) { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.node-card .node-title { flex-wrap: wrap; gap: .6rem; }
+.node-card .node-production, .node-card .node-staging {
+  margin-top: 1rem; padding: 1rem; border: 1px solid; border-inline-start-width: 5px;
+}
+.node-card .node-production { background: #eff8f6; border-color: #16736b; }
+.node-card .node-staging { background: #fff6df; border-color: #a16b12; }
+.node-card .node-staging .node-security { border-color: #a16b12; }
+.node-card :is(.node-production,.node-staging) h4 {
+  font-size: 1.12rem; line-height: 1.35; margin: 0 0 .5rem; color: #14243b;
+}
+.node-card :is(.node-production,.node-staging) p { margin: .4rem 0; }
