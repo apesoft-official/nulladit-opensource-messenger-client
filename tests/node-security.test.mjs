@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from '../src/node-security.js';
+import {messagingPanels, observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from '../src/node-security.js';
 
 test('security details remain scoped to the service, release and observation', () => {
   const observation = stagingDetails(null, false);
@@ -83,4 +83,52 @@ test('GitHub targets are fixed public snapshots scoped to the matching release',
   }
   const next = stagingDetails({aurora_staging_release:'1'.repeat(40),aurora_staging_profile:observedAurora.profile},true);
   assert.doesNotMatch(next,/e379cd0|github\.com/);
+});
+
+test('all operators show evidence in both panels without expanding controls', () => {
+  for (const official of [true, false]) {
+    const html = messagingPanels(official ? null : {mode:'public'}, !official, official, '', '');
+    assert.ok(html.indexOf('Production · Live messaging') < html.indexOf('Staging ·'));
+    assert.match(html,/aria-label="Production evidence"/);
+    assert.match(html,/aria-label="Staging evidence"/);
+    assert.doesNotMatch(html, /<details|<summary/);
+    if (official) {
+      for (const file of ['gateway.json','manifest.json','verify.mjs','staging.test.mjs']) assert.ok(html.includes(file));
+      assert.match(html,/Production approval was off/);
+      assert.match(html,/f992956d1db322e812677c825ac16e1d5e813b222c54c37670163a40048894d0/);
+    } else {
+      assert.match(html,/No staging release/);
+      assert.doesNotMatch(html,/SFO3|Operator update|classical encryption|e379cd0|Verified staging snapshot/);
+    }
+  }
+});
+
+test('a signed hybrid declaration is not evidence of a production exchange', () => {
+  for (const official of [true,false]) {
+    const html = messagingPanels({mode:'public',security_profile:observedAurora.profile},true,official,'','');
+    assert.match(html,/Matching algorithm definitions/);
+    assert.match(html,/No verified production build match/);
+    assert.doesNotMatch(html,/Operator update|Verified staging snapshot/);
+  }
+  const sameBuild = messagingPanels({mode:'public',aurora_staging_release:observedAurora.revision,
+    aurora_staging_profile:observedAurora.profile}, true, false, '', '');
+  assert.match(sameBuild,/Release reference only/);
+  assert.doesNotMatch(sameBuild,/Verified staging snapshot|Operator update|December 2 release test passed/);
+});
+
+test('release icons stay in their own headings as node reports change', () => {
+  const panels = (report, fresh = true, official = false) => messagingPanels(report, fresh, official, '', '');
+  const staged = {mode:'public', aurora_staging_release:observedAurora.revision};
+  const official = panels(null,false,true);
+  assert.match(official, /<h4><span[^>]+>🛡️<\/span> Production · Live messaging<\/h4>/);
+  assert.match(official, /<h4><span[^>]+>🌌<\/span> Staging · Aurora Passage<\/h4>/);
+  assert.equal(official.match(/update-emoji/g).length, 2);
+  assert.doesNotMatch(walletSecurity(null), /update-emoji/);
+  assert.equal(panels(staged).match(/update-emoji/g).length, 1);
+  assert.match(panels({...staged,release:'Otter Passage'}), /🦦<\/span> Production/);
+  assert.match(panels({security_profile:observedAurora.profile}), /🌌<\/span> Production/);
+  assert.doesNotMatch(panels({release:'Pre-Aurora'},false), /update-emoji/);
+  for (const report of [{mode:'stopped'}, {security_profile:'unknown'}]) {
+    assert.doesNotMatch(panels(report,true,true), /🛡️/);
+  }
 });

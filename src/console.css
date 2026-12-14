@@ -1239,3 +1239,18 @@ body:has(.auth-page) {
   font-size: 1.12rem; line-height: 1.35; margin: 0 0 .5rem; color: #14243b;
 }
 .node-card :is(.node-production,.node-staging) p { margin: .4rem 0; }
+
+.node-card .node-evidence {
+  background: #fff;
+  border: 1px solid #b5cbc7;
+  border-radius: .35rem;
+  margin: .9rem 0;
+  padding: .85rem;
+  color: #14243b;
+  overflow-wrap: anywhere;
+}
+.node-card .node-staging .node-evidence { border-color: #d4be90; }
+.node-card .node-evidence h5 { font-size: 1rem; margin: 0 0 .45rem; }
+.node-card .node-evidence a { color: #054f85; text-decoration: underline; text-underline-offset: .14em; }
+.node-card .node-evidence a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.node-card .node-evidence code { display: block; white-space: normal; overflow-wrap: anywhere; font-size: .85rem; }

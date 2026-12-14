@@ -26,17 +26,23 @@ function github(url, label) {
   return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 }
 
-function stagingReferences(profile) {
+function stagingReferences(profile, isSfo3) {
   const ratchets = profile === observedAurora.profile
     ? `<p>Initial agreement: ${github(transportSource + '#L11-L12', 'X25519 and Kyber1024')}.</p>
        <p>Key updates: ${github(transportSource + '#L13', 'X25519 Double Ratchet')} and ${github(transportSource + '#L14', 'Sparse Post-Quantum Ratchet (SPQR v1, ML-KEM-768)')}.</p>`
     : '';
-  return `<details><summary>GitHub · Aurora Passage e379cd0</summary>
+  return `<section class="node-evidence" aria-label="Staging evidence">
+    <h5>Encryption evidence · Aurora Passage e379cd0</h5>
+    <p><strong>${isSfo3 ? 'Verified staging snapshot' : 'Release reference only'}</strong> · December 13, 2026</p>
+    <p>The SFO3 snapshot matches the published browser files and gateway configuration. ${isSfo3 ? 'Production approval was off.' : 'This is not a test of this operator’s node.'}</p>
+    <p>${github(stagingSource + 'gateway.json#L3-L14', 'Gateway profile and approval flags')} · ${github(stagingSource + 'verify.mjs', 'Verification code')} · ${github(stagingSource + 'staging.test.mjs', 'Test cases')}</p>
     <p>${github(stagingSource + 'README.md', 'Staging verification')} · ${github(stagingSource + 'manifest.json', 'Release hashes')} · ${github(stagingSource + 'source/mobile-staging/app.js', 'Browser preflight')}</p>
     ${ratchets}
     <p>${github(transportSource, 'Multi-device transport v3')} · ${github(transportSource + '#L250-L262', 'Signed storage receipts')} · ${github(transportSource + '#L414-L488', 'History transfer')}</p>
-    <small>These files document the staging configuration and browser transport. They do not include the ratchet provider or confirm production approval.</small>
-  </details>`;
+    <small>Browser transport SHA-256</small>
+    <code>f992956d1db322e812677c825ac16e1d5e813b222c54c37670163a40048894d0</code>
+    <p><strong>Unverified</strong> · The published checks do not establish that the ratchet provider ran or that a live message used hybrid encryption.</p>
+  </section>`;
 }
 
 export function profileDetails(profile, source) {
@@ -53,7 +59,10 @@ export function profileDetails(profile, source) {
   </section>`;
 }
 
-export function stagingDetails(report, fresh) {
+export function stagingDetails(report, fresh, isSfo3 = true) {
+  if (!isSfo3 && !report?.aurora_staging_release) {
+    return '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No staging release or encryption profile is available for this node.</p></section>';
+  }
   const revision = report?.aurora_staging_release;
   // A newer signed observation that omits its profile cannot confirm an older one.
   const hasReport = Boolean(report);
@@ -63,12 +72,12 @@ export function stagingDetails(report, fresh) {
     : 'Staging endpoint observation · ' + observedAurora.checked;
   const receipt = (!hasReport || report.aurora_receipt_key === true)
     ? '<p>Receipt verification key advertised</p>' : '';
-  const rollout = report?.security_profile === observedAurora.profile || report?.mode === 'stopped'
+  const rollout = !isSfo3 || report?.security_profile === observedAurora.profile || report?.mode === 'stopped'
     ? '' : '<p>Aurora Passage is staged and deployment is underway. Production activation remains unconfirmed.</p><small>Operator update · December 14, 2026</small>';
   const release = hasReport ? revision : observedAurora.revision;
   return rollout + profileDetails(profile, source) + receipt +
-    (release === observedAurora.revision ? stagingReferences(profile) : '<small>No verified GitHub link for this staging release.</small>') +
-    historyDetails(release);
+    (release === observedAurora.revision ? stagingReferences(profile, isSfo3) : '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No verified GitHub link for this staging release.</p></section>') +
+    (isSfo3 ? historyDetails(release) : '');
 }
 
 export function historyDetails(revision) {
@@ -99,7 +108,7 @@ export function walletSecurity(report, fresh = false) {
   const rollout = report && !fresh ? '<p><strong>Live status unknown. Report expired.</strong></p>'
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : !report?.security_profile
-    ? '<p>' + updateEmoji('Pre-Aurora') + '<strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
+    ? '<p><strong>Production messages use classical encryption.</strong></p><small>Operator update · December 14, 2026</small>' + classicalDetails()
     : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
@@ -107,4 +116,41 @@ export function walletSecurity(report, fresh = false) {
       : '<small>Signed node report: <span>Message encryption suite unreported.</span></small>') +
     '<h5>Wallet registration</h5>' + enrollment +
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
+}
+
+function productionEvidence(report, recognized, classical) {
+  const basis = recognized
+    ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
+    : classical ? 'The operator describes classical messaging. The linked code documents the browser client.'
+    : 'No current, recognized encryption profile is available for this node.';
+  return `<section class="node-evidence" aria-label="Production evidence">
+    <h5>Encryption evidence</h5><p>${basis}</p>
+    ${recognized ? '<p>' + github(transportSource + '#L9-L15', 'GitHub · Matching algorithm definitions') + ' · Profile reference only. No verified production build match.</p>' : ''}
+    <small>Live message encryption has not been independently verified for this node.</small>
+  </section>`;
+}
+
+export function messagingPanels(report, fresh, isSfo3, gatewayHtml, observationHtml) {
+  const current = fresh && report?.mode !== 'stopped';
+  const recognized = current && report?.security_profile === observedAurora.profile;
+  const classical = isSfo3 && (!report || (current && !report.security_profile));
+  // Only use this node's production evidence for its live heading.
+  const productionRelease = classical ? 'Pre-Aurora'
+    : recognized ? 'Aurora Passage'
+    : current && !report?.security_profile ? report?.release : null;
+  const live = isSfo3 ? walletSecurity(report, fresh)
+    : profileDetails(report?.security_profile, fresh ? 'From the signed node report.' : 'Expired report. Current encryption unverified.');
+  const hasStage = isSfo3 || Boolean(report?.aurora_staging_release);
+  return `<section class="node-production" aria-label="Production messaging">
+    <h4>${updateEmoji(productionRelease)}Production · Live messaging</h4>
+    ${live}
+    ${productionEvidence(report, recognized, classical)}
+    ${gatewayHtml}
+  </section>
+  <section class="node-staging" aria-label="${hasStage ? 'Aurora staging' : 'Staging'}">
+    <div><h4>${hasStage ? updateEmoji('Aurora Passage') + 'Staging · Aurora Passage' : 'Staging · No report'}</h4>
+    <strong>Test environment only</strong></div>
+    ${observationHtml}
+    ${stagingDetails(report, fresh, isSfo3)}
+  </section>`;
 }
