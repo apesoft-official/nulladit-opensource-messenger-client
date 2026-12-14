@@ -390,8 +390,8 @@ function activeNodesView() {
   const reportedTime = node => escapeHTML(new Date(node.observed_at * 1000).toLocaleString());
   const auroraRelease = sfo3?.aurora_staging_release;
   const auroraObservation = typeof auroraRelease === 'string' && /^[a-f0-9]{40}$/.test(auroraRelease)
-    ? `Node reported release <code>${auroraRelease.slice(0,7)}</code> · ${reportedTime(sfo3)}`
-    : 'Last verified release <code>' + observedAurora.revision.slice(0,7) + '</code> · December 13, 2026';
+    ? `${fresh ? 'Reported staging release' : 'Expired staging report'} <code>${auroraRelease.slice(0,7)}</code> · ${reportedTime(sfo3)}`
+    : 'Last verified staging release <code>' + observedAurora.revision.slice(0,7) + '</code> · December 13, 2026';
   const release = node => escapeHTML(publicUpdateText(node?.release,80) || 'Version unreported');
   return `
     <div class="content-page">
@@ -405,16 +405,20 @@ function activeNodesView() {
           </div><button id="refresh-active-nodes" ${state.activeNodesBusy ? 'disabled' : ''}>${state.activeNodesBusy ? 'Loading…' : 'Refresh reports'}</button>
         </article>
         <article class="node-card"><div>
-          <div class="node-title"><h3>${updateEmoji(sfo3 ? auroraRelease : observedAurora.revision) || updateEmoji(sfo3?.release)}Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
+          <div class="node-title"><h3>Apesoft SFO3 · San Francisco</h3>${statusPill(status, fresh && sfo3.mode !== 'stopped' ? 'safe' : 'warning')}</div>
           <p>San Francisco, California, USA · Apesoft-operated gateway</p>
-          <h4>Aurora Passage · Staging</h4><p>${auroraObservation}</p>
-          ${stagingDetails(sfo3, fresh)}
-          <h4>Wallet gateway · Preview and beta</h4>
-          ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Running update' : 'Last reported update'}</strong> · ${release(sfo3)}</p>
-          ${sfo3.release ? '' : '<small>Last verified installation · ERA355 · December 13, 2026</small>'}
+          <section aria-label="Production messaging"><h4>Production · Current messaging</h4>
+          ${walletSecurity(sfo3, fresh)}
+          <h5>Gateway release</h5>
+          ${sfo3 ? `<p><strong>${fresh && sfo3.mode !== 'stopped' ? 'Reported gateway release' : 'Last reported gateway release'}</strong> · ${release(sfo3)}</p>
+          ${sfo3.release ? '' : '<small>Last verified registration update · ERA355 · December 13, 2026</small>'}
           <small>Node reported ${reportedTime(sfo3)}</small>${nodeUpdatesView(sfo3)}`
-          : '<p><strong>Last verified installation</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}
-          ${walletSecurity(sfo3)}
+          : '<p><strong>Last verified registration update</strong> · ERA355 · Permanent ZKsync Era registration</p><small>Deployment record · December 13, 2026. Awaiting the current version from SFO3.</small>'}
+          </section>
+          <section aria-label="Aurora staging"><h4>${updateEmoji('Aurora Passage')}Staging · Aurora Passage</h4>
+          <p>${auroraObservation}</p>
+          ${stagingDetails(sfo3, fresh)}
+          </section>
         </div></article>
         ${nodes.filter(node => node.site !== 'sfo3').map(node => `<article class="node-card"><div>
           <div class="node-title"><h3>${updateEmoji(node.release)}${escapeHTML(node.name)}</h3>${statusPill('Public node live', 'safe')}</div>
