@@ -18,3 +18,26 @@ The browser checks `GET /health` on the HTTPS gateway selected for its messaging
 Set `history_transfer` to `true` only when the gateway has the compatible history-transfer service running and accepting authenticated requests. Missing values, unsupported versions, or a stopped node leave the control unavailable. The client omits credentials and rejects redirects. It may reuse the check result for 30 seconds when rendering the chat again.
 
 This draft advertisement reports gateway capability. Enabling the transfer control also requires a reviewed production client and authenticated transfer negotiation against the same gateway. The check submits no wallet address, session token, or message data.
+
+## Checking the selected node
+
+In Chat history, choose **Check this node again** to refresh health and query
+the same HTTPS origin's public GET /ratchet/v3/config. The client compares
+the advertised hybrid algorithms, staging release and SHA-256 fingerprint of
+the decoded Ed25519 receipt public key with the SFO3 staging reference.
+Matching public configuration alone cannot authenticate a conversation or
+authorize an update. A missing or changed profile leaves the conversation and
+stored history untouched. An unavailable node can be checked again.
+
+**Test this browser on staging** opens the separate public preflight only on
+request. The address contains the public staging gateway and release. The
+browser sends no referring URL. The selected node and, on navigation, staging
+may see ordinary connection metadata such as IP address and browser type.
+The client sends no chat data, device keys or wallet identifiers in these
+checks and adds no telemetry or persistent results. Server retention and
+cross-border processing require separate review with Canadian counsel.
+
+The usual encrypted messenger continues using its existing protocol. The
+staging service offers a browser check. Live SPQR sessions and Vorticavium
+require a published compatible transport, authenticated device exchange and
+interoperability tests. This change includes no device installer.

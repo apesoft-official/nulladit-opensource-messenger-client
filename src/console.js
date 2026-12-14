@@ -1,3 +1,4 @@
+import { usesAurora, attachAurora, closeAurora } from './aurora-client.js';
 import {historyDetails, observedAurora, profileDetails, stagingDetails, updateEmoji, walletSecurity} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames } from './contact-nicknames.js';
@@ -206,7 +207,7 @@ async function refreshApprovals() {
 }
 
 function messagesView() {
-  if (state.session && state.walletOnly) return accountSnapshotView(state, escapeHTML);
+  if (state.session && (usesAurora || state.walletOnly)) return accountSnapshotView(state, escapeHTML);
   if (state.session) return messengerView(state, escapeHTML);
   return '<div class="content-page"><h2>Messages</h2><article class="card"><h3>Messaging unavailable</h3><p>Connect to the node and authenticate your account to access encrypted conversations. No messages are loaded in local mode.</p></article></div>';
 }
@@ -1004,6 +1005,7 @@ function authenticationGate() {
 }
 
 async function clearSession(reason, revoke = true, broadcast = true) {
+  closeAurora();
   forgetWalletActivation(state);
   if (broadcast) publishWalletContextInvalidation();
   const token = state.session;
@@ -1447,7 +1449,7 @@ async function connectNodeSession(createAccount = false) {
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
     scheduleWalletContextCheck(result.token);
-    if (state.walletOnly) void loadAccountSnapshot(state).then(updated => { if (updated) renderConsole(); });
+    if (usesAurora || state.walletOnly) void loadAccountSnapshot(state).then(updated => { if (updated) renderConsole(); });
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -1670,11 +1672,12 @@ function bind() {
     if (state.contactApprovals?.token === state.session) showApprovals();
     else void refreshApprovals();
   }
-  if (state.session && (!state.walletOnly || state.tab === 'contacts')) {
+  if (state.session && ((!usesAurora && !state.walletOnly) || state.tab === 'contacts')) {
     bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
   }
-  if (state.session && state.walletOnly) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
+  if (state.session && (usesAurora || state.walletOnly)) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
+  if (usesAurora) attachAurora(state, validateSessionWallet);
   const historyStatus = document.querySelector('#chat-history-status');
   if (historyStatus) {
     try {
@@ -1748,6 +1751,7 @@ function bind() {
 let stopNoticeClock;
 
 export function renderConsole() {
+  if (!state.session || state.tab !== 'messages' || !state.wallet || state.showAccountReady || state.showAccountSetup) closeAurora();
   clearTimeout(approvalRetryTimer);
   stopNoticeClock?.();
   stopNoticeClock = undefined;
