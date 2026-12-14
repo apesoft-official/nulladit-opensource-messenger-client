@@ -34,7 +34,7 @@ function stagingReferences(profile, isSfo3) {
   return `<section class="node-evidence" aria-label="Staging evidence">
     <h5>Encryption evidence · Aurora Passage e379cd0</h5>
     <p><strong>${isSfo3 ? 'Verified staging snapshot' : 'Release reference only'}</strong> · December 13, 2026</p>
-    <p>The SFO3 snapshot matches the published browser files and gateway configuration. ${isSfo3 ? 'Production approval was off in this December 13 staging snapshot.' : 'This is not a test of this operator’s node.'}</p>
+    <p>The published files match the dated SFO3 snapshot. The links describe the configuration and transport. This snapshot does not include the ratchet implementation. ${isSfo3 ? 'Production approval was off in this December 13 staging snapshot.' : 'This is not a test of this operator’s node. Its approval status is unknown.'}</p>
     <p>${github(stagingSource + 'gateway.json#L3-L14', 'Gateway profile and approval flags')} · ${github(stagingSource + 'verify.mjs', 'Verification code')} · ${github(stagingSource + 'staging.test.mjs', 'Test cases')}</p>
     <p>${github(stagingSource + 'README.md', 'Staging verification')} · ${github(stagingSource + 'manifest.json', 'Release hashes')} · ${github(stagingSource + 'source/mobile-staging/app.js', 'Browser preflight')}</p>
     ${ratchets}
@@ -51,6 +51,7 @@ export function profileDetails(profile, source) {
   const safeSource = String(source).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   return `<section class="node-security" aria-label="Encryption profile">
     <h5>Hybrid post-quantum encryption</h5>
+    <p>Devices combine a conventional key exchange with one designed to resist quantum attacks. Ratchets refresh the keys as messages are exchanged. This describes the profile only.</p>
     <dl>
       <dt>Initial key agreement</dt><dd>X25519 + Kyber1024 (Round 3, pre-FIPS 203)</dd>
       <dt>Ongoing key updates</dt><dd>X25519 Double Ratchet + SPQR v1 with ML-KEM-768</dd>
@@ -60,8 +61,8 @@ export function profileDetails(profile, source) {
 }
 
 export function stagingDetails(report, fresh, isSfo3 = true) {
-  if (!isSfo3 && !report?.aurora_staging_release) {
-    return '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No staging release or encryption profile is available for this node.</p></section>';
+  if ((!isSfo3 || report) && !report?.aurora_staging_release && !report?.aurora_staging_profile) {
+    return '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No staging release or encryption profile is available for this node. Approval is unknown.</p></section>';
   }
   const revision = report?.aurora_staging_release;
   // A newer signed observation that omits its profile cannot confirm an older one.
@@ -74,7 +75,7 @@ export function stagingDetails(report, fresh, isSfo3 = true) {
     ? '<p>Receipt verification key advertised</p>' : '';
   const release = hasReport ? revision : observedAurora.revision;
   return profileDetails(profile, source) + receipt +
-    (release === observedAurora.revision ? stagingReferences(profile, isSfo3) : '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No verified GitHub link for this staging release.</p></section>') +
+    (release === observedAurora.revision ? stagingReferences(profile, isSfo3) : '<section class="node-evidence" aria-label="Staging evidence"><h5>Encryption evidence</h5><p>No verified GitHub link or approval evidence for this staging release.</p></section>') +
     (isSfo3 ? historyDetails(release) : '');
 }
 
@@ -82,7 +83,7 @@ export function historyDetails(revision) {
   const testedRevision = revision === observedAurora.revision;
   return '<section class="node-security" aria-label="History transfer"><h5>Vorticavium wormholes</h5>' +
     (testedRevision
-      ? '<p>December 2 release test passed. Two devices used an authenticated invitation to transfer 16 messages in 180 fixed-size writes. The receiving browser restored the messages after restart.</p><small>Hosted transfer unverified.</small>' + github(clientSource + 'docs/VORTICAVIUM.md', 'Vorticavium research on GitHub')
+      ? '<p>Vorticavium research studies how to copy saved messages between approved devices through a temporary encrypted connection. This snapshot does not verify a completed transfer.</p><small>Hosted transfer unverified.</small>' + github(clientSource + 'docs/VORTICAVIUM.md', 'Vorticavium research on GitHub')
       : '<p>Transfer verification is unavailable for the reported revision.</p>') +
     '</section>';
 }
@@ -103,7 +104,7 @@ export function walletSecurity(report, fresh = false) {
     : report?.mode === 'stopped' ? '<p><strong>Gateway stopped.</strong></p>'
     : operatorAurora(report, fresh)
     ? '<p><strong>Aurora Passage is live on SFO3.</strong></p><small>Operator update · December 14, 2026</small>'
-    : report.security_profile === observedAurora.profile ? '<p><strong>Aurora Passage · Hybrid profile reported by SFO3</strong></p>' : '';
+    : report.security_profile === observedAurora.profile ? '<p><strong>Hybrid profile reported by SFO3</strong></p>' : '';
   return '<section class="node-security" aria-label="Production encryption">' +
     rollout + (report?.security_profile
       ? profileDetails(report.security_profile, fresh ? 'From the gateway report.' : 'Expired report. Current encryption unverified.')
@@ -115,12 +116,13 @@ export function walletSecurity(report, fresh = false) {
 function productionEvidence(recognized, announced) {
   const basis = recognized
     ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
-    : announced ? 'Apesoft reports that Aurora Passage is live. A signed production encryption profile is still pending.'
+    : announced ? 'Apesoft reports that Aurora Passage is live. A signed production encryption profile is still pending. The exact messaging build and encryption used for live messages are unknown.'
     : 'No current, recognized encryption profile is available for this node.';
   return `<section class="node-evidence" aria-label="Production evidence">
     <h5>Encryption evidence</h5><p>${basis}</p>
     ${announced ? '<p>' + github(transportSource + '#L9-L15', 'Aurora hybrid protocol reference on GitHub') + ' · Staging source. The production build has not been matched to this snapshot.</p>' : ''}
     ${recognized ? '<p>' + github(transportSource + '#L9-L15', 'GitHub · Matching algorithm definitions') + ' · Profile reference only. No verified production build match.</p>' : ''}
+    <p>No final approved public implementation has been matched to this node’s running messaging build.</p>
     <small>Live message encryption has not been independently verified for this node.</small>
   </section>`;
 }
@@ -130,19 +132,22 @@ export function messagingPanels(report, fresh, isSfo3, gatewayHtml, observationH
   const recognized = current && report?.security_profile === observedAurora.profile;
   const announced = isSfo3 && operatorAurora(report, fresh);
   // Only use this node's production evidence for its live heading.
-  const productionRelease = announced || recognized ? 'Aurora Passage'
-    : current && !report?.security_profile ? report?.release : null;
+  const productionRelease = announced ? 'Aurora Passage'
+    : current && (!report?.security_profile || recognized) ? report?.release : null;
   const live = isSfo3 ? walletSecurity(report, fresh)
     : profileDetails(report?.security_profile, fresh ? 'From the signed node report.' : 'Expired report. Current encryption unverified.');
-  const hasStage = isSfo3 || Boolean(report?.aurora_staging_release);
+  const stage = report ? report.aurora_staging_release : isSfo3 ? observedAurora.revision : null;
+  const hasStage = Boolean(stage || report?.aurora_staging_profile);
+  const stageLabel = stage === observedAurora.revision ? updateEmoji('Aurora Passage') + 'Staging — what is being tested · Aurora Passage'
+    : hasStage ? 'Staging — what is being tested · Release unverified' : 'Staging — what is being tested · No report';
   return `<section class="node-production" aria-label="Production messaging">
-    <h4>${updateEmoji(productionRelease)}Production · Live messaging${productionRelease === 'Aurora Passage' ? ' · Aurora Passage' : ''}</h4>
+    <h4>${updateEmoji(productionRelease)}Production — what carries messages now${productionRelease === 'Aurora Passage' ? ' · Aurora Passage' : ''}</h4>
     ${live}
     ${productionEvidence(recognized, announced)}
     ${gatewayHtml}
   </section>
-  <section class="node-staging" aria-label="${hasStage ? 'Aurora staging' : 'Staging'}">
-    <div><h4>${hasStage ? updateEmoji('Aurora Passage') + 'Staging · Aurora Passage' : 'Staging · No report'}</h4>
+  <section class="node-staging" aria-label="${stage === observedAurora.revision ? 'Aurora staging' : 'Staging'}">
+    <div><h4>${stageLabel}</h4>
     <strong>Test environment only</strong></div>
     ${observationHtml}
     ${stagingDetails(report, fresh, isSfo3)}
