@@ -54,3 +54,17 @@ test('expired and stopped gateways do not claim live classical encryption', () =
   assert.doesNotMatch(expired, /classical encryption/);
   assert.match(walletSecurity({mode:'stopped'}, true), /Gateway stopped/);
 });
+
+test('classical v1 explanation stays with the dated production statement', () => {
+  for (const html of [walletSecurity(null), walletSecurity({mode:'preview'},true)]) {
+    for (const term of ['X25519','HKDF-SHA-256','AES-256-GCM','Ed25519','message format v1','Message encryption suite unreported.']) {
+      assert.ok(html.includes(term), term);
+    }
+    assert.doesNotMatch(html, /Kyber|ML-KEM|SPQR/);
+  }
+  for (const html of [walletSecurity({mode:'preview'},false), walletSecurity({mode:'stopped'},true),
+    walletSecurity({security_profile:'unknown'},true), walletSecurity({security_profile:observedAurora.profile},true),
+    stagingDetails(null,false)]) {
+    assert.doesNotMatch(html, /What does classical encryption mean|message format v1/);
+  }
+});
