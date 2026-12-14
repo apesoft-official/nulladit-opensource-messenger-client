@@ -442,6 +442,8 @@ function walletView() {
   : statusPill('Disconnected', 'neutral')}
       </div>
 
+      ${pelaviumTestCreditsCard()}
+
       <article class="card">
         <h3>Browser wallet</h3>
         <p id="wallet-feedback">
@@ -971,7 +973,6 @@ function authenticationGate() {
         </button>
         <p class="auth-status" role="status">${escapeHTML(status)}</p>
         ${setupAddress ? `<button id="cancel-phantom-setup" type="button" class="secondary" ${state.authBusy ? 'disabled' : ''}>Back to wallet selection</button>` : ''}
-        ${pelaviumTestCreditsCard()}
         <details id="network-settings" ${status.startsWith('Wallet stopped while') ? 'open' : ''}>
           <summary>Copy ZKsync Era network settings</summary>
           ${[
