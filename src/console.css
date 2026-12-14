@@ -1208,6 +1208,17 @@ body:has(.auth-page) {
 .wallet-send-review button { padding: 9px; margin: 4px; }
 .wallet-send-review button[value="cancel"] { background: var(--null-paper); color: var(--null-navy); }
 
+.aurora-session {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  grid-row: 2 / -1;
+}
+.aurora-session :is(input, textarea, button, select) { max-width: 100%; }
+.aurora-session :is(label, output, textarea, code) { display: block; margin-block: 8px; }
+.aurora-session textarea { width: 100%; min-height: 5rem; }
 .node-card .node-security { margin: .8rem 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--null-teal); }
 .node-card .node-security h5 { margin: 0 0 .3rem; font-size: 1em; }
 .node-card .node-security dl { margin: .4rem 0; }
