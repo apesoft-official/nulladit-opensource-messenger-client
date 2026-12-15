@@ -1,4 +1,6 @@
-# NOMC — NULLADIT Open Source Messenger Client
+# [Open Nulladit.org ↗](https://nulladit.org/)
+
+## NOMC — NULLADIT Open Source Messenger Client
 
 **One network · Many independent messengers**
 
