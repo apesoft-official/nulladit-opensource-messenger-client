@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nulladit.</title>
+  <link rel="canonical" href="https://nulladit.org/encryption/">
+  <meta name="description" content="NULLADIT’s SFO3 production gateway reports hybrid post-quantum key agreement. Learn how Aurora Passage differs from Classical v1 in the public messenger.">
+  <meta property="og:title" content="NULLADIT encryption | Aurora Passage and Classical v1">
+  <meta property="og:url" content="https://nulladit.org/encryption/">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-loon-96.png">
+  <style>
+    body { max-width: 42rem; margin: auto; padding: 1.25rem clamp(1rem, 5vw, 3rem) 3rem;
+      font: 1.125rem/1.55 "Book Antiqua", Palatino, Georgia, serif; color: #192c2a; overflow-wrap: anywhere; }
+    header, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: .75rem; font-size: 1rem; padding-block: .7rem; }
+    header { border-bottom: 2px solid #007970; }
+    header a:first-child { display: flex; align-items: center; gap: .65rem; font-weight: bold;
+      letter-spacing: .12em; color: #192c2a; text-decoration: none; }
+    header img { width: 3rem; height: auto; image-rendering: pixelated; }
+    h1, h2 { line-height: 1.18; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 7vw, 2.7rem); margin: .35em 0 .55em; }
+    h2 { font-size: 1.4rem; margin: 1.5em 0 .45em; }
+    p { margin: .6em 0 1em; }
+    .date { color: #006158; font-weight: bold; font-size: 1rem; margin: 1.45rem 0 0; }
+    .summary { font-size: 1.22rem; }
+    a { color: #004f84; text-underline-offset: .15em; }
+    a:focus-visible { outline: 3px solid #b40000; outline-offset: 3px; }
+    dl { margin: 1rem 0; padding: .9rem 1rem; background: #f2f8f6; border-left: .25rem solid #007970; }
+    dt { font-weight: bold; }
+    dd { margin: .15rem 0 1rem; }
+    dd:last-child { margin-bottom: 0; }
+    code { font-size: .88em; }
+    footer { border-top: 1px solid #85a9a5; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+<header>
+  <a href="https://nulladit.org/"><img src="/nulladit-loon.png" alt="">NULLADIT</a>
+  <a href="/?client=1&amp;view=active-nodes">Active Nodes</a>
+</header>
+<main>
+  <p class="date">Apesoft Canada · Checked <time datetime="2026-12-15">December 15, 2026</time></p>
+  <h1>What encryption does NULLADIT use?</h1>
+  <p class="summary">NULLADIT’s San Francisco production gateway (SFO3) reports a hybrid post-quantum profile called <strong>Aurora Passage</strong>. It combines X25519 with ML-KEM-768 to establish shared keys. The standard public browser client still sends <strong>Classical v1</strong> messages.</p>
+
+  <h2>How can I tell what protected my message?</h2>
+  <p>Check the encryption label beside the message. The gateway can support a different profile from the one your device used.</p>
+  <dl>
+    <dt>Classical v1</dt>
+    <dd>The client uses X25519 to agree on a secret and AES-256-GCM to encrypt the message. This format has no post-quantum key exchange.</dd>
+    <dt>Aurora Passage</dt>
+    <dd>This label refers to a hybrid profile. The label alone cannot verify the gateway release. The standard public build ships without the Aurora provider.</dd>
+    <dt>Message encryption unknown</dt>
+    <dd>The client cannot identify the profile. Treat post-quantum protection as unconfirmed.</dd>
+  </dl>
+  <p>See the public client’s <a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/6216a10aa3dfe7c6e9777c13a45109aba197f7bf/src/message-badge.js">message labels</a>, <a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/6216a10aa3dfe7c6e9777c13a45109aba197f7bf/src/crypto.js#L67-L116">v1 encryption code</a> and <a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/6216a10aa3dfe7c6e9777c13a45109aba197f7bf/src/aurora-provider.js">provider module</a>.</p>
+
+  <h2>What does the production gateway report?</h2>
+  <p>Apesoft Canada reports Aurora Passage live on SFO3. On December 15, the <a href="https://node.nulladit.org/ratchet/v3/config">public gateway configuration</a> showed both <code>production</code> and <code>production_approved</code> set to <code>true</code>.</p>
+  <p>The profile pairs the classical X25519 exchange with <a href="https://www.nist.gov/publications/module-lattice-based-key-encapsulation-mechanism-standard">ML-KEM-768</a>, a lattice-based post-quantum method. The X25519 Double Ratchet and the Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768) refresh keys during a conversation.</p>
+  <dl>
+    <dt>Gateway release</dt>
+    <dd><code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></dd>
+    <dt>Production profile</dt>
+    <dd><code>nulladit-ordinary-mlkem768-x25519-signal-spqr-v1</code></dd>
+  </dl>
+  <p>This observation describes one gateway. It cannot establish which keys two devices used. Independent verification of the running client, provider and gateway together remains open. The <a href="https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic#evidence-status">NODSEL evidence record</a> covers production and staging separately.</p>
+
+  <h2>How does this relate to NULLADIT research?</h2>
+  <p>The November 2026 whitepaper described a migration plan. The December gateway configuration above records a later milestone. <a href="/#research">PELAVIUM and 3Gold</a> study what traffic patterns reveal about relationships. VORTICAVIUM studies encrypted history transfers between devices. The SFO3 profile alone does not establish deployment of those features.</p>
+</main>
+<footer>
+  <a href="https://nulladit.org/">Nulladit.org</a>
+  <a href="/?client=1">Open the browser messenger</a>
+</footer>
+</body>
+</html>

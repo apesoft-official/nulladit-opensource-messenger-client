@@ -1,5 +1,7 @@
 # Hybrid Messaging Integration Test Update - 2026-11-29
 
+> **Historical record.** This report describes the November 29, 2026 test. See [NULLADIT encryption today](https://nulladit.org/encryption/) for the December SFO3 production profile and the separate status of the standard browser client.
+
 ## Status
 
 A bidirectional hybrid-encrypted messaging integration test passed between two temporary wallets in an isolated research fixture. The official browser messenger integration remains **pending**.

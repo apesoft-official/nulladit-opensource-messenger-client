@@ -17,6 +17,12 @@ Apesoft Canada does not operate lookalike sites and is not responsible for the s
 
 Independent developers can build compatible clients using our open-source code. That permission does not authorize anyone to present a third-party site as Apesoft Canada’s official NULLADIT service.
 
+## What encryption does NULLADIT use?
+
+On December 15, 2026, Apesoft Canada’s [SFO3 production gateway](https://node.nulladit.org/ratchet/v3/config) reported Aurora Passage with hybrid post-quantum key agreement (X25519 and ML-KEM-768). Its profile includes a Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768).
+
+The standard build of this repository ships [without the Aurora provider](src/aurora-provider.js). It uses [Classical v1](src/crypto.js) with X25519 and AES-256-GCM. A gateway profile cannot establish the encryption used by an individual message. [Read the message labels and production evidence on Nulladit.org](https://nulladit.org/encryption/).
+
 ## Independent messenger clients
 
 A network should not require its participants to depend on one vendor's interface. NOMC is the public client development surface for independently built messenger applications, websites and client-only device installers that communicate over the same NULLADIT protocol.
@@ -100,9 +106,9 @@ The Node Service Exchange Lawful Canadian Barter Attestation (NSELCBA) is a sepa
 
 See [the consolidated deployment and whitepaper bulletin](WHITEPAPER-DEPLOYMENT-UPDATE-2026-11-28.md) for recorded addresses and evidence limitations. No mining or production activation is implied.
 
-## Hybrid messaging integration status (November 29, 2026)
+## Historical messaging test
 
-A temporary-wallet bidirectional hybrid messaging test passed in an isolated research fixture. The official browser messenger integration remains pending, and no public client release is established by this result. See the [test record](HYBRID-MESSAGING-INTEGRATION-UPDATE-2026-11-29.md).
+The [November 29, 2026 test](HYBRID-MESSAGING-INTEGRATION-UPDATE-2026-11-29.md) covered two temporary wallets in an isolated environment. The [SFO3 production profile](docs/active-nodes.md) was observed separately in December.
 
 ## Security and assurance
 
