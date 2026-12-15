@@ -38,7 +38,7 @@ export function showPending(state, origin) {
       const listed = approved?.some(contact => contact.identity === id);
       const row = document.createElement('div');
       const label = document.createElement('p');
-      label.textContent = id + (listed ? ' · Local copy · See approvals below' : ' · Saved here · Network approval unconfirmed');
+      label.textContent = id + (listed ? ' · Local copy · See contact list above' : ' · Saved here · Network approval unconfirmed');
       const card = document.createElement('input');
       card.readOnly = true;
       card.value = id + ' ' + key;
@@ -79,8 +79,11 @@ export function showPending(state, origin) {
 }
 
 export function fillContact(form, id, key) {
+  const disclosure = form.closest('details');
+  if (disclosure) disclosure.open = true;
   form.elements.identity.value = id;
   form.elements.key.value = key;
   form.elements.identity.dispatchEvent(new Event('input', { bubbles: true }));
   form.elements.identity.focus();
 }
+

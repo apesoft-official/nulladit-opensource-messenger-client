@@ -660,6 +660,7 @@ try{
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
   assert.equal(await page.locator('#show-key, #contact-form').count(),0);
   await page.locator('[data-tab=contacts]').click();
+  await page.getByText('My account and public key', {exact:true}).click();
   await page.locator('#show-key').click();
   await page.locator('.contact-panel p').filter({hasText:/^[A-Za-z0-9+/]{43}=$/}).waitFor();
   const key = await page.evaluate(async () => {
@@ -669,6 +670,7 @@ try{
   });
   await page.setViewportSize({width:393,height:852});
   const friend = '0x' + 'b'.repeat(40);
+  await page.locator('#add-contact-details > summary').click();
   const permanent = page.getByLabel('Their permanent account ID');
   const approve = page.getByRole('button', {name:'Approve contact'});
   await permanent.fill(friend);
@@ -712,11 +714,11 @@ try{
   assert.equal(await permanent.inputValue(),'');
   assert.equal(await localWallet.inputValue(),friend);
   await page.setViewportSize(desktopViewport);
-  await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
+  await page.locator('.approved-contact').filter({hasText:'test-recipient'}).getByText('Awaiting their approval',{exact:true}).waitFor();
   assert.equal(await page.locator('.nickname-editor').count(), 0);
   returnedApproval = true;
   await page.locator('#refresh-approvals').click();
-  await page.getByText('test-recipient · Added you back',{exact:true}).waitFor();
+  await page.locator('.approved-contact').filter({hasText:'test-recipient'}).getByText('Mutually approved',{exact:true}).waitFor();
   const marker = 'TESTLOCALONLY';
   let nicknameSent = false;
   page.on('request', request => {
@@ -727,8 +729,8 @@ try{
   await page.getByRole('button',{name:'Add nickname for test-recipient'}).click();
   await nicknameInput.fill(marker + ' <b>River</b>');
   await page.getByRole('button',{name:'Save nickname'}).click();
-  assert.equal(await page.locator('[data-contact] bdi').textContent(), marker + ' <b>River</b>');
-  assert.equal(await page.locator('[data-contact] b').count(), 0);
+  assert.equal(await page.locator('[data-contact-name] bdi').textContent(), marker + ' <b>River</b>');
+  assert.equal(await page.locator('[data-contact-name] b').count(), 0);
   await page.getByRole('button',{name:'Edit nickname for test-recipient'}).click();
   await nicknameInput.fill(marker + ' River 🍁');
   await nicknameInput.press('Enter');
@@ -779,6 +781,7 @@ try{
   const throttleNotice = page.getByText('Contact approvals are rate-limited. Wait before refreshing.', {exact:true});
   await throttleNotice.waitFor();
   assert.equal(await page.locator('.contact-panel strong').textContent(), original.identity);
+  await page.getByText('My account and public key', {exact:true}).click();
   await page.locator('#show-key').click();
   await page.getByText(original.key,{exact:true}).waitFor();
   await page.locator('#refresh-approvals').click();
@@ -792,6 +795,7 @@ try{
   await throttleNotice.waitFor();
   assert.equal(approvalReads, beforeApprovalRead + 1, 'returning to Contacts must not retry during cooldown');
   page.once('dialog', dialog => dialog.accept());
+  await page.getByText('Saved keys and withdrawal', {exact:true}).click();
   await page.locator('#withdraw-contact').click();
   await page.getByText('Approval withdrawn',{exact:true}).waitFor();
   assert.equal(approved,false);
@@ -839,3 +843,4 @@ try{
   assert.deepEqual(errors,[]);
   console.log(`Browser wallet (${kind}, ${feeExempt ? 'fee-exempt' : 'paid'}) signatures, registration state, tabs, fail-closed balances, setup, encrypted send, inbox, health, withdrawal and account invalidation passed`);
 }catch(error){console.error('Smoke test failure:',error);try{console.error('UI state:',await page.locator('body').innerText({timeout:3000}));}catch(stateError){console.error('UI state unavailable:',stateError.message);}console.error('Requests:',requests);console.error('Page errors:',errors);throw error;}finally{await browser.close();}
+

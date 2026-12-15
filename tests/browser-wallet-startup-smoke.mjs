@@ -31,6 +31,7 @@ async function checkAccountRefresh(page) {
   });
   const tab = name => page.locator('[data-tab="' + name + '"]').click();
   await tab('contacts');
+  await page.locator('#add-contact-details > summary').click();
   await page.locator('#contact-device-note').waitFor();
   const form = page.locator('#contact-form');
   await form.getByRole('button', {name: 'Add contact'}).waitFor();
@@ -44,6 +45,8 @@ async function checkAccountRefresh(page) {
   await page.locator('[data-snapshot-peer="fixture-peer"][aria-pressed=true]').waitFor();
   assert.deepEqual(await page.evaluate(() => accountReads.paths), []);
   await tab('contacts');
+  await page.getByText('Browser-local pending contacts', {exact:true}).click();
+  await page.locator('#add-contact-details > summary').click();
   const card = page.getByLabel('Contact details for new-peer');
   const value = await card.inputValue();
   assert.equal(value, 'new-peer ' + btoa('x'.repeat(32)));
@@ -74,7 +77,7 @@ async function checkAccountRefresh(page) {
   await page.locator('#refresh-account-snapshot').click();
   await page.locator('.contact-panel [role=alert]').waitFor({ state: 'detached' });
   await tab('contacts');
-  await page.getByText('fixture-peer · Added you back', { exact: true }).waitFor();
+  await page.locator('.approved-contact').filter({hasText:'fixture-peer'}).getByText('Mutually approved', {exact:true}).waitFor();
   assert.deepEqual(await page.evaluate(() => accountReads.paths), ['/contacts', '/contacts', '/inbox']);
   await page.evaluate(() => { accountReads.hold = true; });
   await tab('messages');
@@ -525,3 +528,4 @@ if (kind === 'phantom') {
   await runStartupFlow({ remembered: false, gatewayOnline: true, discovery: 'dedicated', endSession: 'signOut' });
   await runStartupFlow({ remembered: false, discovery: 'solana-only' });
 }
+
