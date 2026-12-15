@@ -53,3 +53,26 @@ test('3Gold remains discoverable with its canonical research reference', async (
   assert.ok(section.includes('href="' + source + '"'));
   assert.ok(index.includes('[' + name + '](' + source + ')'));
 });
+
+test('the official homepage is the first destination and has one consistent search description', async () => {
+  const [html, index, readme] = await Promise.all([
+    read('index.html'), read('llms.txt'), readFile(new URL('../README.md', import.meta.url), 'utf8'),
+  ]);
+  for (const document of [readme, index]) {
+    assert.equal(document.match(/\[[^\]]+\]\(([^)]+)\)/)?.[1], homepage);
+  }
+  const head = html.split('</head>')[0];
+  const descriptions = head.match(/<meta\b[^>]*\bname=["']description["'][^>]*>/gi) ?? [];
+  assert.equal(descriptions.length, 1);
+  const description = descriptions[0].match(/content="([^"]+)"/)?.[1];
+  assert.match(description, /\bnulladit\.org\b/i);
+  assert.match(description, /\bofficial\b/i);
+  assert.equal(head.match(/<link rel="canonical"/g)?.length, 1);
+  const site = JSON.parse(head.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)[1]);
+  assert.ok(site.alternateName.includes('Nulladit.org'));
+  assert.equal(site.description, description);
+  assert.ok(head.includes(`<meta property="og:url" content="${homepage}">`));
+  assert.ok(head.includes(`<meta property="og:description" content="${description}">`));
+  assert.ok(head.includes(`<meta property="og:image" content="${homepage}nulladit-loon.png">`));
+  await access(new URL('nulladit-loon.png', dist));
+});
