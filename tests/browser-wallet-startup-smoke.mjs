@@ -290,7 +290,7 @@ async function runStartupFlow({ remembered, gatewayOnline = false, wrongChain = 
     await page.goto('http://127.0.0.1:8765/?client=1');
     assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
     assert.equal((await page.locator('.auth-copy').innerText()).trim(),
-      'Choose your wallet, then follow its prompts to continue.');
+      'To read replies, sign in with the browser you used to set up messaging.');
     assert.equal(await page.locator('#connect-node, #create-messaging-account').count(), 0);
     assert.equal(await page.locator('#wallet-choice option[value="phantom"]').innerText(), 'Phantom (no ZKsync Era support yet)');
     assert.equal(await page.locator('#wallet-choice option[value="coinbase"]').innerText(), 'Base Wallet (No Nulladit support yet)');

@@ -1192,21 +1192,25 @@ body:has(.auth-page) {
 .send-options .device-key-info { border-top: 0; padding: 0; max-height: none; overflow: visible; }
 .send-options summary { padding-block: 5px; }
 #wallet-send-status { overflow-wrap: anywhere; color: var(--null-blue); font-size: .94rem; text-align: center; }
-.wallet-send-review {
-  width: min(28rem, 92vw);
-  max-height: 85dvh;
+.wallet-peer-check {
+  margin: 10px auto;
+  max-width: 30rem;
+  padding: 12px;
   color: var(--null-navy);
   background: var(--null-paper);
-  border: 2px solid var(--null-navy);
-  padding: 16px;
-  font: inherit;
-  overflow-wrap: anywhere;
+  border-left: 3px solid var(--null-teal);
+  font-size: 1rem;
+  line-height: 1.35;
 }
-.wallet-send-review::backdrop { background: rgb(21 36 62 / .55); }
-.wallet-send-review p { margin-block: 10px; text-indent: 0; }
-.wallet-send-review input { width: 100%; min-width: 0; font-size: 16px; padding: 8px; }
-.wallet-send-review button { padding: 9px; margin: 4px; }
-.wallet-send-review button[value="cancel"] { background: var(--null-paper); color: var(--null-navy); }
+.wallet-peer-check p { margin: 6px 0; text-indent: 0; }
+.wallet-peer-check button { display: block; width: 100%; margin-top: 10px; padding: 10px 6px; min-height: 44px; }
+.wallet-peer-check button[hidden] { display: none; }
+.wallet-peer-check code, .saved-contact-key code {
+  display: block; font: 600 1rem/1.5 monospace; overflow-wrap: anywhere;
+  padding: 6px; color: var(--null-navy); background: white; user-select: all;
+}
+.saved-contact-key { margin-block: 10px; overflow-wrap: anywhere; }
+.saved-contact-key summary { cursor: pointer; font-weight: bold; }
 
 .aurora-session {
   min-width: 0;

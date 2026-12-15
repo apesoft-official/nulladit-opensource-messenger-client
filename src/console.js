@@ -955,7 +955,9 @@ function authenticationGate() {
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
         <p class="auth-copy">
-          ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' : 'Choose your wallet, then follow its prompts to continue.'}
+          ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' :
+            usesAurora ? 'Choose your wallet, then follow its prompts to continue.' :
+            'To read replies, sign in with the browser you used to set up messaging.'}
         </p>
         ${setupAddress ? `<p>Required address <code>${escapeHTML(setupAddress)}</code></p>` : ''}
         <label for="wallet-choice">Choose your wallet</label>

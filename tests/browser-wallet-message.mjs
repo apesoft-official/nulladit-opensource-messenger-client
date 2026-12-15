@@ -53,6 +53,7 @@ try {
         if (method === 'personal_sign') {
           const signature = await window.approveFixture(params[0]);
           if (window.changeAccount) state.wallet = '';
+          if (window.changeKey) peer.encryption_public = btoa('r'.repeat(32));
           if (!signature) throw Error('Cancelled');
           return signature;
         }
@@ -70,7 +71,9 @@ try {
     return peer.encryption_public;
   }, wallet.address);
   const button = page.locator('#wallet-composer button'), input = page.locator('#wallet-composer input');
-  const approve = page.getByText('Continue to wallet');
+  const verify = page.locator('.wallet-peer-check');
+  const remember = page.getByRole('button', {name: 'Keys match · remember here'});
+  const once = page.getByRole('button', {name: 'Keys match · this session only'});
   const status = page.locator('#wallet-send-status');
   assert.equal(await button.count(), 0);
   await page.evaluate(() => {
@@ -80,6 +83,25 @@ try {
   });
   assert.equal(await button.count(), 0);
   await page.evaluate(() => { fixture.peer.mutual = true; fixture.render(); });
+  // No verified key on this browser. Neither pressing Enter nor a programmatic
+  // form submit may authorize the gateway key without an independent check.
+  await input.fill('Check before sending');
+  await input.press('Enter');
+  await input.evaluate(el => el.form.requestSubmit());
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(prompts.length, 0);
+  assert.equal(messages.length, 0);
+  assert.equal(await page.locator('dialog.wallet-send-review, [aria-label="Contact public encryption key"]').count(), 0);
+  await verify.locator('summary').click();
+  const groups = (await verify.locator('code').textContent()).split(' ');
+  assert.equal(groups.length, 11);
+  assert.equal(groups.join(''), key);
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes(fixture.peer.encryption_public)), false);
+  await remember.click();
+  await page.getByText(/Sign once for all mutual contacts/).waitFor();
+  assert.equal(await input.inputValue(), 'Check before sending');
+  assert.equal(prompts.length, 0);
+  assert.equal(messages.length, 0);
   await input.fill('z'.repeat(501));
   await button.click();
   assert.match(await status.innerText(), /500 characters/);
@@ -88,21 +110,19 @@ try {
   await input.fill(text);
   assert.equal(Array.from(await input.inputValue()).length,500);
   await button.click();
-  const field = page.getByLabel('Contact public encryption key');
-  await field.fill('wrong');
-  await approve.click();
-  await page.getByText(/Key mismatch/).waitFor();
-  assert.equal(prompts.length, 0);
-  await field.fill(key);
-  await approve.click();
   await page.getByText(/cancelled or expired/).waitFor();
   assert.equal(await input.inputValue(), text);
   assert.equal(messages.length, 0);
   cancel = false;
-  await button.click();
-  await field.fill(key);
-  const code = await page.locator('dialog.wallet-send-review strong').textContent();
-  await approve.click();
+  // Reopen the same peer. The draft and verification survive snapshot refresh.
+  await page.evaluate(() => { fixture.state.accountSnapshot = {...fixture.snapshot}; fixture.render(); });
+  assert.equal(await input.inputValue(), text);
+  assert.equal(await verify.isVisible(), false);
+  await input.fill('Ready');
+  await input.fill(text);
+  await page.getByText(/Sign once for all mutual contacts/).waitFor();
+  const code = (await status.textContent()).match(/Check ([0-9a-f]{12})/)[1];
+  await button.evaluate(button => { button.click(); button.form.requestSubmit(); });
   await page.locator('.message.mine .bubble').waitFor();
   assert.equal(await page.locator('.message.mine .bubble').textContent(), text);
   assert.equal(await page.getByText('Encrypted message · device key required').count(), 1);
@@ -142,9 +162,11 @@ try {
   });
   await page.locator('[data-snapshot-peer="second-friend"]').click();
   await input.fill('Different approved contact');
+  assert.equal(await button.isDisabled(), true);
+  await verify.locator('summary').click();
+  await once.click();
+  assert.equal(messages.length, 2);
   await button.click();
-  await field.fill(key);
-  await page.getByText('Verify and send').click();
   await page.getByText('Different approved contact').waitFor();
   assert.equal(prompts.length, 2);
   assert.equal(messages.length, 3);
@@ -168,19 +190,75 @@ try {
     state.session = 'b'.repeat(64);
     state.sessionExpires = Math.floor(Date.now()/1000) + 600;
     state.accountSnapshot = {...fixture.snapshot, token: state.session};
+    fixture.state.accountSnapshot.selected = fixture.peer.identity;
     window.changeAccount = true;
     fixture.render();
   });
   assert.equal(await input.inputValue(), '');
   await input.fill('Fresh session');
   await button.click();
-  await field.fill(key);
-  await approve.click();
   await page.getByText(/cancelled or expired/).waitFor();
   assert.equal(messages.length, 4);
   assert.equal(prompts.length, 3);
   assert.equal(await input.inputValue(), 'Fresh session');
-  console.log(engine, 'PASS: one activation, multiple contacts, key verification, locked history, expiry and wallet changes');
+  // Stored comparisons last across logins, session comparisons do not.
+  await page.evaluate(wallet => {
+    fixture.state.wallet = wallet;
+    fixture.state.accountSnapshot.selected = 'second-friend';
+    fixture.render();
+  }, wallet.address);
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(await verify.isVisible(), true);
+  await page.evaluate(() => {
+    fixture.state.accountSnapshot.selected = fixture.peer.identity;
+    fixture.peer.encryption_public = btoa('z'.repeat(32));
+    fixture.render();
+  });
+  await page.getByText(/Contact key changed/).waitFor();
+  assert.equal(await verify.isVisible(), false);
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(prompts.length, 3);
+  assert.equal(messages.length, 4);
+  // Reproduce the existing Whitelist path independently of wallet-only storage.
+  await page.evaluate(async key => {
+    const {state, peer} = fixture;
+    const {messengerView} = await import('/src/messenger.js');
+    const origin = new URL(window.NULLADIT_CONFIG.nodeUrl).origin;
+    const scope = 'nulladit:verified-contacts:v1:' + origin + ':324:' + state.wallet.toLowerCase() + ':' + state.identity;
+    localStorage.clear();
+    localStorage.setItem(scope, JSON.stringify([[peer.identity, key]]));
+    peer.encryption_public = key;
+    state.session = 'c'.repeat(64);
+    state.accountSnapshot.token = state.session;
+    state.tab = 'contacts';
+    document.querySelector('#app').innerHTML = messengerView(state, String);
+    window.changeAccount = false;
+  }, key);
+  assert.equal((await page.locator('.saved-contact-key code').textContent()).replaceAll(' ', ''), key);
+  await page.evaluate(() => { fixture.state.tab = 'messages'; fixture.render(); });
+  await page.getByText(/Sign once for all mutual contacts/).waitFor();
+  assert.equal(await verify.isVisible(), false);
+  confirmed = true;
+  await input.fill('Direct from Whitelist');
+  await button.click();
+  await page.getByText('Direct from Whitelist').waitFor();
+  assert.equal(messages.length, 5);
+  assert.equal(prompts.length, 4);
+  assert.equal((await page.evaluate(e => fixture.read(e), messages.at(-1).signed.envelope)).text, 'Direct from Whitelist');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await page.evaluate(() => {
+    fixture.state.session = 'd'.repeat(64);
+    fixture.state.accountSnapshot.token = fixture.state.session;
+    window.changeKey = true;
+    fixture.render();
+  });
+  await input.fill('Keep if the contact changes during approval');
+  await button.click();
+  await page.getByText(/Contact key changed/).waitFor();
+  assert.equal(messages.length, 5);
+  assert.equal(await input.inputValue(), 'Keep if the contact changes during approval');
+  assert.equal(await button.isDisabled(), true);
+  console.log(engine, 'PASS: direct send, one signature, no paste, scoped verification, no double submit, draft recovery and changed keys');
 } finally {
   await browser.close();
 }
