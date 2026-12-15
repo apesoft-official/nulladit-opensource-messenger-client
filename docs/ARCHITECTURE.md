@@ -8,7 +8,7 @@ are maintained separately and are not part of this repository.
 
 ## Status
 
-The standard public browser client is an experimental preview. Its [Classical v1 message format](../src/crypto.js) uses X25519 and AES-256-GCM. As of December 15, 2026, [SFO3](active-nodes.md) advertises Aurora Passage with X25519 and ML-KEM-768 in production. A compatible build must supply an [Aurora provider](aurora-client.md) to use the hybrid profile. See the [encryption guide](https://nulladit.org/encryption/).
+The standard public browser client is an experimental preview. Its [Classical v1 message format](../src/crypto.js) uses X25519 and AES-256-GCM. See [Active Nodes](active-nodes.md) for gateway observations. A compatible build must supply an [Aurora provider](aurora-client.md) to use the hybrid profile. See the [encryption guide](https://nulladit.org/encryption/).
 
 The [ZKsync Era messaging registrar](MESSAGING-REGISTRAR-MAINNET.md) has been deployed on chain 324. The documented gateway check confirmed that an unpaid registration was rejected. That check did not test a successful paid signup. See the registration guide for payment and setup steps.
 

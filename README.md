@@ -19,9 +19,9 @@ Independent developers can build compatible clients using our open-source code. 
 
 ## What encryption does NULLADIT use?
 
-On December 15, 2026, Apesoft Canada’s [SFO3 production gateway](https://node.nulladit.org/ratchet/v3/config) reported Aurora Passage with hybrid post-quantum key agreement (X25519 and ML-KEM-768). Its profile includes a Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768).
+[Active Nodes](https://nulladit.org/?client=1&view=active-nodes) lists each gateway’s production and staging evidence.
 
-The standard build of this repository ships [without the Aurora provider](src/aurora-provider.js). It uses [Classical v1](src/crypto.js) with X25519 and AES-256-GCM. A gateway profile cannot establish the encryption used by an individual message. [Read the message labels and production evidence on Nulladit.org](https://nulladit.org/encryption/).
+The standard build of this repository ships [without the Aurora provider](src/aurora-provider.js). It uses [Classical v1](src/crypto.js) with X25519 and AES-256-GCM. A gateway profile cannot establish the encryption used by an individual message. [Read about message labels on Nulladit.org](https://nulladit.org/encryption/).
 
 ## Independent messenger clients
 
@@ -108,7 +108,7 @@ See [the consolidated deployment and whitepaper bulletin](WHITEPAPER-DEPLOYMENT-
 
 ## Historical messaging test
 
-The [November 29, 2026 test](HYBRID-MESSAGING-INTEGRATION-UPDATE-2026-11-29.md) covered two temporary wallets in an isolated environment. The [SFO3 production profile](docs/active-nodes.md) was observed separately in December.
+The [November 29, 2026 test](HYBRID-MESSAGING-INTEGRATION-UPDATE-2026-11-29.md) covered two temporary wallets in an isolated environment. See [Active Nodes](docs/active-nodes.md) for gateway observations.
 
 ## Security and assurance
 
