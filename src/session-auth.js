@@ -585,7 +585,9 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   validateChallenge(challenge, selected, wallet);
   let walletOnly = byWallet || !savedIdentities.includes(selected);
   const record = walletOnly ? null : await loadIdentity(selected);
-  if (!walletOnly && (!record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
+  if (!walletOnly && (record?.identity !== selected ||
+      (record.wallet && record.wallet.toLowerCase() !== wallet.toLowerCase()) ||
+      !record?.keys?.signing?.privateKey || !record?.keys?.encryption?.privateKey)) {
     throw new Error('Existing device keys unavailable. Use the original browser profile; account setup cannot recover encrypted history.');
   }
 
@@ -617,10 +619,14 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   try {
     await assertWalletContext(provider, wallet, signingChain);
-    if (byWallet && savedIdentities.includes(session.identity)) {
+    // Another tab can finish storing the matching keys during the wallet prompt.
+    // Read only the identity returned by the authenticated login.
+    if (byWallet) {
       try {
         const local = await loadIdentity(session.identity);
-        walletOnly = !(local?.keys?.signing?.privateKey && local?.keys?.encryption?.privateKey);
+        walletOnly = !(local?.identity === session.identity &&
+          (!local.wallet || local.wallet.toLowerCase() === wallet.toLowerCase()) &&
+          local.keys?.signing?.privateKey && local.keys?.encryption?.privateKey);
       } catch { walletOnly = true; }
       await assertWalletContext(provider, wallet, signingChain);
     }

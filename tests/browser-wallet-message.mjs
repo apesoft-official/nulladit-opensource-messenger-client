@@ -60,7 +60,7 @@ try {
         throw Error('Unexpected provider request');
       }}};
     const snapshot = state.accountSnapshot = {token: state.session, contacts: [peer],
-      encryptedMessages: [{sender: peer.identity}]};
+      encryptedMessages: [{sender: peer.identity}, {sender: peer.identity}, {sender: "other-peer"}]};
     window.fixture = { state, peer, snapshot, read: async envelope =>
       decodeBody(await decryptMessage(keys.encryption.privateKey, envelope)),
       render() {
@@ -125,7 +125,8 @@ try {
   await button.evaluate(button => { button.click(); button.form.requestSubmit(); });
   await page.locator('.message.mine .bubble').waitFor();
   assert.equal(await page.locator('.message.mine .bubble').textContent(), text);
-  assert.equal(await page.getByText('Encrypted message · device key required').count(), 1);
+  assert.equal(await page.getByText(/2 encrypted messages/).count(), 1);
+  assert.equal(await page.getByText('Encrypted message · device key required').count(), 0);
   assert.equal(await input.inputValue(), '');
   assert.equal(messages.length, 1);
   assert.equal(prompts.length, 2);

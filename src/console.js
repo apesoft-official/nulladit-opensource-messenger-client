@@ -1741,6 +1741,9 @@ function bind() {
     }
   });
   document.querySelector('#logout')?.addEventListener('click', () => clearSession('Signed out.'));
+  document.querySelector('[data-switch-account]')?.addEventListener('click', () => {
+    void clearSession('Connect only the wallet for the account you want to use. Check the address before signing in.');
+  });
   document.querySelector('#connect-wallet')
     ?.addEventListener('click', connectBrowserWallet);
   document.querySelectorAll('[data-tab]').forEach((button) => {

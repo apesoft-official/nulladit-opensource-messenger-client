@@ -1,4 +1,3 @@
-import { messageBadge } from './message-badge.js';
 import { usesAurora, auroraPanel, auroraContacts } from './aurora-client.js';
 import { nodeBase } from './session-auth.js';
 import { removeWithdrawnNicknames } from './contact-nicknames.js';
@@ -182,8 +181,10 @@ export function accountSnapshotView(state, esc) {
         <summary>About device keys</summary>
         <p>Your original browser stores private identity keys in IndexedDB as non-exportable WebCrypto keys. This browser can show your encrypted inbox. Reading messages and replies still requires the original keys.</p>
       </details>`;
+  const account = `<p>Signed in as <strong>${esc(state.identity)}</strong></p>
+      <button type="button" data-switch-account>Switch account</button>`;
   return `<div class="message-layout">
-    <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>
+    <aside class="contact-panel"><h2>Messages</h2>${account}
       ${contacts.map(contact => `<button type="button" class="contact" data-snapshot-peer="${esc(contact.identity)}" aria-pressed="${contact.identity === selected}">${esc(contact.identity)}</button>`).join('')}
       ${state.accountSnapshotBusy ? '<p role="status">Loading conversations…</p>' : ''}
       ${state.accountSnapshotError ? `<p role="alert">${esc(state.accountSnapshotError)}</p>` : ''}
@@ -196,7 +197,9 @@ export function accountSnapshotView(state, esc) {
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
       </header>
       <div class="chat-body">
-        ${messages.map(() => '<div class="message"><div class="bubble">' + messageBadge(null) + 'Encrypted message · device key required</div></div>').join('')}
+        ${selected ? `<div class="message"><div class="bubble" role="status">${messages.length ?
+          `${messages.length} encrypted ${messages.length === 1 ? 'message' : 'messages'}. ` : ''}
+          To read messages and replies, open this account in the browser profile where you set up messaging. Keep its site data.</div></div>` : ''}
         ${composer ? '<div id="wallet-send-status" role="status"></div>' : ''}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>

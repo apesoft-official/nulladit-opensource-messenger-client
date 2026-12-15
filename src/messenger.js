@@ -177,6 +177,7 @@ export function messengerView(state, esc) {
   const disabled = busy ? 'disabled' : '';
   if (state.tab === 'contacts') return `<aside class="contact-panel">
       <h2>Whitelist</h2>
+      ${state.walletOnly ? '<button type="button" data-switch-account>Switch account</button>' : ''}
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
@@ -215,7 +216,8 @@ export function messengerView(state, esc) {
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
-  startPolling(state, validateSessionWallet);
+  if (!state.walletOnly) startPolling(state, validateSessionWallet);
+  else document.querySelector('#show-key')?.remove();
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;
