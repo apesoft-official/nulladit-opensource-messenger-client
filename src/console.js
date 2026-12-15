@@ -179,10 +179,30 @@ function showApprovals() {
       contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
     row.textContent = contact.identity + ' · ' + status;
     const editor = nicknameEditor(state, origin, approvals, contact.identity);
-    if (!editor) return row;
+    const snapshot = state.accountSnapshot;
+    const canOpen = () => state.tab === 'contacts' && contact.mutual === true &&
+      approvals === state.contactApprovals && approvals.token === state.session &&
+      snapshot && snapshot === state.accountSnapshot && snapshot.token === state.session &&
+      snapshot.contacts.some(peer => peer.identity === contact.identity && peer.mutual === true);
+    if (!editor && !canOpen()) return row;
     const group = document.createElement('div');
     group.className = 'approved-contact';
-    group.append(row, editor);
+    group.append(row);
+    if (canOpen()) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = 'Open chat';
+      open.setAttribute('aria-label', 'Open chat with ' + contact.identity);
+      open.addEventListener('click', () => {
+        if (!open.isConnected || !canOpen() || !(state.sessionExpires * 1000 > Date.now())) return;
+        snapshot.selected = contact.identity;
+        state.tab = 'messages';
+        renderConsole();
+        document.querySelector('.chat-panel')?.scrollIntoView({block: 'nearest'});
+      });
+      group.append(open);
+    }
+    if (editor) group.append(editor);
     return group;
   });
   if (rows?.length && !approvals.message) output.replaceChildren(...rows);
@@ -957,7 +977,7 @@ function authenticationGate() {
         <p class="auth-copy">
           ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' :
             usesAurora ? 'Choose your wallet, then follow its prompts to continue.' :
-            'To read replies, sign in with the browser you used to set up messaging.'}
+            'Use the browser where you set up messaging to approve new contacts and read replies.'}
         </p>
         ${setupAddress ? `<p>Required address <code>${escapeHTML(setupAddress)}</code></p>` : ''}
         <label for="wallet-choice">Choose your wallet</label>
@@ -1451,7 +1471,12 @@ async function connectNodeSession(createAccount = false) {
     state.sessionExpires = result.expires;
     scheduleSessionExpiry(result.expires);
     scheduleWalletContextCheck(result.token);
-    if (usesAurora || state.walletOnly) void loadAccountSnapshot(state).then(updated => { if (updated) renderConsole(); });
+    if (usesAurora || state.walletOnly) void loadAccountSnapshot(state).then(updated => {
+      if (!updated) return;
+      // A late inbox response must not replace a Whitelist form in use.
+      if (state.tab === 'contacts') showApprovals();
+      else if (state.tab === 'messages') renderConsole();
+    });
 
   } catch (error) {
     if (attempt !== authGeneration) return;
@@ -1675,7 +1700,7 @@ function bind() {
     else void refreshApprovals();
   }
   if (state.session && ((!usesAurora && !state.walletOnly) || state.tab === 'contacts')) {
-    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals);
+    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals, escapeHTML);
   }
   if (state.session && (usesAurora || state.walletOnly)) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
