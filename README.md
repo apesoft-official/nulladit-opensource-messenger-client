@@ -26,6 +26,10 @@ On the [official browser messenger](https://nulladit.org/?client=1), **Play SWC*
 
 After a wallet’s first verified transaction, a technical-support or complaint link opens the visitor’s email app. It does not send anything automatically.
 
+## Public research
+
+[NULLADIT Quanographics](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/QUANOGRAPHICS.md) is Apesoft Canada's experimental quantum-inspired cryptographic research into endpoint-private observations and shared randomness. It is not deployed or a production dependency.
+
 ## Trust boundary
 Client software must not contain proprietary node binaries, private administration, credentials or privileged services. Official signed releases and independent builds must be distinguishable. NODSEL is the deployed-encryption reference; PELAVIUM is not a production dependency.
 
