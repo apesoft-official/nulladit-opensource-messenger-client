@@ -2,6 +2,21 @@
 
 **One network · Many independent messengers**
 
+## Official NULLADIT domain
+
+> [!WARNING]
+> **Apesoft Canada will never offer NULLADIT, including enterprise access, through any domain other than [nulladit.org](https://nulladit.org/).**
+>
+> **Treat any other domain claiming to offer NULLADIT on our behalf as malicious.** Do not connect a wallet, sign a request, send money or share personal information there.
+
+Our community deserves one address everyone can verify before starting a private conversation. Type `https://nulladit.org` directly into your browser. Check that the site name in the address bar is exactly `nulladit.org`. Anyone can copy a logo or use a different `.org` address.
+
+Apesoft Canada does not operate lookalike sites and is not responsible for the services, transactions or job offers they promote in our name. If a recruiter directs you to one, do not send identity documents or pay a fee.
+
+Independent developers can build compatible clients using our open-source code. That permission does not authorize anyone to present a third-party site as Apesoft Canada’s official NULLADIT service.
+
+## Independent messenger clients
+
 A network should not require its participants to depend on one vendor's interface. NOMC is the public client development surface for independently built messenger applications, websites and client-only device installers that communicate over the same NULLADIT protocol.
 
 ## Developer pathways
