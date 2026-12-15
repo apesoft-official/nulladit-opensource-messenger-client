@@ -177,9 +177,9 @@ export function messengerView(state, esc) {
   if (state.tab === 'contacts') return `<aside class="contact-panel">
       <h2>Whitelist</h2>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
-      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
-      ${state.walletOnly ? `<p id="contact-device-note">To approve a new contact, use the browser where you set up messaging. If you already approved each other, open your chat below.</p>` :
+      ${state.walletOnly ? '' : `<button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
+      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>`}
+      ${state.walletOnly ? `<p id="contact-device-note">To add a contact, open this account in the browser profile where you set up messaging. You can open an approved chat below.</p><button type="button" data-switch-account>Switch account</button>` :
       `<p>Exchange your NULLADIT account IDs and public encryption keys through a trusted channel. Both of you must approve each other.</p>
       <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
         <label for="contact-permanent-id">Their permanent account ID</label>
@@ -212,7 +212,7 @@ export function messengerView(state, esc) {
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
-  startPolling(state, validateSessionWallet);
+  if (!state.walletOnly) startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;
