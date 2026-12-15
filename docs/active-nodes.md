@@ -8,6 +8,8 @@ On December 14, 2026 the [SFO3 production gateway configuration](https://node.nu
 
 The advertised profile combines X25519 and ML-KEM-768 to establish a shared secret. The X25519 Double Ratchet and Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768) refresh keys during a conversation. The first uses conventional cryptography. The second adds a method designed to withstand quantum attacks. A final approved public implementation matching this production release has not been established.
 
+**December 15, 2026 recheck.** The endpoint returned the same release, profile, key agreement, ratchets and two true production flags. The [standard browser client](aurora-client.md) ships without an Aurora provider and uses Classical v1. See the [encryption guide and message labels](https://nulladit.org/encryption/) for the scope of each observation.
+
 ## Staging — what is being tested
 
 On December 14, 2026 the [SFO3 staging configuration](https://staging-node.nulladit.org/ratchet/v3/config) still reported `e379cd034104f9d9f40fbf09290d02e2cf4ca866`. Both approval and production flags were false. Its initial exchange uses X25519 with Kyber1024 Round 3, unlike the production configuration. The [published staging evidence](https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic/blob/86d6268e70f7766874fbb87ba13f144331f639a8/aurora/staging/e379cd0/README.md) covers configuration and browser files only.

@@ -1,14 +1,16 @@
 # NULLADIT
 
-> NULLADIT is an encrypted messaging project by Apesoft Canada. The project publishes its messenger client source, a reference for verified deployed encryption, and experimental cryptography research.
+> Nulladit.org is Apesoft Canada’s official encrypted messenger site. Its SFO3 gateway reports hybrid post-quantum key agreement. The web client uses Classical v1.
 
 ## Official resources
 
 - [Open Nulladit.org](https://nulladit.org/): Apesoft Canada's only official site for the NULLADIT browser messenger.
+- [NULLADIT encryption and message labels](https://nulladit.org/encryption/) — On December 15, 2026, the San Francisco production gateway (SFO3) reported Aurora Passage with X25519 and ML-KEM-768 for key agreement and SPQR v1 with ML-KEM-768 for key updates. The standard public browser build uses Classical v1. The gateway report cannot verify an individual message.
+- [SFO3 gateway configuration](https://node.nulladit.org/ratchet/v3/config) — Public release, production flags and cryptographic profile.
 - [Active Nodes](https://nulladit.org/?client=1&view=active-nodes): Current messaging and staging reports, with sources and verification status.
 - [NOMC — NULLADIT Open Source Messenger Client](https://github.com/apesoft-official/nulladit-opensource-messenger-client): Public client source, build instructions and compatibility documentation.
 - [NODSEL — NULLADIT Deployed Open Source Encryption Logic](https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic): Designated reference for deployed encryption. Check the evidence for the exact release before attributing any protection to it.
-- [NULLADIT whitepaper](https://nulladit.org/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf): Dated architecture and governance overview.
+- [NULLADIT whitepaper](https://nulladit.org/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf): November 28, 2026 architecture and governance overview that predates the December SFO3 configuration.
 - [NULLADIT Constitution](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/CONSTITUTION.md): Public client engineering and release rules.
 - [NULLADIT architecture and preview status](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/ARCHITECTURE.md): Public architecture reference.
 

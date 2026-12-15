@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>nulladit.</title>
-<meta name="description" content="Nulladit.org is the official site for NULLADIT, the encrypted messenger from Apesoft Canada. Open the browser messenger or explore the source code and research.">
+<meta name="description" content="Nulladit.org is Apesoft Canada’s official encrypted messenger site. Its SFO3 gateway reports hybrid post-quantum key agreement. The web client uses Classical v1.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="nulladit.">
 <meta property="og:title" content="Nulladit.org — Official NULLADIT messenger">
-<meta property="og:description" content="Nulladit.org is the official site for NULLADIT, the encrypted messenger from Apesoft Canada. Open the browser messenger or explore the source code and research.">
+<meta property="og:description" content="Nulladit.org is Apesoft Canada’s official encrypted messenger site. Its SFO3 gateway reports hybrid post-quantum key agreement. The web client uses Classical v1.">
 <meta property="og:url" content="https://nulladit.org/">
 <meta property="og:image" content="https://nulladit.org/nulladit-loon.png">
 <meta property="og:image:alt" content="NULLADIT pixel-art loon logo">
@@ -18,7 +18,7 @@
   "alternateName": ["NULLADIT", "Nulladit.org"],
   "url": "https://nulladit.org/",
   "inLanguage": "en",
-  "description": "Nulladit.org is the official site for NULLADIT, the encrypted messenger from Apesoft Canada. Open the browser messenger or explore the source code and research.",
+  "description": "Nulladit.org is Apesoft Canada’s official encrypted messenger site. Its SFO3 gateway reports hybrid post-quantum key agreement. The web client uses Classical v1.",
   "publisher": {
     "@type": "Organization",
     "name": "Apesoft Canada",
@@ -45,13 +45,18 @@
 .chat-now:hover,.chat-now:focus-visible,#destination-continue:hover,#destination-continue:focus-visible{background:#00b8a9;color:#102d2a}
 .chat-now:focus-visible,#destination-continue:focus-visible{outline:4px solid #222;outline-offset:4px}
 .chat-now-note{max-width:36rem;margin:.8rem auto 0;text-align:center;text-indent:0;font-size:.95rem}.release-x{display:inline-block;color:#c00;border:2px solid #c00;border-radius:2px;padding:0 .25em;margin-left:.4em;font:bold 1rem/1.2 Arial,sans-serif;vertical-align:middle}.intro{border-block:2px solid #007970;margin:1rem auto;padding:1rem clamp(.8rem,4vw,2rem);background:#f5fbf9}.intro p{max-width:53ch;margin-inline:auto;text-indent:0}.intro .chat-now{aspect-ratio:auto;min-height:3rem}#landing details{border-top:1px solid #b0c9c5;padding:.65rem 0}#landing summary{cursor:pointer;font-weight:bold}#landing h3{margin-bottom:.25rem}</style><!-- NULLADIT_IMPORT_MAP --></head><body>
-<header id="landing-header"><img src="./nulladit-loon.png" alt="NULLADIT pixel-art loon logo" width="180" style="display:block;margin:0 auto .35rem;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i><p>Encrypted messaging and public cryptography research by Apesoft Canada.</p></header>
+<header id="landing-header"><img src="./nulladit-loon.png" alt="NULLADIT pixel-art loon logo" width="180" style="display:block;margin:0 auto .35rem;max-width:50%;height:auto"><h1>NULLADIT</h1><i>Inviolable Conversations.</i><p><a href="https://nulladit.org/">Nulladit.org</a> is the official home of Apesoft Canada’s encrypted messenger.</p></header>
 <main id="landing"><section class="intro" aria-labelledby="messaging-title"><h2 id="messaging-title">Chat with someone you know</h2><p>Open the browser messenger and sign in with a supported wallet such as MetaMask. Exchange your NULLADIT username and public encryption key with a friend, approve the contact, then send your first encrypted message.</p><div class="chat-now-wrap"><a class="chat-now" href="/?client=1" aria-label="Chat now — open the current NULLADIT browser client">CHAT NOW</a><p class="chat-now-note">Sign-in asks for a wallet message signature. Read the request before signing. A payment requires a separate transaction.</p></div></section><div id="read-controls" role="group" aria-label="Page reading controls">
 <button id="read-page-button" type="button">Read page aloud</button>
 <button id="stop-reading-button" type="button" disabled>Stop reading</button>
 <p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight with a teal outline follows the spoken word. All sections will open.</p>
 <p id="read-status" role="status" aria-live="polite"></p>
 </div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p>
+<section aria-labelledby="encryption">
+<h2 id="encryption">What encryption does NULLADIT use?</h2>
+<p>As of <time datetime="2026-12-15">December 15, 2026</time>, NULLADIT’s San Francisco production gateway (SFO3) reports <strong>Aurora Passage</strong>, a hybrid post-quantum profile that combines X25519 and ML-KEM-768 for key agreement.</p>
+<p>The standard public browser client uses <strong>Classical v1</strong> with X25519 and AES-256-GCM. Check the label beside your message to see which profile your client identified. <a href="/encryption/">Read the encryption guide and check the gateway evidence</a>.</p>
+</section>
 <h2>Desktop installation <span class="release-x" role="img" aria-label="Installer download unavailable">X</span></h2><p role="status"><strong>Windows node installation is locked.</strong> The installer is not available for download until Apesoft.eth signs and authorizes its release.</p>
 <h2>Public source</h2><ul>
 <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client">NULLADIT open-source messenger client</a></li>
@@ -61,7 +66,7 @@
 </ul>
 <h2>Documentation</h2><ul>
 <li><a href="/documents/wallet-regression-2026-12-07.html">NULLADIT wallet regression results</a> — December 7, 2026; one million simulated scenarios and the verified client fix.</li>
-<li><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Official NULLADIT whitepaper (PDF)</a> — November 28, 2026; architecture, philosophy, constitutional governance, recorded contracts and research ambitions.</li>
+<li><a href="/documents/NULLADIT_Official_Whitepaper_2026-11-28.pdf" download>Official NULLADIT whitepaper (PDF)</a> — November 28, 2026. This architecture and governance paper predates the <a href="/encryption/">December production profile</a>.</li>
 <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/CONSTITUTION.md">NULLADIT Constitution</a></li>
 <li><a href="https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/ARCHITECTURE.md">Architecture and preview status</a></li>
 <li><a href="https://github.com/apesoft-official/nulladit-pelavium/blob/main/README.md">PELAVIUM overview and research documentation</a></li>
@@ -89,7 +94,7 @@
 </details><details id="terms"><summary>Terms of use for the browser messenger</summary>
 <h3>Using the service</h3><p>These terms apply when you use Apesoft’s official client. Independent clients, wallet providers and node operators may have their own terms. Protect your wallet, review each signature and confirm your friend’s username and public encryption key through a channel you trust.</p>
 <h3>Respect other participants</h3><p>Contact people with their consent. Do not use the service for threats, harassment, child sexual exploitation, impersonation, unauthorized access or interference with another participant’s device, account or node.</p>
-<h3>Availability and security</h3><p>The browser messenger is experimental. Delivery, uninterrupted access and recovery of old messages on another device cannot be guaranteed. For time-critical communications, arrange a second way to reach your contact. Research into ratcheting, lattice cryptography and traffic privacy is documented separately. Verify release-specific protections in the deployed encryption source before relying on them.</p>
+<h3>Availability and security</h3><p>The browser messenger is experimental. Delivery, uninterrupted access and recovery of old messages on another device cannot be guaranteed. For time-critical communications, arrange a second way to reach your contact. See <a href="/encryption/">NULLADIT encryption</a> for the differences between the gateway profile and message protection in your client.</p>
 <h3>Payments and operator participation</h3><p>Review the network, amount, recipient and fees before authorizing any wallet transaction. Signing in or chatting creates no entitlement to NULL22, mining rewards or a particular CAD value. Reward-eligible node participation requires separate operator assent under the versioned agreement below. These terms do not limit rights you have under applicable law.</p></details>
 <details id="nselcba"><summary>Terms of Service — NSELCBA operator agreement (version 1)</summary><p>These supplemental terms apply only to voluntary future reward-eligible node participation, not ordinary messaging or installation. The standalone deployment was reported confirmed on November 28, 2026; independent bytecode reconciliation and production integration remain pending. Viewing this page does not constitute assent, activate mining, or authorize token rewards.</p><p><a href="https://explorer.zksync.io/address/0x345b71De17C351fdc8AC964d5ADF67Fe36bCd627">Reported NSELCBA contract on ZKsync Era (chain 324)</a>. Canonical terms commitment: <code style="overflow-wrap:anywhere">0x562d1df1b410a8791d7c0df7957d9e20c95fd9ed9c1ee5ebdf829c83b2367b04</code>.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit">NULLADIT NSELCBA OPERATOR TERMS — VERSION 1
 

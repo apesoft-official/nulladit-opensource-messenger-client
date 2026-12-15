@@ -76,3 +76,35 @@ test('the official homepage is the first destination and has one consistent sear
   assert.ok(head.includes(`<meta property="og:image" content="${homepage}nulladit-loon.png">`));
   await access(new URL('nulladit-loon.png', dist));
 });
+
+test('the public encryption guide separates gateway support from the standard client', async () => {
+  const [html, guide, index, sitemap, provider] = await Promise.all(
+    ['index.html', 'encryption/index.html', 'llms.txt', 'sitemap.xml', 'src/aurora-provider.js'].map(read),
+  );
+  const canonical = homepage + 'encryption/';
+  assert.ok(html.includes('href="/encryption/"'));
+  assert.ok(html.includes('href="https://nulladit.org/">Nulladit.org</a>'));
+  assert.ok(index.includes('(' + canonical + ')'));
+  assert.ok(sitemap.includes('<loc>' + canonical + '</loc>'));
+  assert.ok(guide.includes('<link rel="canonical" href="' + canonical + '">'));
+  assert.ok(guide.includes('href="https://node.nulladit.org/ratchet/v3/config"'));
+  assert.match(guide, /SPQR v1 with ML-KEM-768/);
+  assert.match(guide, /Message encryption unknown/);
+  // Any change in the shipped provider requires a new review of the public claims.
+  assert.match(provider, /^export default null;/m, 'Review the standard client encryption guide');
+  for (const page of [html, guide]) {
+    assert.doesNotMatch(page, /<meta[^>]+(?:noindex|nosnippet)/i);
+    const descriptions = [...page.matchAll(/<meta name="description" content="([^"]+)">/gi)];
+    assert.equal(descriptions.length, 1);
+    assert.match(descriptions[0][1], /gateway reports hybrid post-quantum/i);
+    assert.match(descriptions[0][1], /Classical v1/);
+  }
+  const visible = page => page.split('<body>')[1].split('</main>')[0].replace(/<[^>]*>/g, '');
+  for (const text of [visible(html), visible(guide), index.split('## Public research')[0]]) {
+    assert.match(text, /SFO3/);
+    assert.match(text, /Aurora Passage/);
+    assert.match(text, /X25519 and ML-KEM-768|X25519 with ML-KEM-768/);
+    assert.match(text, /standard public browser (?:client|build).{0,40}Classical v1/);
+    assert.match(text, /December 15, 2026/);
+  }
+});
