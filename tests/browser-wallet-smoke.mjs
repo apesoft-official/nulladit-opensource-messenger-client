@@ -66,6 +66,7 @@ let offers=0, signed=0, approved=false, sent=0;
 let returnedApproval = false, receivedEnvelope;
 let throttleFirstNameOffer = true;
 let approvalReads = 0, throttleApprovalRead = false;
+let approvalWrites = 0;
 let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
@@ -245,7 +246,13 @@ await page.route('https://node.nulladit.org/**',async route=>{
     result={token:session,identity:registeredIdentity,expires};
   }else if(path==='/contacts'){
     assert.equal(body.session_token,session);
-    if(body.signed){assert.ok(body.signed.signature);approved=body.signed.payload.action==='approve';result={accepted:true};}
+    if(body.signed){
+      assert.ok(body.signed.signature);
+      if (++approvalWrites === 1) return route.fulfill({status:503,json:{},headers:{
+        'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'
+      }});
+      approved=body.signed.payload.action==='approve';result={accepted:true};
+    }
     else {
       approvalReads++;
       if (throttleApprovalRead) {
@@ -660,14 +667,51 @@ try{
     window.testRecipient = await generateIdentity();
     return (await exportPublicKeys(window.testRecipient)).encryption_public;
   });
-  await page.getByLabel('Their permanent account ID').fill('test-recipient');
+  await page.setViewportSize({width:393,height:852});
+  const friend = '0x' + 'b'.repeat(40);
+  const permanent = page.getByLabel('Their permanent account ID');
+  const approve = page.getByRole('button', {name:'Approve contact'});
+  await permanent.fill(friend);
+  await permanent.press('Enter');
+  assert.equal(await permanent.inputValue(),friend,'never truncate a wallet to an account ID');
+  assert.match(await page.locator('#contact-status').textContent(), /NULLADIT ID/);
+  await permanent.fill('test-recipient');
   await page.getByLabel('Their public encryption key').fill(key);
   await page.getByLabel('I verified this key independently').check();
+  await page.getByText('Local wallet preferences',{exact:true}).click();
+  const localWallet = page.getByLabel('Wallet to whitelist');
+  const visibleResult = async selector => page.waitForFunction(s => {
+    const box = document.querySelector(s)?.getBoundingClientRect();
+    return box?.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
+  }, selector);
+  await localWallet.fill(friend + 'a');
+  await localWallet.press('Enter');
+  assert.equal(await page.locator('[data-remove-wallet]').count(),0);
+  await localWallet.fill(' ' + friend + ' ');
+  await page.getByRole('button',{name:'Add wallet',exact:true}).click();
+  await visibleResult('#wallet-save-status');
+  assert.equal(await page.locator('[data-remove-wallet]').getAttribute('data-remove-wallet'),friend);
+  await localWallet.fill(friend);
+  await localWallet.press('Enter');
+  assert.match(await page.locator('#wallet-save-status').innerText(),/already saved/);
+  assert.equal(await localWallet.inputValue(),friend);
+  assert.equal(approvalWrites,0);
+  await approve.click();
+  await page.getByText(/Could not confirm approval/).waitFor();
+  await visibleResult('#contact-status');
+  assert.equal(approvalWrites,1);
+  assert.equal(approved,false);
+  assert.equal(await localWallet.isVisible(),true);
   assert.equal(await page.getByLabel('Their permanent account ID').inputValue(),'test-recipient');
   assert.equal(await page.getByLabel('Their public encryption key').inputValue(),key);
   assert.equal(await page.getByLabel('I verified this key independently').isChecked(),true);
   await page.getByRole('button',{name:'Approve contact'}).click();
   await page.getByText('Approval accepted and saved on this device. Your contact must also approve you.',{exact:true}).waitFor();
+  await visibleResult('#contact-status');
+  assert.equal(approvalWrites,2);
+  assert.equal(await permanent.inputValue(),'');
+  assert.equal(await localWallet.inputValue(),friend);
+  await page.setViewportSize(desktopViewport);
   await page.getByText('test-recipient · Awaiting their approval',{exact:true}).waitFor();
   assert.equal(await page.locator('.nickname-editor').count(), 0);
   returnedApproval = true;

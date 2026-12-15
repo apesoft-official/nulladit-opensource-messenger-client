@@ -1,5 +1,5 @@
 import { messageBadge, messageProfile } from './message-badge.js';
-import { forgetNickname } from './contact-nicknames.js';
+import { forgetNickname, paintNicknames } from './contact-nicknames.js';
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
 import { NulladitClient, MAX_MESSAGE_CHARACTERS } from './api.js';
 import { loadIdentity } from './key-storage.js';
@@ -160,35 +160,41 @@ export function resetMessenger() {
   contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
 }
+function contactPicker(esc, disabled) {
+  return [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
+}
+function savedContacts(state, esc, disabled) {
+  return `${contactPicker(esc,disabled)}
+      ${contacts.has(selected) ? `<details class="saved-contact-key">
+        <summary>Saved contact key · ${esc(selected)}</summary>
+        <code dir="ltr" translate="no">${esc(contacts.get(selected).match(/.{4}/g).join(' '))}</code>
+      </details>` : ''}
+      ${selected && !state.walletOnly ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}`;
+}
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
-  const picker = [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
   if (state.tab === 'contacts') return `<aside class="contact-panel">
       <h2>Whitelist</h2>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
-      <p>Share your ID and public encryption key with your contact through a trusted channel. To add them, enter the details they share with you. Both of you must approve each other.</p>
-      <form id="contact-form" class="contact-form">
+      ${state.walletOnly ? `<p id="contact-device-note">To approve a new contact, use the browser where you set up messaging. If you already approved each other, open your chat below.</p>` :
+      `<p>Exchange your NULLADIT account IDs and public encryption keys through a trusted channel. Both of you must approve each other.</p>
+      <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
         <label for="contact-permanent-id">Their permanent account ID</label>
-        <input id="contact-permanent-id" name="identity" placeholder="Paste their account ID" required maxlength="32">
+        <input id="contact-permanent-id" name="identity" placeholder="Paste their NULLADIT account ID" required autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="contact-status" ${disabled}>
         <label for="contact-public-key">Their public encryption key</label>
-        <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required maxlength="44">
-        <label><input type="checkbox" name="verified" required> I verified this key independently</label>
-        <button ${disabled}>Approve contact</button>
-      </form>
-      ${picker}
-      ${contacts.has(selected) ? `<details class="saved-contact-key">
-        <summary>Saved contact key · ${esc(selected)}</summary>
-        <code dir="ltr" translate="no">${esc(contacts.get(selected).match(/.{4}/g).join(' '))}</code>
-      </details>` : ''}
-      ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}
-      <p role="status">${esc(feedback)}</p></aside>`;
+        <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="contact-status" ${disabled}>
+        <label><input type="checkbox" name="verified" required ${disabled}> I verified this key independently</label>
+        <button type="submit" ${disabled}>Approve contact</button>
+      </form>`}
+      <p id="contact-status" role="status">${esc(feedback)}</p>
+      <div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
-      ${picker}
+      ${contactPicker(esc,disabled)}
       <button id="refresh-inbox" ${disabled}>Refresh inbox</button>
       <p role="status">${esc(feedback)}</p><p id="auto-inbox-status" role="status">${esc(lastSyncError || "Inbox updates automatically")}</p>
     </aside>
@@ -205,7 +211,7 @@ export function messengerView(state, esc) {
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render, validateSessionWallet, refreshApprovals) {
+export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
   startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
@@ -213,21 +219,47 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     lastRenderedContact=selected;
   }
   const on=(id,event,fn)=>document.querySelector(id)?.addEventListener(event,fn);
-  const task=async work=>{
+  const saved = document.querySelector('#saved-contacts');
+  const status = document.querySelector('#contact-status');
+  const form = document.querySelector('#contact-form');
+  function report(message) {
+    feedback = message;
+    status.textContent = message;
+    status.scrollIntoView({block:'nearest'});
+  }
+  function updateSaved() {
+    saved.innerHTML = savedContacts(state, esc, busy ? 'disabled' : '');
+    paintNicknames(state, nodeBase().origin);
+  }
+  // Leave both forms, the open wallet section and the scrolling containers mounted.
+  function updateTask(message) {
+    if (!saved?.isConnected) return render();
+    for (const field of form?.elements || []) field.disabled = busy;
+    if (!busy) updateSaved();
+    else for (const button of saved.querySelectorAll('button')) button.disabled = true;
+    report(message);
+  }
+  const task=async (work, pending='')=>{
     if(busy||!state.session)return;
     const token=state.session, identity=state.identity;
     const active=()=>state.session===token && state.sessionExpires*1000>Date.now();
     const verifyWallet = validateSessionWallet ? () => validateSessionWallet(token) : null;
-    activityVersion++; busy=true;feedback='';render();
+    activityVersion++; busy=true;feedback='';updateTask(pending);
     try {
-      if (verifyWallet && !(await verifyWallet())) return;
+      if (verifyWallet && !(await verifyWallet())) {
+        if (active() && saved) feedback='Could not check your wallet. Check the connection and try again.';
+        return;
+      }
       if (!active()) return;
       const record=await loadIdentity(identity);
-      if(!active()||!record?.keys)throw new Error('Session or local device keys unavailable');
+      if(!active()) return;
+      if(!record?.keys?.signing?.privateKey)throw new Error(saved ?
+        'Use the browser where you set up messaging to change approvals. This browser lacks the device key.' :
+        'Session or local device keys unavailable');
       const api=new NulladitClient(nodeBase().origin,identity,record.keys,token,verifyWallet);
       await work(api,active);
     } catch(e){if(active())feedback=e.message||'Request failed';}
-    finally{if(active()){busy=false;render();}}
+    finally{if(active()){busy=false;updateTask(feedback);}}
   };
   on('#show-key','click',async event => {
     event.preventDefault();
@@ -281,21 +313,59 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       if (active()) button.disabled = false;
     }
   });
-  on('#contact-form','submit',event=>{
-    event.preventDefault();
-    const data=new FormData(event.currentTarget);
-    const id=String(data.get('identity')).trim().toLowerCase().replaceAll(' ','-'),key=String(data.get('key')).trim();
-    const verified = data.has('verified');
-    task(async(api,active)=>{
-      if(!/^[a-z0-9_-]{3,32}$/.test(id)||id===api.identity||!verified||! /^[A-Za-z0-9+/]{43}=$/.test(key)||atob(key).length!==32)throw new Error('Valid independently verified contact key required');
-      if(contacts.has(id)&&contacts.get(id)!==key)throw new Error('Withdraw approval before replacing a trusted key');
-      const result=await api.setContact(id);
-      if(result.accepted!==true)throw new Error('Approval not confirmed');
-      if(active()){contacts.set(id,key);selected=id;persistContacts();archiveLoaded=false;feedback='Approval accepted and saved on this device. Your contact must also approve you.';void refreshApprovals?.();}
-    });
+  const address = /^0x[0-9a-f]{40}$/i;
+  const addressHint = 'A wallet address cannot approve a chat. Ask for their NULLADIT ID and public encryption key.';
+  form?.addEventListener('input', event => {
+    if (event.target !== form.elements.verified) form.elements.verified.checked = false;
+    const pastedWallet = [form.elements.identity, form.elements.key].some(el => address.test(el.value.trim()));
+    status.textContent = pastedWallet ? addressHint : '';
   });
-  document.querySelectorAll('[data-contact]').forEach(b=>b.addEventListener('click',()=>{if(!busy){selected=b.dataset.contact;render();}}));
-  on('#withdraw-contact','click',()=>{
+  form?.addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || !form.isConnected) return;
+    const id = form.elements.identity.value.trim().toLowerCase().replaceAll(' ', '-');
+    const key = form.elements.key.value.trim();
+    if (address.test(id) || address.test(key)) return report(addressHint);
+    if (!/^[a-z0-9_-]{3,32}$/.test(id) || id === state.identity) return report('Enter your contact’s permanent NULLADIT account ID.');
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(key) || btoa(atob(key)) !== key) return report('Paste their complete 44-character public encryption key.');
+    if (!form.elements.verified.checked) return report('Verify their public encryption key independently, then check the box.');
+    if (contacts.has(id) && contacts.get(id) !== key) return report('Withdraw approval before replacing a trusted key');
+    task(async (api, active) => {
+      let result;
+      try { result = await api.setContact(id); }
+      catch (error) {
+        if (error.status === 429) throw Error('Too many requests. Wait before trying again.');
+        if (error.status >= 500 || !navigator.onLine || error.name === 'TimeoutError' || error.name === 'TypeError') {
+          throw Error('Could not confirm approval. Refresh approvals before trying again.');
+        }
+        throw error;
+      }
+      if (!active()) return;
+      if (result.accepted !== true) throw new Error('Approval not confirmed. Check approvals before trying again.');
+      contacts.set(id,key);
+      selected=id;
+      archiveLoaded=false;
+      try {
+        persistContacts();
+        form.reset();
+        feedback='Approval accepted and saved on this device. Your contact must also approve you.';
+      } catch {
+        feedback='Approval accepted, but the key could not be saved. Check browser storage before leaving.';
+      }
+      void refreshApprovals?.();
+    }, 'Approving contact…');
+  });
+  const picker = saved || document.querySelector('.message-layout .contact-panel');
+  picker?.addEventListener('click', event => {
+    if (busy) return;
+    const contact = event.target.closest('[data-contact]');
+    if (contact) {
+      selected = contact.dataset.contact;
+      if (saved) updateSaved();
+      else render();
+      return;
+    }
+    if (!event.target.closest('#withdraw-contact')) return;
     const id=selected;
     if (!id) return;
     const confirmed = window.confirm(
@@ -319,7 +389,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       persistContacts();
       void refreshApprovals?.();
     }
-  });});
+  }, 'Withdrawing approval…');
+  });
   on('#composer','submit',event=>{
     event.preventDefault();const message=String(new FormData(event.currentTarget).get('message')),id=selected,key=contacts.get(id);
     task(async(api,active)=>{
