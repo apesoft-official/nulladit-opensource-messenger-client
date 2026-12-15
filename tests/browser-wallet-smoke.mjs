@@ -98,6 +98,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
     sessionStorage.setItem('test-receipt-stage', stage);
   };
   window.testPaymentRequests = Number(sessionStorage.getItem('test-payment-requests') || 0);
+  window.testAccountReads = 0;
   const selected={isMetaMask:kind==='metamask',isCoinbaseWallet:kind==='coinbase',on:(name,fn)=>{events[name]=fn;},request:async({method,params})=>{
     if(method==='wallet_requestPermissions'){
       assertMetaMaskPermissionRequest(params);
@@ -110,6 +111,7 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
     if(method==='wallet_switchEthereumChain'){chain=params[0].chainId;return null;}
     if(method==='eth_requestAccounts'){account=address;return [account];}
     if(method==='eth_accounts'){
+      window.testAccountReads++;
       if (window.testTemporaryWalletReadFailure) throw Error('Temporary provider error');
       return [account];
     }
@@ -284,6 +286,7 @@ try{
   })), { walletChoice: null, paymentState: null, hasDeviceKeys: false });
   assert.equal(await page.locator('#landing-header').isVisible(), false);
   await page.locator('#wallet-choice').selectOption(kind);
+  assert.match(await page.locator('.auth-card small').innerText(), /brief internet interruption can leave your messaging session active/i);
   assert.equal(await page.locator('#connect-and-authenticate').isDisabled(), true);
   await page.locator('#age-confirmation').check();
   await page.locator('#connect-and-authenticate').click();
@@ -760,10 +763,14 @@ try{
       window.dispatchEvent(new Event('offline'));
     });
     await page.getByText('Network session active', { exact: true }).waitFor();
-    await page.evaluate(() => {
+    const readsOnReconnect = await page.evaluate(() => {
       window.testTemporaryWalletReadFailure = false;
+      const before = window.testAccountReads;
       window.dispatchEvent(new Event('online'));
+      return window.testAccountReads - before;
     });
+    assert.ok(readsOnReconnect > 0, 'reconnecting checks the current wallet');
+    await page.getByText('Network session active', { exact: true }).waitFor();
   }
   // A different tab may have finished setup while this profile retained its receipt.
   await page.evaluate(address => {

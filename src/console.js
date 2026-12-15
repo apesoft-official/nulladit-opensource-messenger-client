@@ -991,8 +991,10 @@ function authenticationGate() {
           </button>
         ` : ''}
         <small>
-          Session ends on refresh, connection loss, wallet disconnect,
-          account change, chain change, or server expiry.
+          A brief internet interruption can leave your messaging session active.
+          NULLADIT checks your wallet again when you reconnect. Refreshing the page,
+          disconnecting your wallet, changing accounts or networks, or reaching
+          session expiry ends the session.
         </small>
       </section>
       ${audioGridControl()}
