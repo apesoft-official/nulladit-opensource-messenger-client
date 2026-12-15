@@ -15,6 +15,7 @@
 ## Public research
 
 - [PELAVIUM](https://github.com/apesoft-official/nulladit-pelavium): Experimental research into messaging metadata privacy, encrypted envelopes and cover traffic. The proposed shielded pool remains experimental.
+- [Nulladit's 3Gold Pelavium Traffic Standard (N3GPTC)](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/N3GPTC/README.md) — Experimental two-pulse traffic layer for encrypted messages. Production use is unverified.
 - [VESTIGIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md): Proposed privacy-preserving evidence and accountability research. Production authority remains unverified.
 - [INVICTAVIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/INVICTAVIUM.md): Post-quantum account and messaging research. Production integration remains unverified.
 - [VORTICAVIUM](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/main/docs/VORTICAVIUM.md): Experimental research into private message-history transfer between authorized devices.
