@@ -43,3 +43,13 @@ test('the plain-text index lists the public repositories and every homepage rese
     assert.ok(index.includes(`[${name}](${url})`), `Missing research entry ${name}`);
   }
 });
+
+test('3Gold remains discoverable with its canonical research reference', async () => {
+  const [html, index] = await Promise.all(['index.html', 'llms.txt'].map(read));
+  const source = 'https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/N3GPTC/README.md';
+  const name = "Nulladit's 3Gold Pelavium Traffic Standard (N3GPTC)";
+  const section = html.match(/<li id="n3gptc">([^]*?)<\/li>/)?.[1] ?? '';
+  assert.ok(section.includes('<strong>' + name + '</strong>'));
+  assert.ok(section.includes('href="' + source + '"'));
+  assert.ok(index.includes('[' + name + '](' + source + ')'));
+});
