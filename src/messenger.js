@@ -1,3 +1,4 @@
+import { addPending, fillContact, showPending } from './pending-contacts.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname, paintNicknames } from './contact-nicknames.js';
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
@@ -179,17 +180,19 @@ export function messengerView(state, esc) {
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
-      ${state.walletOnly ? `<p id="contact-device-note">To approve a new contact, use the browser where you set up messaging. If you already approved each other, open your chat below.</p>` :
-      `<p>Exchange your NULLADIT account IDs and public encryption keys through a trusted channel. Both of you must approve each other.</p>
+      <h3>Add contact</h3>
+      ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
+        '<p>Enter their ID and public key or paste both into the ID field. Both people must approve each other.</p>'}
       <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
         <label for="contact-permanent-id">Their permanent account ID</label>
         <input id="contact-permanent-id" name="identity" placeholder="Paste their NULLADIT account ID" required autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="contact-status" ${disabled}>
         <label for="contact-public-key">Their public encryption key</label>
         <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="contact-status" ${disabled}>
         <label><input type="checkbox" name="verified" required ${disabled}> I verified this key independently</label>
-        <button type="submit" ${disabled}>Approve contact</button>
-      </form>`}
+        <button type="submit" ${disabled}>${state.walletOnly ? 'Add contact' : 'Approve contact'}</button>
+      </form>
       <p id="contact-status" role="status">${esc(feedback)}</p>
+      <div id="pending-contacts"></div>
       <div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
@@ -315,12 +318,19 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   });
   const address = /^0x[0-9a-f]{40}$/i;
   const addressHint = 'A wallet address cannot approve a chat. Ask for their NULLADIT ID and public encryption key.';
+  if (form) showPending(state, nodeBase().origin);
+  form?.elements.identity.addEventListener('paste', event => {
+    const details = event.clipboardData?.getData('text/plain').trim().match(/^([a-zA-Z0-9_-]{3,32})\s+([a-zA-Z0-9+/]{43}=)$/);
+    if (!details) return;
+    event.preventDefault();
+    fillContact(form, details[1], details[2]);
+  });
   form?.addEventListener('input', event => {
     if (event.target !== form.elements.verified) form.elements.verified.checked = false;
     const pastedWallet = [form.elements.identity, form.elements.key].some(el => address.test(el.value.trim()));
     status.textContent = pastedWallet ? addressHint : '';
   });
-  form?.addEventListener('submit', event => {
+  form?.addEventListener('submit', async event => {
     event.preventDefault();
     if (busy || !form.isConnected) return;
     const id = form.elements.identity.value.trim().toLowerCase().replaceAll(' ', '-');
@@ -330,6 +340,36 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     if (!/^[A-Za-z0-9+/]{43}=$/.test(key) || btoa(atob(key)) !== key) return report('Paste their complete 44-character public encryption key.');
     if (!form.elements.verified.checked) return report('Verify their public encryption key independently, then check the box.');
     if (contacts.has(id) && contacts.get(id) !== key) return report('Withdraw approval before replacing a trusted key');
+    if (state.walletOnly) {
+      const token = state.session;
+      const scope = storageScope(state);
+      busy = true;
+      updateTask('Checking wallet…');
+      try {
+        const valid = await validateSessionWallet?.(token);
+        if (!form.isConnected || token !== state.session || scope !== storageScope(state)) return;
+        if (!valid) feedback = 'Check your wallet connection and try again.';
+        else if (state.contactApprovals?.token === token &&
+                 state.contactApprovals.contacts?.some(contact => contact.identity === id)) {
+          feedback = 'Already approved. Check Who added me back below.';
+        } else {
+          feedback = addPending(state, nodeBase().origin, id, key);
+          if (!feedback) {
+            form.reset();
+            showPending(state, nodeBase().origin);
+            feedback = 'Saved on this browser. Approve on your registered browser, then refresh approvals here.';
+          }
+        }
+      } catch {
+        if (token === state.session) feedback = 'Could not save this contact. Check your wallet and browser storage.';
+      } finally {
+        if (token === state.session) {
+          busy = false;
+          if (form.isConnected) updateTask(feedback);
+        }
+      }
+      return;
+    }
     task(async (api, active) => {
       let result;
       try { result = await api.setContact(id); }
