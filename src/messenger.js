@@ -179,6 +179,10 @@ export function messengerView(state, esc) {
         <button ${disabled}>Approve contact</button>
       </form>
       ${picker}
+      ${contacts.has(selected) ? `<details class="saved-contact-key">
+        <summary>Saved contact key · ${esc(selected)}</summary>
+        <code dir="ltr" translate="no">${esc(contacts.get(selected).match(/.{4}/g).join(' '))}</code>
+      </details>` : ''}
       ${selected ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}
       <p role="status">${esc(feedback)}</p></aside>`;
   return `<div class="message-layout">
