@@ -175,12 +175,15 @@ function savedContacts(state, esc, disabled) {
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
-  if (state.tab === 'contacts') return `<aside class="contact-panel">
-      <h2>Whitelist</h2>
+  if (state.tab === 'contacts') return `<aside class="contact-panel contacts-directory">
+      <header class="contacts-heading"><h2>Contacts</h2><button type="button" id="refresh-approvals" class="secondary">Refresh approvals</button></header>
+      <div id="approval-status" role="status">Checking approvals…</div>
+      <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
-      <h3>Add contact</h3>
+      </details>
+      <details class="contacts-disclosure" id="add-contact-details"><summary>Add contact</summary>
       ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
         '<p>Enter their ID and public key or paste both into the ID field. Both people must approve each other.</p>'}
       <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
@@ -191,9 +194,10 @@ export function messengerView(state, esc) {
         <label><input type="checkbox" name="verified" required ${disabled}> I verified this key independently</label>
         <button type="submit" ${disabled}>${state.walletOnly ? 'Add contact' : 'Approve contact'}</button>
       </form>
+      </details>
       <p id="contact-status" role="status">${esc(feedback)}</p>
-      <div id="pending-contacts"></div>
-      <div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></aside>`;
+      <details class="contacts-disclosure"><summary>Browser-local pending contacts</summary><div id="pending-contacts"></div></details>
+      <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details></aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
@@ -351,12 +355,14 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
         if (!valid) feedback = 'Check your wallet connection and try again.';
         else if (state.contactApprovals?.token === token &&
                  state.contactApprovals.contacts?.some(contact => contact.identity === id)) {
-          feedback = 'Already approved. Check Who added me back below.';
+          feedback = 'Already approved. Check the contact list above.';
         } else {
           feedback = addPending(state, nodeBase().origin, id, key);
           if (!feedback) {
             form.reset();
             showPending(state, nodeBase().origin);
+            const pendingDetails = document.querySelector('#pending-contacts')?.closest('details');
+            if (pendingDetails) pendingDetails.open = true;
             feedback = 'Saved on this browser. Approve on your registered browser, then refresh approvals here.';
           }
         }
@@ -451,3 +457,4 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
 }
+

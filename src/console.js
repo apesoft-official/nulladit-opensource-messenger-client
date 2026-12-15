@@ -157,7 +157,8 @@ function contactWhitelistView() {
       <button id="check-my-contacts" ${state.authBusy || !state.wallet ? 'disabled' : ''}>${state.authBusy ? 'Checking contacts…' : 'Check my contacts'}</button>
       <p role="status">${escapeHTML(state.walletError || (state.wallet ? 'Your wallet is connected. Contact status has not been checked.' : 'Connect your wallet to check contacts.'))}</p>
     </article></div>`;
-  return messengerView(state, escapeHTML) + '<section class="card"><h3>Who added me back</h3><p>Once you both approve, you can give your contact a nickname in this browser. Your contact won’t see it.</p><div id="approval-status" role="status">Checking approvals…</div><button id="refresh-approvals">Refresh approvals</button></section><details><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details>';
+  return '<div class="contacts-page">' + messengerView(state, escapeHTML) +
+    '<details class="contacts-disclosure"><summary>Local wallet preferences</summary>' + whitelistView(state, escapeHTML) + '</details></div>';
 }
 
 let approvalRetryTimer;
@@ -176,23 +177,26 @@ function showApprovals() {
   const origin = nodeBase().origin;
   showPending(state, origin);
   const rows = approvals.contacts?.map(contact => {
-    const row = document.createElement('p');
-    const status = contact.mutual === true ? 'Added you back' :
+    const group = document.createElement('article');
+    group.className = 'approved-contact';
+    const heading = document.createElement('h3');
+    heading.dataset.contactName = contact.identity;
+    heading.textContent = contact.identity;
+    const status = document.createElement('p');
+    status.className = 'contact-approval-state';
+    status.textContent = contact.mutual === true ? 'Mutually approved' :
       contact.mutual === false ? 'Awaiting their approval' : 'Approval status unavailable';
-    row.textContent = contact.identity + ' · ' + status;
-    const editor = nicknameEditor(state, origin, approvals, contact.identity);
+    group.append(heading, status);
+    const editor = nicknameEditor(state, origin, approvals, contact.identity, { showAlias: false });
     const snapshot = state.accountSnapshot;
     const canOpen = () => state.tab === 'contacts' && contact.mutual === true &&
       approvals === state.contactApprovals && approvals.token === state.session &&
       snapshot && snapshot === state.accountSnapshot && snapshot.token === state.session &&
       snapshot.contacts.some(peer => peer.identity === contact.identity && peer.mutual === true);
-    if (!editor && !canOpen()) return row;
-    const group = document.createElement('div');
-    group.className = 'approved-contact';
-    group.append(row);
     if (canOpen()) {
       const open = document.createElement('button');
       open.type = 'button';
+      open.className = 'contact-open-chat';
       open.textContent = 'Open chat';
       open.setAttribute('aria-label', 'Open chat with ' + contact.identity);
       open.addEventListener('click', () => {
@@ -2015,3 +2019,4 @@ export function renderConsole() {
     void refreshLocalNodeHealth();
   }
 }
+

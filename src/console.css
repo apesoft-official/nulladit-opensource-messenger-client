@@ -1284,3 +1284,36 @@ body:has(.auth-page) {
   font: 0.9rem/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 .message-encryption::before { content: attr(data-emoji); }
+
+
+/* Whitelist presentation: one visible, self-contained card per network contact. */
+.contacts-page { width: min(760px, calc(100% - 32px)); margin: 20px auto; min-width: 0; }
+.contacts-directory { display: grid; gap: 12px; overflow: visible; }
+.contacts-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.contacts-heading h2 { margin: 0; }
+.contacts-heading button { min-height: 44px; box-shadow: none; }
+.contacts-directory #approval-status { display: grid; gap: 12px; min-width: 0; }
+.contacts-directory .approved-contact {
+  display: grid; gap: 12px; padding: 18px; margin: 0;
+  background: #edf5f3; border: 1px solid #94b6b0; border-radius: 12px;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.contacts-directory .approved-contact h3 { margin: 0; font-size: 1.15rem; }
+.contacts-directory .approved-contact p { margin: 0; }
+.contacts-directory .contact-approval-state { color: #215b54; font-size: .95rem; }
+.contacts-directory .contact-open-chat { width: 100%; min-height: 44px; border-radius: 6px; box-shadow: none; }
+.contacts-directory .nickname-editor { min-width: 0; gap: 8px; }
+.contacts-directory .nickname-editor button { min-height: 44px; background: var(--null-paper); color: var(--null-navy); border-radius: 6px; box-shadow: none; }
+.contacts-directory .nickname-editor button:hover:not(:disabled) { color: var(--null-paper); }
+.contacts-disclosure { padding: 12px 14px; border: 1px solid var(--line); background: var(--null-paper); min-width: 0; overflow-wrap: anywhere; }
+.contacts-disclosure summary { cursor: pointer; min-height: 32px; font-weight: 700; color: var(--null-navy); }
+.contacts-disclosure summary:focus-visible { outline: 3px solid var(--null-teal); }
+.contacts-disclosure input, .contacts-disclosure button { max-width: 100%; }
+.contacts-disclosure #pending-contacts input { width: 100%; }
+.contacts-page > .contacts-disclosure { margin-top: 12px; }
+@media (max-width: 600px) {
+  .contacts-page { width: calc(100% - 16px); margin: 8px auto; }
+  .contacts-directory { padding: 12px; }
+  .contacts-directory .approved-contact { padding: 14px; }
+}
+.contacts-directory #contact-status:empty { display: none; }

@@ -56,8 +56,8 @@ export function saveNickname(state, origin, approvals, peer, input) {
 
 // Keep the actual ID visible and leave routing attributes untouched.
 export function paintNicknames(state, origin) {
-  for (const el of document.querySelectorAll('[data-contact], [data-snapshot-peer], [data-chat-peer]')) {
-    const peer = el.dataset.contact || el.dataset.snapshotPeer || el.dataset.chatPeer;
+  for (const el of document.querySelectorAll('[data-contact], [data-snapshot-peer], [data-chat-peer], [data-contact-name]')) {
+    const peer = el.dataset.contact || el.dataset.snapshotPeer || el.dataset.chatPeer || el.dataset.contactName;
     if (!peer) continue;
     const value = nickname(state, origin, peer);
     if (!value) { el.textContent = peer; continue; }
@@ -73,7 +73,7 @@ export function paintNicknames(state, origin) {
   }
 }
 
-export function nicknameEditor(state, origin, approvals, peer) {
+export function nicknameEditor(state, origin, approvals, peer, { showAlias = true } = {}) {
   const key = storageKey(state, origin, peer);
   if (!key || !mutual(state, approvals, peer)) return null;
   const editor = document.createElement('div');
@@ -139,7 +139,7 @@ export function nicknameEditor(state, origin, approvals, peer) {
     edit.setAttribute('aria-label', edit.textContent + ' for ' + peer);
     status.textContent = note;
     editor.replaceChildren();
-    if (value) {
+    if (showAlias && value) {
       const alias = document.createElement('bdi');
       alias.textContent = value;
       editor.append(alias);
@@ -149,3 +149,4 @@ export function nicknameEditor(state, origin, approvals, peer) {
   display();
   return editor;
 }
+
