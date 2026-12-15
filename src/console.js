@@ -1,3 +1,4 @@
+import { showPending } from './pending-contacts.js';
 import { usesAurora, attachAurora, closeAurora } from './aurora-client.js';
 import {messagingPanels, observedAurora} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
@@ -173,6 +174,7 @@ function showApprovals() {
   }
   button.disabled = approvals.pending;
   const origin = nodeBase().origin;
+  showPending(state, origin);
   const rows = approvals.contacts?.map(contact => {
     const row = document.createElement('p');
     const status = contact.mutual === true ? 'Added you back' :
