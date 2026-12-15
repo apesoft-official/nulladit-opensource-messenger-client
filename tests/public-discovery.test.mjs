@@ -87,8 +87,7 @@ test('the public encryption guide separates gateway support from the standard cl
   assert.ok(index.includes('(' + canonical + ')'));
   assert.ok(sitemap.includes('<loc>' + canonical + '</loc>'));
   assert.ok(guide.includes('<link rel="canonical" href="' + canonical + '">'));
-  assert.ok(guide.includes('href="https://node.nulladit.org/ratchet/v3/config"'));
-  assert.match(guide, /SPQR v1 with ML-KEM-768/);
+  assert.ok(guide.includes('href="/?client=1&amp;view=active-nodes"'));
   assert.match(guide, /Message encryption unknown/);
   // Any change in the shipped provider requires a new review of the public claims.
   assert.match(provider, /^export default null;/m, 'Review the standard client encryption guide');
@@ -96,15 +95,12 @@ test('the public encryption guide separates gateway support from the standard cl
     assert.doesNotMatch(page, /<meta[^>]+(?:noindex|nosnippet)/i);
     const descriptions = [...page.matchAll(/<meta name="description" content="([^"]+)">/gi)];
     assert.equal(descriptions.length, 1);
-    assert.match(descriptions[0][1], /gateway reports hybrid post-quantum/i);
     assert.match(descriptions[0][1], /Classical v1/);
   }
   const visible = page => page.split('<body>')[1].split('</main>')[0].replace(/<[^>]*>/g, '');
   for (const text of [visible(html), visible(guide), index.split('## Public research')[0]]) {
-    assert.match(text, /SFO3/);
-    assert.match(text, /Aurora Passage/);
-    assert.match(text, /X25519 and ML-KEM-768|X25519 with ML-KEM-768/);
-    assert.match(text, /standard public browser (?:client|build).{0,40}Classical v1/);
-    assert.match(text, /December 15, 2026/);
+    assert.doesNotMatch(text, /SFO3|4b696f5e967b0f83|San Francisco/i);
+    assert.match(text, /Active Nodes/i);
+    assert.match(text, /Classical v1/);
   }
 });

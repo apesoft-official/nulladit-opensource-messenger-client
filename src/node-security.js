@@ -121,9 +121,10 @@ function productionEvidence(recognized, announced) {
     : 'No current, recognized encryption profile is available for this node.';
   return `<section class="node-evidence" aria-label="Production evidence">
     <h5>Encryption evidence</h5><p>${basis}</p>
-    ${announced ? `<p><strong>Production gateway configuration · December 14, 2026</strong></p>
+    ${announced ? `<p><strong>Production gateway configuration · December 15, 2026</strong></p>
       <p>Observed gateway revision · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
       <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
+      <p>The standard public browser client ships without an Aurora provider and uses Classical v1 (X25519 and AES-256-GCM). The profile below describes the gateway.</p>
       <p>Initial key agreement combines X25519 with ML-KEM-768. Devices use these methods to establish a shared secret.</p>
       <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
       <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/32c32006b605f4c07d6342b37e1437fff61c103d/docs/active-nodes.md#L5-L9','Dated profile record on GitHub')}</p>` : ''}

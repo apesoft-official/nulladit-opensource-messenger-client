@@ -1,6 +1,6 @@
 # NULLADIT — 2026-11-29 continuity checkpoint
 
-> **Historical record.** This report describes the November 29, 2026 test. See [NULLADIT encryption today](https://nulladit.org/encryption/) for the December SFO3 production profile and the separate status of the standard browser client.
+> **Historical record.** This report describes the November 29, 2026 test. See [NULLADIT encryption today](https://nulladit.org/encryption/) for the standard browser client and [Active Nodes](https://nulladit.org/?client=1&view=active-nodes) for gateway observations.
 
 Status: functional experimental single-node browser messenger beta, not a production-security certification.
 
