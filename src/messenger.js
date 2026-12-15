@@ -181,7 +181,9 @@ export function messengerView(state, esc) {
       <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
+      <p id="public-key-output" aria-live="polite" dir="ltr" translate="no" style="overflow-wrap:anywhere;-webkit-user-select:text;user-select:text">${esc(publicKey)}</p>
+      <button type="button" id="copy-public-key" class="secondary" aria-label="Copy public encryption key" ${publicKey ? '' : 'disabled'}>Copy</button>
+      <span id="copy-public-key-status" role="status"></span>
       </details>
       <details class="contacts-disclosure" id="add-contact-details"><summary>Add contact</summary>
       ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
@@ -272,11 +274,15 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     event.preventDefault();
     const button = event.currentTarget;
     const output = document.querySelector('#public-key-output');
+    const copy = document.querySelector('#copy-public-key');
+    const copyStatus = document.querySelector('#copy-public-key-status');
     const token = state.session;
     const identity = state.identity;
     const active = () => button.isConnected && state.session === token &&
       state.identity === identity && state.sessionExpires * 1000 > Date.now();
     if (!output || !token || !active()) return;
+    if (copy) copy.disabled = true;
+    if (copyStatus) copyStatus.textContent = '';
     if (publicKey) {
       publicKey = '';
       output.textContent = '';
@@ -312,12 +318,37 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       if (!active()) return;
       publicKey = encryptionKey;
       output.textContent = publicKey;
+      if (copy) copy.disabled = false;
       button.textContent = 'Hide my public encryption key';
       button.setAttribute('aria-expanded', 'true');
     } catch (error) {
       if (active()) output.textContent = error?.message || 'Could not read the public encryption key.';
     } finally {
       if (active()) button.disabled = false;
+    }
+  });
+  on('#copy-public-key','click',async event => {
+    const button = event.currentTarget;
+    const output = document.querySelector('#public-key-output');
+    const status = document.querySelector('#copy-public-key-status');
+    const token = state.session, identity = state.identity, key = publicKey;
+    const active = () => button.isConnected && state.session === token && state.identity === identity &&
+      state.sessionExpires * 1000 > Date.now() && publicKey === key && output?.textContent === key;
+    if (!token || !key || !status || !active()) return;
+    status.textContent = '';
+    try {
+      await navigator.clipboard.writeText(key);
+      if (active()) status.textContent = 'Copied';
+    } catch {
+      if (!active()) return;
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(output);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      status.textContent = 'Select and copy the key manually if clipboard access is unavailable.';
     }
   });
   const address = /^0x[0-9a-f]{40}$/i;
