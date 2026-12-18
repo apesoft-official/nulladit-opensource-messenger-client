@@ -15,6 +15,8 @@
 
 ## Public research
 
+- [NULLADIT Quanographics](https://nulladit.org/quanographics/): Apesoft Canada's quantum-inspired research into endpoint-private observations and shared randomness. Research only; security and deployment remain unestablished.
+
 - [PELAVIUM](https://github.com/apesoft-official/nulladit-pelavium): Experimental research into messaging metadata privacy, encrypted envelopes and cover traffic. The proposed shielded pool remains experimental.
 - [Nulladit's 3Gold Pelavium Traffic Standard (N3GPTC)](https://github.com/apesoft-official/nulladit-pelavium/blob/main/research/N3GPTC/README.md) — Experimental two-pulse traffic layer for encrypted messages. Production use is unverified.
 - [VESTIGIUM](https://github.com/apesoft-official/nulladit-pelavium/blob/main/VESTIGIUM.md): Proposed privacy-preserving evidence and accountability research. Production authority remains unverified.
