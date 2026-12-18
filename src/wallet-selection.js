@@ -50,7 +50,7 @@ export async function discoverPhantomProvider() {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
-  throw Error('Phantom’s Ethereum provider is unavailable. In Phantom, enable Ethereum under Settings → Active Networks. Allow the extension access to nulladit.org, then reload. On mobile, open this site in Phantom’s in-app browser.');
+  throw Error('Phantom’s Ethereum provider is unavailable. In Phantom, enable Ethereum under Settings → Active Networks. Check the site address and the extension’s site permissions, then reload. On mobile, open this site in Phantom’s in-app browser.');
 }
 
 export function availableWalletKinds(){

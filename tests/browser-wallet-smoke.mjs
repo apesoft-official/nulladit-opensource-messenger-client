@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { resolve, sep } from 'node:path';
 import { Wallet, verifyMessage } from 'ethers';
 import assert from 'node:assert/strict';
 const kind=process.env.NULLADIT_TEST_WALLET||'metamask';
@@ -8,8 +9,17 @@ const feeWei = feeExempt ? 0n : 10n ** 16n;
 const feeLabel = feeExempt ? 'US$0.00 · fee-exempt (0.0 ETH)' : 'US$10.00 (0.01 ETH)';
 const wallet=Wallet.createRandom();
 const other=Wallet.createRandom();
+const site = feeExempt ? 'https://nulladit.org' : 'https://nulladit-opensource.pages.dev';
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage();
+// Real origin semantics, entirely local assets and mocked APIs.
+const root = resolve('dist');
+await page.route('**/*', route => {
+  const url = new URL(route.request().url());
+  if (url.origin !== site) return route.abort();
+  const path = resolve(root, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
+  return path.startsWith(root + sep) ? route.fulfill({path}) : route.abort();
+});
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 const requests=[];
@@ -35,7 +45,7 @@ await page.route('**/music/swc/*.mp3', route => route.fulfill({ contentType: 'au
 function diagnosticClass(raw) {
   try {
     const u = new URL(raw);
-    if (u.origin === 'http://127.0.0.1:4173') {
+    if (u.origin === site) {
       if (u.pathname === '/') return 'fixture-page';
       if (u.pathname === '/music/swc/playlist.json') return 'fixture-playlist';
       if (u.pathname.startsWith('/music/swc/')) return 'fixture-audio';
@@ -50,12 +60,12 @@ function diagnosticClass(raw) {
   return 'other-resource';
 }
 for (const [url,label] of [
-  ['http://127.0.0.1:4173/?token=secret','fixture-page'],
+  [site + '/?token=secret','fixture-page'],
   ['https://node.nulladit.org/contacts?wallet=secret','fixture-gateway:/contacts'],
   ['https://node.nulladit.org/secret-id','fixture-gateway:other'],
   ['https://example.invalid/secret','other-resource'],
   ['not-a-url','other-resource'],
-  ['http://127.0.0.1:4173/music/swc/secret.mp3','fixture-audio']
+  [site + '/music/swc/secret.mp3','fixture-audio']
 ]) assert.equal(diagnosticClass(url),label);
 page.on('requestfailed',r=>console.error('Request failed',diagnosticClass(r.url()),r.resourceType()));
 page.on('response',r=>{
@@ -71,7 +81,7 @@ let receiptSignatures = 0, wrongReceiptSigner = false;
 let registeredIdentity=null, loginChallenge=null, setupChallenge=null;
 let healthUpdates;
 let independentReports = [];
-await page.route('http://127.0.0.1:4173/api/node-reports', route => route.fulfill({json:{
+await page.route(site + '/api/node-reports', route => route.fulfill({json:{
   version:1, reports:[{id:'ab'.repeat(32), site:'sfo3', observed_at:Math.floor(Date.now()/1000),
   aurora_staging_release:'e379cd034104f9d9f40fbf09290d02e2cf4ca866',
   ...(healthUpdates ? {aurora_staging_profile:'nulladit-signal-hybrid-v3-kyber1024-spqr-mlkem768',aurora_receipt_key:true} : {}),
@@ -194,12 +204,12 @@ await page.addInitScript(({address,other,kind,feeExempt,feeWei})=>{
 },{address:wallet.address,other:other.address,kind,feeExempt,feeWei:feeWei.toString()});
 await page.route('https://node.nulladit.org/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
-  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'content-type'}});return;}
+  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':site,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'content-type'}});return;}
   const body=req.method()==='POST'?req.postDataJSON():{};
   requests.push(path);
   const expires=Math.floor(Date.now()/1000)+120;
   let result;
-  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+  if(path==='/setup/challenge')result=setupChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n').replaceAll('https://nulladit.org', site)};
   else if(path==='/setup/authenticate'){
     assert.equal(verifyMessage(setupChallenge.message,body.signature).toLowerCase(),wallet.address.toLowerCase());
     result={token,wallet:wallet.address,expires:expireNextSetup ? expires-112 : expires,messaging_registrar:"0x18918563bf8876db7951321ee5ef7318d8685706"};
@@ -216,7 +226,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     if (throttleFirstNameOffer) {
       throttleFirstNameOffer = false;
       return route.fulfill({status:429,json:{},headers:{
-        'Access-Control-Allow-Origin':'http://127.0.0.1:4173',
+        'Access-Control-Allow-Origin':site,
         'Access-Control-Allow-Credentials':'true',
         'Access-Control-Expose-Headers':'Retry-After',
         'Retry-After':'3',
@@ -228,7 +238,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
   }
   else if(path==='/setup/register'){
     const id=body.network_name.toLowerCase().replaceAll(' ','-');
-    const message=['NULLADIT — Permanent Account Name Request','Action: Permanently reserve the displayed NULLADIT name','Purpose: Attach this permanent public network name to your NULLADIT account.','What this approves: The exact account and name shown below become permanently bound to this wallet.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.','Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.','Origin: https://nulladit.org','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Network: ZKsync Era Mainnet (Chain ID: 324)','Offer token (one-time request ID; not a payment): '+body.offer_token].join('\n');
+    const message=['NULLADIT — Permanent Account Name Request','Action: Permanently reserve the displayed NULLADIT name','Purpose: Attach this permanent public network name to your NULLADIT account.','What this approves: The exact account and name shown below become permanently bound to this wallet.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.','Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.','Origin: https://nulladit.org','Wallet: '+wallet.address.toLowerCase(),'Account: '+id,'Name: '+body.network_name,'Network: ZKsync Era Mainnet (Chain ID: 324)','Offer token (one-time request ID; not a payment): '+body.offer_token].join('\n').replaceAll('https://nulladit.org', site);
     assert.equal(verifyMessage(message,body.wallet_signature).toLowerCase(),wallet.address.toLowerCase());
     assert.ok(body.signed_registration.signature);
     registeredIdentity=id;
@@ -236,9 +246,9 @@ await page.route('https://node.nulladit.org/**',async route=>{
     result={registered:true,identity:id,network_name:body.network_name,wallet:wallet.address,fee_waived:feeExempt,
       registration_verified:!feeExempt,session:{token:session,expires}};
   }else if(path==='/wallet/login/challenge'){
-    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+    if (!body.identity) return route.fulfill({status:403,json:{error:'Request rejected'},headers:{'Access-Control-Allow-Origin':site,'Access-Control-Allow-Credentials':'true'}});
     assert.equal(body.identity,registeredIdentity);assert.equal(body.wallet.toLowerCase(),wallet.address.toLowerCase());
-    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')};
+    loginChallenge={nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+registeredIdentity,'Wallet: '+wallet.address,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n').replaceAll('https://nulladit.org', site)};
     result=loginChallenge;
   }else if(path==='/wallet/login'){
     assert.equal(body.identity,registeredIdentity);assert.equal(body.nonce,loginChallenge.nonce);
@@ -249,7 +259,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
     if(body.signed){
       assert.ok(body.signed.signature);
       if (++approvalWrites === 1) return route.fulfill({status:503,json:{},headers:{
-        'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'
+        'Access-Control-Allow-Origin':site,'Access-Control-Allow-Credentials':'true'
       }});
       approved=body.signed.payload.action==='approve';result={accepted:true};
     }
@@ -258,7 +268,7 @@ await page.route('https://node.nulladit.org/**',async route=>{
       if (throttleApprovalRead) {
         throttleApprovalRead = false;
         return route.fulfill({status:429,json:{},headers:{
-          'Access-Control-Allow-Origin':'http://127.0.0.1:4173',
+          'Access-Control-Allow-Origin':site,
           'Access-Control-Allow-Credentials':'true',
           'Access-Control-Expose-Headers':'Retry-After',
           'Retry-After':'60',
@@ -279,13 +289,13 @@ await page.route('https://node.nulladit.org/**',async route=>{
     messaging_registration:earlyAccess ? 'era-permanent-v1' : null};
   else if(path.endsWith('/logout'))result={revoked:true};
   else {await route.fulfill({status:404,body:'{}'});return;}
-  await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:4173','Access-Control-Allow-Credentials':'true'}});
+  await route.fulfill({json:result,headers:{'Access-Control-Allow-Origin':site,'Access-Control-Allow-Credentials':'true'}});
 });
 await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
   status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
 }));
 try{
-  await page.goto('http://127.0.0.1:4173/?client=1');
+  await page.goto(site + '/?client=1');
   assert.deepEqual(await page.evaluate(async () => ({
     walletChoice: localStorage.getItem('nulladit.wallet-kind'),
     paymentState: sessionStorage.getItem('test-paid'),
@@ -435,7 +445,7 @@ try{
       await page.getByText(/CAD value:/).first().waitFor();
     }
   }
-  assert.equal(await page.locator('.brand-home').getAttribute('href'),'https://nulladit.org/');
+  assert.equal(await page.locator('.brand-home').getAttribute('href'), site + '/');
   const returningSignIn = page.locator('#connect-node');
   assert.equal(await returningSignIn.count(),1,'a tentative unregistered status must not conceal returning login');
   assert.equal(requests.includes('/wallet/login'),false);

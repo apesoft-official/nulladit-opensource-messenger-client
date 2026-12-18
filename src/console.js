@@ -1,3 +1,4 @@
+import { BACKUP_SITE, PRIMARY_SITE, INSTALLED_CONSOLE, isOfficialSite } from './site-origin.js';
 import { showPending } from './pending-contacts.js';
 import { usesAurora, attachAurora, closeAurora } from './aurora-client.js';
 import {messagingPanels, observedAurora} from './node-security.js';
@@ -41,7 +42,7 @@ const secondWords = [
 ];
 
 
-const LOCAL_OPERATOR_MODE = location.protocol === 'http:' && location.hostname === '127.0.0.1' && location.port === '8765';
+const LOCAL_OPERATOR_MODE = location.origin === INSTALLED_CONSOLE;
 let localHealthAutoCheckStarted = false;
 
 function storedWalletKind() {
@@ -134,7 +135,8 @@ function technicalSupportLink() {
 }
 
 function logo() {
-  return '<a class="brand-home" href="https://nulladit.org/" aria-label="Go to the NULLADIT homepage" title="Go to nulladit.org home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>';
+  const home = location.origin === BACKUP_SITE ? BACKUP_SITE : PRIMARY_SITE;
+  return `<a class="brand-home" href="${home}/" aria-label="Go to the NULLADIT homepage" title="NULLADIT home"><img class="logo-image" src="/nulladit-loon-mark.svg" alt="NULLADIT loon"></a>`;
 }
 
 function statusPill(text, tone = 'safe') {
@@ -980,6 +982,8 @@ function authenticationGate() {
         ${logo()}
         <p class="eyebrow">Inviolable conversations</p>
         <h1>NULLADIT</h1>
+        ${location.origin === BACKUP_SITE ? `<p class="auth-copy" style="overflow-wrap:anywhere"><strong>Backup site</strong> · ${BACKUP_SITE}<br>
+          Sign only if the request names this address. Keys and history saved on nulladit.org stay there. If sign-in fails, do not register or pay again.</p>` : ''}
         <p class="auth-copy">
           ${setupAddress ? 'Connect MetaMask or Coinbase Wallet with the same Ethereum address to check your registration on ZKsync Era.' :
             usesAurora ? 'Choose your wallet, then follow its prompts to continue.' :
@@ -1223,7 +1227,7 @@ async function connectBrowserWallet() {
       method: state.walletKind === 'metamask' && !manualMetaMaskSignIn ? 'eth_accounts' : 'eth_requestAccounts',
     });
     if (state.walletKind === 'metamask' && accounts?.length > 1) {
-      throw new Error('Choose one MetaMask account for nulladit.org, then connect again.');
+      throw new Error('Choose one MetaMask account for this site, then connect again.');
     }
     const wallet = accounts?.[0];
 
@@ -1784,6 +1788,11 @@ function bind() {
 let stopNoticeClock;
 
 export function renderConsole() {
+  if (!LOCAL_OPERATOR_MODE && !isOfficialSite(location.origin)) {
+    document.querySelector('#app').textContent =
+      'Unrecognized NULLADIT website. Close this page and open your saved official address. Do not connect your wallet here.';
+    return;
+  }
   if (!state.session || state.tab !== 'messages' || !state.wallet || state.showAccountReady || state.showAccountSetup) closeAurora();
   clearTimeout(approvalRetryTimer);
   stopNoticeClock?.();

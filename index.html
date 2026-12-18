@@ -34,6 +34,7 @@
 #read-hint{flex-basis:100%;text-align:center;font-size:.92rem;text-indent:0;margin:.2rem 0}
 #read-status{flex-basis:100%;text-align:center;min-height:1.4em;text-indent:0;margin:0;font-weight:bold}
 #read-controls button:focus-visible{outline:3px solid #2456a6;outline-offset:2px}::selection{background-color:#c40000;color:#fff}::highlight(nulladit-current-word){background-color:#d00000;color:#fff;text-decoration:none}
+#landing .site-notice { overflow-wrap: anywhere; text-indent: 0; }
 #destination-dialog form { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
 #destination-continue {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
@@ -51,7 +52,9 @@
 <button id="stop-reading-button" type="button" disabled>Stop reading</button>
 <p id="read-hint">Click a word first to choose where to start, or leave it untouched to read from the top. While reading, click another word to jump there. A red highlight with a teal outline follows the spoken word. All sections will open.</p>
 <p id="read-status" role="status" aria-live="polite"></p>
-</div><p role="note"><strong>Security notice:</strong> Always check your browser address bar for <strong>https://nulladit.org</strong> before using links or downloading software. Before approving any transaction claiming to come from NULLADIT or Apesoft Canada, inspect it in your wallet and independently verify the network, recipient address, amount, and requested action using official information from <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. A name or logo alone is not proof. Cancel anything you cannot verify. Never share your wallet recovery phrase.</p>
+</div>
+<p class="site-notice" role="note"><strong>Check the address bar.</strong> Use <strong>https://nulladit.org</strong> or bookmark our only backup, <a href="https://nulladit-opensource.pages.dev/" rel="noreferrer">https://nulladit-opensource.pages.dev</a>. Check the entire address before using links or downloading software. The backup has separate browser storage and still needs a working gateway for messaging.</p>
+<p class="site-notice">Only sign a wallet request that names the site you opened. Verify the network, recipient, amount and action independently using <strong>nulladit.org</strong> or <strong>apesoft.ca</strong>. Cancel anything you cannot verify. Never share your recovery phrase.</p>
 <section aria-labelledby="encryption">
 <h2 id="encryption">What encryption does NULLADIT use?</h2>
 <p><a href="/?client=1&amp;view=active-nodes">Active Nodes</a> shows the production and test profiles reported for each gateway.</p>
@@ -110,7 +113,7 @@ This on-chain assent records my operator acceptance. It is not a legal opinion, 
 </pre><p>The project name does not certify legal or regulatory approval. See the <a href="https://github.com/apesoft-official/nulladit-pelavium/blob/1d5ad36a1f3d13280d7a79ff5c4548319cd7c3b5/docs/NSELCBA-OPERATOR-TERMS.md">canonical version 1 text</a>.</p></details>
 <footer><hr><a href="/?client=1&amp;view=active-nodes">Active Nodes</a> · <a href="https://apesoft.ca">Apesoft Canada</a></footer></main><dialog id="destination-dialog" aria-labelledby="destination-title" style="max-width:min(32rem,85vw);overflow-wrap:anywhere">
 <h2 id="destination-title">Verify the official website</h2>
-<p>Check that your address bar shows https://nulladit.org. Before approving a wallet request, verify the network, recipient, amount and requested action. Never share your recovery phrase.</p>
+<p>Check that your address bar shows <strong id="current-site"></strong>. Verify the destination below. Before signing, check the site, network, recipient, amount and action in your wallet. Never share your recovery phrase.</p>
 <p>Continue to <strong id="destination-address"></strong>?</p>
 <form method="dialog"><button autofocus>Cancel</button> <a id="destination-continue">Continue</a></form>
 </dialog><div id="app" hidden></div><script type="module">
@@ -139,29 +142,40 @@ if (new URLSearchParams(location.search).get('client') === '1') {
 (() => {
   const landing = document.getElementById('landing');
   const app = document.getElementById('app');
-  const trusted = () => location.origin === 'https://nulladit.org';
-  function guard(event) {
-    const link = event.target.closest?.('a[href]');
-    if (!link || (!landing.contains(link) && !(app.contains(link) && link.hasAttribute('data-url-check')))) return;
-    if (event.type === 'auxclick' && event.button !== 1) return;
-    if (!trusted()) {
-      event.preventDefault();
-      alert('NULLADIT security warning: This is not https://nulladit.org. Close this page and type https://nulladit.org into your browser address bar yourself.');
-      return;
+  // Install the handler synchronously and keep navigation blocked if policy cannot load.
+  const policy = import('/src/site-origin.js').catch(() => null);
+  policy.then(sites => {
+    if (sites && location.origin === sites.BACKUP_SITE) {
+      const home = document.querySelector('#landing-header a');
+      home.href = '/';
+      home.textContent = 'NULLADIT backup';
+      home.nextSibling.textContent = ' · Check the address bar before signing in.';
     }
+  });
+  async function guard(event) {
+    const link = event.target.closest?.('a[href]');
+    if (!link || (app.contains(link) && !link.hasAttribute('data-url-check'))) return;
+    if (event.type === 'auxclick' && event.button !== 1) return;
     event.preventDefault();
     const destination = link.href;
+    const sites = await policy;
+    if (!sites?.isOfficialSite(location.origin)) {
+      alert('NULLADIT could not verify this website. Close the page and use your saved official address. Do not connect a wallet or sign a request here.');
+      return;
+    }
+    document.getElementById('current-site').textContent = location.origin;
     document.getElementById('destination-address').textContent = destination;
     const proceed = document.getElementById('destination-continue');
     proceed.href = destination;
+    proceed.rel = 'noreferrer';
     const dialog = document.getElementById('destination-dialog');
     dialog.showModal();
   }
   document.getElementById('destination-continue').addEventListener('click', () => document.getElementById('destination-dialog').close());
-  landing.addEventListener('click', guard, true);
-  landing.addEventListener('auxclick', guard, true);
-  app.addEventListener('click', guard, true);
-  app.addEventListener('auxclick', guard, true);
+  for (const area of [document.getElementById('landing-header'), landing, app]) {
+    area.addEventListener('click', guard, true);
+    area.addEventListener('auxclick', guard, true);
+  }
 })();
 </script><script>
 (() => {

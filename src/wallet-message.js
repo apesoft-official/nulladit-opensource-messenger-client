@@ -1,3 +1,4 @@
+import { walletSite } from './site-origin.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { MAX_MESSAGE_CHARACTERS, NulladitClient } from './api.js';
 import { encryptMessage, signPayload } from './crypto.js';
@@ -97,7 +98,7 @@ async function prepareActivation(state) {
   const code = digest.slice(0, 12);
   const prompt = [
     'NULLADIT | Activate chat on this device',
-    'https://nulladit.org | ZKsync Era (324)',
+    `${walletSite()} | ZKsync Era (324)`,
     'Allow this browser to send messages to mutual contacts until sign-out or expiry.',
     'Further messages will not require wallet prompts. Check the code before signing.',
     'No transaction, contact changes or access to encrypted history.',

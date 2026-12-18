@@ -4,14 +4,17 @@
 
 **One network · Many independent messengers**
 
-## Official NULLADIT domain
+## Official NULLADIT website addresses
 
 > [!WARNING]
-> **Apesoft Canada will never offer NULLADIT, including enterprise access, through any domain other than [nulladit.org](https://nulladit.org/).**
+> Check the full address in your browser before connecting a wallet or downloading software. Apesoft Canada recognizes only these two HTTPS addresses for the NULLADIT website.
 >
-> **Treat any other domain claiming to offer NULLADIT on our behalf as malicious.** Do not connect a wallet, sign a request, send money or share personal information there.
+> - Primary site — [https://nulladit.org](https://nulladit.org/)
+> - Backup site — [https://nulladit-opensource.pages.dev](https://nulladit-opensource.pages.dev/)
+>
+> Bookmark the backup now. Do not trust other Pages projects, branch previews, GitHub development links or lookalike addresses. Cancel a signature request if it names a different site. Never disclose a recovery phrase.
 
-Our community deserves one address everyone can verify before starting a private conversation. Type `https://nulladit.org` directly into your browser. Check that the site name in the address bar is exactly `nulladit.org`. Anyone can copy a logo or use a different `.org` address.
+The backup uses Cloudflare Pages. Website access and sign-in can have separate rollout dates. Messaging requires a reachable gateway configured to accept that exact site and issue matching wallet requests. Both sites use `node.nulladit.org` by default, so a domain-wide outage can affect both. The backup does not transfer your browser keys, sign-in session or saved messages. Follow the usual device approval process. If sign-in fails, do not register or pay again.
 
 Apesoft Canada does not operate lookalike sites and is not responsible for the services, transactions or job offers they promote in our name. If a recruiter directs you to one, do not send identity documents or pay a fee.
 
@@ -42,6 +45,10 @@ npm run build
 ```
 
 Serve the resulting `dist/` directory from the approved HTTPS site origin. Set `NULLADIT_NODE_URL` at build time only to a clean HTTPS node URL. The build rejects non-HTTPS URLs, credentials, query strings, and fragments. This build does not test live authentication, encryption interoperability, or the production deployment.
+
+The official web build recognizes only the two addresses above. The installed local operator keeps its separate loopback mode. For an independent distribution, review the website policy and wallet signing format with your gateway operator. Do not present an independent site as Apesoft’s official website.
+
+After building, run `node --experimental-vm-modules --test tests/*.test.*` and, with the Playwright dependency from the browser checks, `node tests/browser-site-origin.mjs`. The browser test intercepts all requests locally and covers invalid addresses, the confirmation dialog and backup navigation with the primary website unreachable.
 
 See [the build-tool decision](docs/BUILD-TOOL-DECISION.md) for the Vite dependency review and native ESM replacement.
 

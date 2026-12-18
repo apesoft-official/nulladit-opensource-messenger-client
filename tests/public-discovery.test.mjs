@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { isOfficialSite } from '../src/site-origin.js';
 
 const dist = new URL('../dist/', import.meta.url);
 const homepage = 'https://nulladit.org/';
@@ -102,5 +103,22 @@ test('the public encryption guide separates gateway support from the standard cl
     assert.doesNotMatch(text, /SFO3|4b696f5e967b0f83|San Francisco/i);
     assert.match(text, /Active Nodes/i);
     assert.match(text, /Classical v1/);
+  }
+});
+
+test('publish only the exact primary and backup website addresses', async () => {
+  const backup = 'https://nulladit-opensource.pages.dev';
+  const docs = await Promise.all([
+    read('index.html'), read('llms.txt'), readFile(new URL('../README.md', import.meta.url), 'utf8'),
+  ]);
+  assert.equal(await read('src/site-origin.js'), await readFile(new URL('../src/site-origin.js', import.meta.url), 'utf8'));
+  for (const origin of ['https://nulladit.org', backup]) {
+    assert.equal(isOfficialSite(origin), true);
+    for (const doc of docs) assert.ok(doc.includes(origin + '/'));
+  }
+  for (const origin of ['http://nulladit.org', 'http://127.0.0.1:8765', 'null', 'https://github.dev',
+    'https://other.pages.dev', 'https://preview.nulladit-opensource.pages.dev',
+    backup + '.example', backup + ':8443', 'https://nulladit.org.example']) {
+    assert.equal(isOfficialSite(origin), false);
   }
 });

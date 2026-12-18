@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
+const siteSource = await readFile(new URL('../src/site-origin.js', import.meta.url),'utf8');
+const primary = 'https://nulladit.org', backup = 'https://nulladit-opensource.pages.dev';
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
+async function fixture({origin=primary,challengeOrigin=primary,onTimer,clock=Date.now,identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return clock()+offset; } }
   const expires=Math.floor(clock()/1000)+(expired?-1:challengeLifetime);
@@ -33,13 +35,13 @@ async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200,
       if((body.identity!==undefined && body.identity!=='alice')||body.wallet!==A)return response({},403);
       if(chainChangeAfterChallenge)chain='0x1';
       if(nullChallenge)return response(null);
-      return response({nonce:arrayNonce?[nonce]:nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+(body.identity??'Existing account linked to this wallet'),'Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+      return response({nonce:arrayNonce?[nonce]:nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Sign in to an existing NULLADIT messaging account','Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.','What this approves: A temporary messaging login session for this account.','What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.','Review: Approve only if you opened https://nulladit.org and started messaging sign-in.','Origin: https://nulladit.org','Account: '+(body.identity??'Existing account linked to this wallet'),'Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n').replaceAll(primary, challengeOrigin)});
     }
     if(path==='/wallet/login'){if(loginStatus!==200)return response({},loginStatus);if(nullSession)return response(null);if(changeAfterLogin)wallet=B;if(chainChangeAfterLogin)chain='0x1';return response({token,identity:wrongSessionIdentity?'bob':'alice',expires:expiredSession?Math.floor(Date.now()/1000)-1:expires});}
     if(path==='/wallet/logout')return response({revoked:true});
     if(path==='/setup/challenge'){
       if(!setupScenario)return response({},403);
-      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n')});
+      return response({nonce,expires,message:['NULLADIT — Wallet Access Request','Action: Start NULLADIT account setup','Purpose: Open a short-lived setup session so you can choose a messaging account name.','What this approves: Temporary authorization to continue account setup for this wallet.','What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.','Review: Approve only if you opened https://nulladit.org and chose Create account.','Origin: https://nulladit.org','Wallet: '+A,'Network: ZKsync Era Mainnet (Chain ID: 324)','Nonce: '+nonce,'Expires (UTC): '+new Date(expires*1000).toISOString()].join('\n').replaceAll(primary, challengeOrigin)});
     }
     if(path==='/setup/authenticate'){
       if(setupScenario==='expired')offset=121000;
@@ -51,7 +53,7 @@ async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200,
     if(path==='/setup/name')return response(nameResponse);
     throw Error('Unexpected request '+path);
   };
-  const context=vm.createContext({setTimeout:(fn,ms)=>{ onTimer?.(ms);offset+=ms;fn(); },URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
+  const context=vm.createContext({setTimeout:(fn,ms)=>{ onTimer?.(ms);offset+=ms;fn(); },URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','getOrCreateIdentity'],function(){
     this.setExport('listIdentities',async()=>{if(changeDuringIdentityList==='wallet')wallet=B;if(changeDuringIdentityList==='chain')chain=initialChain==='0x1'?'0x144':'0x1';return identities;});
     this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
@@ -62,10 +64,35 @@ async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200,
     this.setExport('registrationDomain','test');
   },{context});
   const mod=new vm.SourceTextModule(source,{context,initializeImportMeta(meta){meta.env={};}});
-  await mod.link(specifier=>specifier==='./key-storage.js'?storage:crypto);
+  const sites = new vm.SourceTextModule(siteSource,{context});
+  await mod.link(specifier=>specifier==='./site-origin.js'?sites:specifier==='./key-storage.js'?storage:crypto);
   await mod.evaluate();
   return {accepted:mod.namespace.checkAcceptedRegistration,advance:ms=>offset+=ms,nameOffer:mod.namespace.generateNameOffer,lookup:mod.namespace.hasGatewayAccount,auth:mod.namespace.authenticateWallet,provider,calls,signs:()=>signs,authorizationRequests:()=>authorizationRequests,permissionRequests:()=>permissionRequests,setWallet:w=>wallet=w};
 }
+for (const [origin, other] of [[primary, backup], [backup, primary]]) {
+  test('login and setup must name the exact current website ' + origin, async () => {
+    for (const createAccount of [false, true]) {
+      const options = {origin, identities: [], setupScenario: 'valid'};
+      const mismatch = await fixture({...options, challengeOrigin: other});
+      await assert.rejects(mismatch.auth(mismatch.provider, A, {createAccount}),
+        createAccount ? /SETUP-MISMATCH/ : /Invalid login challenge/);
+      assert.equal(mismatch.signs(), 0);
+      const matching = await fixture({...options, challengeOrigin: origin});
+      assert.equal((await matching.auth(matching.provider, A, {createAccount})).needsRegistration, createAccount);
+      assert.equal(matching.signs(), 1);
+    }
+  });
+}
+
+test('unrecognized sites cannot send wallet lookups or request signatures', async () => {
+  for (const origin of ['https://preview.nulladit-opensource.pages.dev', 'https://nulladit.org.example', 'https://nulladit-opensource.pages.dev:8443', 'http://nulladit.org']) {
+    const f = await fixture({origin, challengeOrigin: origin});
+    await assert.rejects(f.auth(f.provider,A), /website address/);
+    assert.deepEqual(f.calls, []);
+    assert.equal(f.signs(), 0);
+  }
+});
+
 test('permanent acceptance requires the setup token, wallet, registrar and explicit response',async()=>{
   const data={messaging_registration:'era-permanent-v1',accepted:true,registrar:B,wallet:A};
   const f=await fixture({nameResponse:data});

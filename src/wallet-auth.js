@@ -1,3 +1,4 @@
+import { walletSite } from './site-origin.js';
 // NULLADIT experimental wallet identity binding.
 // Wallet linking is not a login session or payment verification.
 
@@ -13,6 +14,7 @@ export async function linkWallet({
   wallet,
   chainId
 }) {
+  const origin = walletSite();
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -106,8 +108,8 @@ export async function linkWallet({
     'Purpose: Bind this wallet to the named account so it can approve future messaging sign-in challenges.',
     'What this approves: A wallet-to-account link for the account shown below.',
     'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or decrypt messages.',
-    'Review: Approve only if you chose Link wallet on https://nulladit.org and recognize this account.',
-    'Origin: https://nulladit.org',
+    `Review: Approve only if you chose Link wallet on ${origin} and recognize this account.`,
+    `Origin: ${origin}`,
     `Account: ${identity}`,
     `Wallet: ${canonicalWallet}`,
     'Network: ZKsync Era Mainnet (Chain ID: 324)',

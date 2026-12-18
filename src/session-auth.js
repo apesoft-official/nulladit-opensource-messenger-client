@@ -1,3 +1,4 @@
+import { walletSite } from './site-origin.js';
 import {
   listIdentities,
   loadIdentity,
@@ -153,6 +154,7 @@ function challengeCooldown() {
 }
 
 async function post(path, body) {
+  walletSite();
   const isAuthRequest = path.endsWith('/challenge') ||
     ['/wallet/login', '/setup/authenticate', '/setup/name'].includes(path);
   if (isAuthRequest && Date.now() < challengeRetryAt) throw challengeCooldown();
@@ -202,8 +204,8 @@ function expectedMessage(identity, wallet, nonce, expires) {
     'Purpose: Unlock this browser session so you can use NULLADIT messaging with this existing account.',
     'What this approves: A temporary messaging login session for this account.',
     'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, create an account, or decrypt messages by itself.',
-    'Review: Approve only if you opened https://nulladit.org and started messaging sign-in.',
-    'Origin: https://nulladit.org',
+    `Review: Approve only if you opened ${walletSite()} and started messaging sign-in.`,
+    `Origin: ${walletSite()}`,
     `Account: ${identity}`,
     `Wallet: ${wallet}`,
     'Network: ZKsync Era Mainnet (Chain ID: 324)',
@@ -246,8 +248,8 @@ function expectedSetupMessage(wallet, nonce, expires) {
     'Purpose: Open a short-lived setup session so you can choose a messaging account name.',
     'What this approves: Temporary authorization to continue account setup for this wallet.',
     'What this does not do: This request alone does not create an account, lock a name, send a blockchain transaction, transfer funds, or approve tokens.',
-    'Review: Approve only if you opened https://nulladit.org and chose Create account.',
-    'Origin: https://nulladit.org',
+    `Review: Approve only if you opened ${walletSite()} and chose Create account.`,
+    `Origin: ${walletSite()}`,
     `Wallet: ${wallet}`,
     'Network: ZKsync Era Mainnet (Chain ID: 324)',
     `Nonce: ${nonce}`,
@@ -409,8 +411,8 @@ function permanentNameMessage(
     'Purpose: Attach this permanent public network name to your NULLADIT account.',
     'What this approves: The exact account and name shown below become permanently bound to this wallet.',
     'What this does not do: It does not send a blockchain transaction, transfer funds, approve tokens, or reveal message contents.',
-    'Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on https://nulladit.org.',
-    'Origin: https://nulladit.org',
+    `Review: This name cannot be changed, transferred, or reused. Approve only if you chose this name on ${walletSite()}.`,
+    `Origin: ${walletSite()}`,
     `Wallet: ${wallet.toLowerCase()}`,
     `Account: ${identity}`,
     `Name: ${networkName}`,

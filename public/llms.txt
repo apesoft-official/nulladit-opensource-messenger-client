@@ -4,7 +4,8 @@
 
 ## Official resources
 
-- [Open Nulladit.org](https://nulladit.org/): Apesoft Canada's only official site for the NULLADIT browser messenger.
+- [Open Nulladit.org](https://nulladit.org/): Apesoft Canada's primary website for the NULLADIT browser messenger.
+- [NULLADIT backup website](https://nulladit-opensource.pages.dev/) — Only this exact backup address is recognized. Messaging requires gateway availability and separate browser authorization.
 - [NULLADIT encryption and message labels](https://nulladit.org/encryption/) — The standard public browser client uses Classical v1. The guide explains its message labels.
 - [Active Nodes](https://nulladit.org/?client=1&view=active-nodes): Current messaging and staging reports, with sources and verification status.
 - [NOMC — NULLADIT Open Source Messenger Client](https://github.com/apesoft-official/nulladit-opensource-messenger-client): Public client source, build instructions and compatibility documentation.

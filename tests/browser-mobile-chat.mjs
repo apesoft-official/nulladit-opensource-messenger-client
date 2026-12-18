@@ -11,10 +11,10 @@ const page = await browser.newPage({ viewport: {width: 393, height: 658},
   isMobile: engine !== 'firefox', hasTouch: true, reducedMotion: 'reduce' });
 const frame = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
-// Serve only the built app to a disposable origin. No wallets, gateway or live data.
+// Serve only the built app with intercepted requests. No wallets, gateway or live data.
 await page.route('**/*', route => {
   const url = new URL(route.request().url());
-  if (url.origin !== 'https://layout.test') return route.abort();
+  if (url.origin !== 'https://nulladit.org') return route.abort();
   const path = resolve(dist, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
   return path.startsWith(dist + sep) ? route.fulfill({ path }) : route.abort();
 });
@@ -101,7 +101,7 @@ async function openChat() {
   await frame();
 }
 try {
-  await page.goto('https://layout.test/?client=1');
+  await page.goto('https://nulladit.org/?client=1');
   await page.locator('.auth-page').waitFor({timeout: 10000});
   for (const snapshot of [true, false, 'send-only']) {
     await render(snapshot);

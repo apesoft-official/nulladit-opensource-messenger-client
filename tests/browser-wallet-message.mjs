@@ -21,12 +21,12 @@ await page.exposeFunction('approveFixture', async text => {
 });
 await page.route('**/*', route => {
   const request = route.request(), url = new URL(request.url());
-  if (url.origin === 'https://layout.test') {
+  if (url.origin === 'https://nulladit-opensource.pages.dev') {
     const path = resolve(root, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
     return path.startsWith(root + sep) ? route.fulfill({ path }) : route.abort();
   }
   if (url.pathname !== '/submit') return route.abort();
-  const headers = { 'Access-Control-Allow-Origin': 'https://layout.test',
+  const headers = { 'Access-Control-Allow-Origin': 'https://nulladit-opensource.pages.dev',
     'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST',
     'Access-Control-Allow-Credentials': 'true' };
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -35,7 +35,7 @@ await page.route('**/*', route => {
 });
 
 try {
-  await page.goto('https://layout.test/?client=1');
+  await page.goto('https://nulladit-opensource.pages.dev/?client=1');
   await page.locator('.auth-page').waitFor();
   const key = await page.evaluate(async wallet => {
     const {accountSnapshotView, bindAccountSnapshot} = await import('/src/account-snapshot.js');
@@ -135,6 +135,7 @@ try {
   const digest = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
   assert.equal(code, digest.slice(0,12));
   assert.match(prompts[1], /Activate chat on this device/);
+  assert.equal(prompts[1].split('\n')[1], 'https://nulladit-opensource.pages.dev | ZKsync Era (324)');
   assert.ok(prompts[1].endsWith('Session commitment: ' + digest));
   assert.equal(verifyMessage(prompts[1], proof.signature), wallet.address);
   for (const privateValue of [token, key, text, e.sender, e.recipient]) assert.ok(!prompts[1].includes(privateValue));
