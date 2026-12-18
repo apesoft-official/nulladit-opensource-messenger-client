@@ -1,5 +1,6 @@
 import provider from './aurora-provider.js';
 import {nodeBase, signOnEra} from './session-auth.js';
+import {signLocalRotationFactor} from './rotation-factor.js';
 
 export const usesAurora = provider !== null;
 let view;
@@ -112,3 +113,43 @@ export function mountContactDevice(root, state, validate, ready) {
     }
   }, stop.signal);
 }
+
+// The public client exposes only the active session, wallet signature and a
+// local factor-signing bridge. Rotation policy and request construction stay
+// inside the reviewed private provider.
+export const canRotateKeys = typeof provider?.mountRotation === 'function';
+let rotationStop;
+export function closeKeyRotation() {
+  rotationStop?.abort();
+  rotationStop = undefined;
+}
+
+export function mountKeyRotation(root, state, validate, onRotated) {
+  closeKeyRotation();
+  const {session, identity, walletProvider, sessionWallet} = state;
+  const wallet = sessionWallet?.toLowerCase();
+  const origin = nodeBase().origin;
+  if (!canRotateKeys || !session || !walletProvider?.request ||
+      !/^0x[a-f0-9]{40}$/.test(wallet) || provider.origin !== origin ||
+      state.walletKind === 'phantom') return;
+  const stop = rotationStop = new AbortController();
+  const current = () => !stop.signal.aborted && root.isConnected && state.tab === 'contacts' &&
+    state.session === session && state.identity === identity && state.walletProvider === walletProvider &&
+    state.wallet === sessionWallet && state.sessionWallet === sessionWallet &&
+    state.sessionExpires * 1000 > Date.now() && nodeBase().origin === origin;
+  const isActive = async () => current() && await validate(session) && current();
+  async function enroll(address, prompt, expires) {
+    if (address !== wallet || !await isActive()) throw Error('Wallet session changed');
+    const signature = await signOnEra(walletProvider, wallet, prompt, expires, stop.signal);
+    if (!await isActive()) throw Error('Wallet session changed');
+    return signature;
+  }
+  async function signFactor({authority, payload, bytes, signal}) {
+    return signLocalRotationFactor({identity,authority,payload,bytes,isActive,signal});
+  }
+  provider.mountRotation(root,{identity,wallet,session,isActive,enroll,signFactor,
+    onRotated:result => {
+      if (current() && result?.account === identity) onRotated?.(result);
+    }},stop.signal);
+}
+
