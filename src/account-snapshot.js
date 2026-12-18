@@ -224,7 +224,7 @@ export function accountSnapshotView(state, esc) {
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
       </header>
       <div class="chat-body">
-        ${messages.length ? `<p role="status">${messages.length} encrypted message${messages.length === 1 ? '' : 's'} from ${esc(selected)}. Use the original device to read them.</p>` : ''}
+        ${messages.length ? `<p class="bubble" role="status">${messageBadge(null)}${messages.length} encrypted message${messages.length === 1 ? '' : 's'} from ${esc(selected)}. Use the original device to read them.</p>` : ''}
         ${composer ? '<div id="wallet-send-status" role="status"></div>' : ''}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>
