@@ -1,4 +1,5 @@
-import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice} from './aurora-client.js';
+import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice,
+  canRotateKeys, mountKeyRotation, closeKeyRotation} from './aurora-client.js';
 import { addPending, fillContact, showPending } from './pending-contacts.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname, paintNicknames } from './contact-nicknames.js';
@@ -159,6 +160,7 @@ function persistContacts() {
 }
 export function resetMessenger() {
   closeContactDevice();
+  closeKeyRotation();
   stopPolling();
   contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
@@ -203,7 +205,8 @@ export function messengerView(state, esc) {
       </details>
       <p id="contact-status" role="status">${esc(feedback)}</p>
       <details class="contacts-disclosure"><summary>Browser-local pending contacts</summary><div id="pending-contacts"></div></details>
-      <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details></aside>`;
+      <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details>
+      ${canRotateKeys && state.walletKind !== 'phantom' ? '<section class="contacts-disclosure"><h3>Account security</h3><div id="key-rotation"></div></section>' : ''}</aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
@@ -224,7 +227,7 @@ export function messengerView(state, esc) {
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
+export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc, onRotated) {
   if (!usesAurora && !state.walletOnly) startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
@@ -249,6 +252,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     document.querySelector('#add-contact-details').open = true;
     updateSaved();
   });
+  const rotation = document.querySelector('#key-rotation');
+  if (rotation) mountKeyRotation(rotation, state, validateSessionWallet, onRotated);
   function report(message) {
     feedback = message;
     status.textContent = message;
@@ -483,4 +488,5 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
 }
+
 
