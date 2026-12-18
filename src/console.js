@@ -1707,7 +1707,12 @@ function bind() {
     else void refreshApprovals();
   }
   if (state.session && ((!usesAurora && !state.walletOnly) || state.tab === 'contacts')) {
-    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals, escapeHTML);
+    bindMessenger(state, renderConsole, validateSessionWallet, refreshApprovals, escapeHTML,
+      async result => {
+        if (result?.account === state.identity) {
+          await clearSession('Encryption key rotated. All Contact Seals are broken. Sign in again to reconnect separately.', false);
+        }
+      });
   }
   if (state.session && (usesAurora || state.walletOnly)) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);
@@ -2021,4 +2026,5 @@ export function renderConsole() {
     void refreshLocalNodeHealth();
   }
 }
+
 
