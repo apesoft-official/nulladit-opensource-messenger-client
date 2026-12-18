@@ -1,0 +1,69 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mountRotationSession} from '../src/rotation-session.js';
+
+function fixture() {
+  const calls={mount:0,validate:0,wallet:0,factor:0,rotated:0};
+  const root={isConnected:true,children:[1],replaceChildren(...items){this.children=items;}};
+  const walletProvider={request(){}};
+  const state={session:'session',identity:'alice',walletProvider,sessionWallet:'0x'+'ab'.repeat(20),
+    wallet:'0x'+'ab'.repeat(20),walletKind:'injected',sessionExpires:Math.floor(Date.now()/1000)+300,tab:'contacts'};
+  const provider={origin:'https://gateway.example',mountRotation(panel,options,signal){calls.mount++;calls.options=options;calls.signal=signal;}};
+  const stop=new AbortController();
+  const input={root,state,provider,origin:provider.origin,stop,
+    validate:async token=>{calls.validate++;return token==='session';},
+    signWallet:async()=>{calls.wallet++;return 'wallet-signature';},
+    signFactor:async()=>{calls.factor++;return 'factor-signature';},
+    onRotated:()=>calls.rotated++};
+  return {calls,root,state,provider,stop,input};
+}
+
+test('ordinary mounting never signs, enrolls, rotates or creates policy',()=>{
+  const f=fixture();
+  assert.equal(mountRotationSession(f.input),true);
+  assert.equal(f.calls.mount,1);
+  assert.deepEqual({wallet:f.calls.wallet,factor:f.calls.factor,rotated:f.calls.rotated},{wallet:0,factor:0,rotated:0});
+  assert.deepEqual(Object.keys(f.calls.options).sort(),['enroll','identity','isActive','onRotated','session','signFactor','wallet']);
+});
+
+test('wallet and original-device proofs remain separate explicit callbacks',async()=>{
+  const f=fixture();
+  mountRotationSession(f.input);
+  assert.equal(await f.calls.options.enroll(f.state.sessionWallet,'off-chain prompt',123),'wallet-signature');
+  assert.equal(await f.calls.options.signFactor({authority:'device',payload:{account:'alice'},bytes:new Uint8Array([1])}),
+    'factor-signature');
+  assert.equal(f.calls.wallet,1);
+  assert.equal(f.calls.factor,1);
+  assert.ok(f.calls.validate>=4);
+});
+
+test('login, unsupported wallet and wrong gateway cannot mount or sign',()=>{
+  for (const change of [
+    f=>{f.state.tab='login';},f=>{f.state.walletKind='phantom';},
+    f=>{f.input.origin='https://other.example';},f=>{f.state.session='';},
+  ]) {
+    const f=fixture();change(f);
+    assert.equal(mountRotationSession(f.input),false);
+    assert.deepEqual([f.calls.mount,f.calls.wallet,f.calls.factor],[0,0,0]);
+  }
+});
+
+test('session change or cancellation blocks late proofs and completion',async()=>{
+  const f=fixture();
+  mountRotationSession(f.input);
+  f.state.session='replacement';
+  await assert.rejects(f.calls.options.enroll(f.state.sessionWallet,'prompt',123),/changed/);
+  await assert.rejects(f.calls.options.signFactor({authority:'device',payload:{account:'alice'},bytes:new Uint8Array([1])}),/changed/);
+  f.calls.options.onRotated({account:'alice'});
+  assert.deepEqual([f.calls.wallet,f.calls.factor,f.calls.rotated],[0,0,0]);
+  f.stop.abort();
+  assert.equal(await f.calls.options.isActive(),false);
+});
+
+test('provider failure clears and aborts only the rotation panel',()=>{
+  const f=fixture();
+  f.provider.mountRotation=()=>{throw Error('provider failure');};
+  assert.equal(mountRotationSession(f.input),false);
+  assert.equal(f.stop.signal.aborted,true);
+  assert.deepEqual(f.root.children,[]);
+});
