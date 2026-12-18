@@ -1,5 +1,5 @@
 import { showPending } from './pending-contacts.js';
-import { usesAurora, attachAurora, closeAurora } from './aurora-client.js';
+import { closeContactDevice, usesAurora, attachAurora, closeAurora } from './aurora-client.js';
 import {messagingPanels, observedAurora} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames } from './contact-nicknames.js';
@@ -10,7 +10,7 @@ import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLa
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { forgetWalletActivation } from './wallet-message.js';
-import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot, loadContactApprovals, resetAccountReads } from './account-snapshot.js';
+import { refreshAuroraRoster, accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot, loadContactApprovals, resetAccountReads } from './account-snapshot.js';
 import { showHistoryTransferAvailability } from './chat-history.js';
 import { getSwcPlayer } from './swc-player.js';
 import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
@@ -222,7 +222,8 @@ async function refreshApprovals(options) {
   const pending = loadContactApprovals(state, options);
   showApprovals();
   try {
-    await pending;
+    const result = await pending;
+    if (result && usesAurora && state.session === token) await refreshAuroraRoster(state);
   } catch {
     // The shared Contacts reader records the error and retry deadline.
   }
@@ -1784,6 +1785,7 @@ function bind() {
 let stopNoticeClock;
 
 export function renderConsole() {
+  closeContactDevice();
   if (!state.session || state.tab !== 'messages' || !state.wallet || state.showAccountReady || state.showAccountSetup) closeAurora();
   clearTimeout(approvalRetryTimer);
   stopNoticeClock?.();

@@ -47,9 +47,10 @@ export function showPending(state, origin) {
       const action = document.createElement('button');
       action.type = 'button';
       action.hidden = Boolean(listed);
-      action.textContent = state.walletOnly ? 'Copy contact details' : 'Review contact';
+      const localOnly = state.walletOnly && !document.querySelector('#contact-device[data-ready]');
+      action.textContent = localOnly ? 'Copy contact details' : 'Review contact';
       action.addEventListener('click', async () => {
-        if (state.walletOnly) {
+        if (localOnly) {
           card.select();
           try {
             await navigator.clipboard.writeText(card.value);
