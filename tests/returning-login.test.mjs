@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/session-auth.js', import.meta.url),'utf8');
 const A='0x'+'1'.repeat(40), B='0x'+'2'.repeat(40), nonce='a'.repeat(64), token='b'.repeat(64);
 const keys={signing:{privateKey:{}},encryption:{privateKey:{}}};
-async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
+async function fixture({onTimer,clock=Date.now,identities=['alice'], lateOwner=null, status=200, respondToRequest, missingKeys=false, challengeLifetime=120, expired=false, changeAfterSign=false, expireDuringSign=false, unauthorizedFirstSign=false, expireDuringPermissionRecovery=false, expireOnUnauthorized=false, changeOnUnauthorized=null, changeDuringMetaMaskPermissions=null, expireDuringMetaMaskPermissions=false, unauthorizedShape='top', isMetaMask=true, chainChangeAfterLogin=false, chainChangeAfterChallenge=false, nullSession=false, nullChallenge=false, changeAfterLogin=false, expiredSession=false, wrongSessionIdentity=false, initialChain='0x144',changeOnRejectedChallenge=null,changeDuringIdentityList=null,expireDuringLocalRead=false,arrayNonce=false,setupScenario=null,nameResponse=null,loginStatus=200,challengeResponse=null}={}) {
   let wallet=A, chain=initialChain, signs=0, authorizationRequests=0, permissionRequests=0, offset=0; const calls=[];
   class TestDate extends Date { static now(){ return clock()+offset; } }
   const expires=Math.floor(clock()/1000)+(expired?-1:challengeLifetime);
@@ -54,7 +54,12 @@ async function fixture({onTimer,clock=Date.now,identities=['alice'], status=200,
   const context=vm.createContext({setTimeout:(fn,ms)=>{ onTimer?.(ms);offset+=ms;fn(); },URL,fetch,AbortSignal,TextEncoder,Date:TestDate,console,window:{NULLADIT_CONFIG:{nodeUrl:'https://node.nulladit.org'},location:{origin:'https://nulladit.org'}}});
   const storage=new vm.SyntheticModule(['listIdentities','loadIdentity','getOrCreateIdentity'],function(){
     this.setExport('listIdentities',async()=>{if(changeDuringIdentityList==='wallet')wallet=B;if(changeDuringIdentityList==='chain')chain=initialChain==='0x1'?'0x144':'0x1';return identities;});
-    this.setExport('loadIdentity',async()=>{if(expireDuringLocalRead)offset=(challengeLifetime+1)*1000;return missingKeys?null:{keys};});
+    this.setExport('loadIdentity', async identity => {
+      if (expireDuringLocalRead) offset = (challengeLifetime + 1) * 1000;
+      if (missingKeys) return null;
+      if (identities.includes(identity)) return {identity, keys};
+      return signs && lateOwner ? {identity, wallet: lateOwner, keys} : null;
+    });
     this.setExport('getOrCreateIdentity',async()=>{throw Error('Unexpected key write');});
   },{context});
   const crypto=new vm.SyntheticModule(['exportPublicKeys','generateIdentity','registrationDomain','signPayload'],function(){
@@ -907,4 +912,14 @@ test('temporary registration check failure preserves sign-in and never starts an
     path === '/wallet/login' ? { ok: false, status: 503, json: async () => ({error: 'REGISTRATION_CHECK_UNAVAILABLE'}) } : null});
   await assert.rejects(f.auth(f.provider,A), e => e.status === 503 && /Do not pay again/.test(e.message) && !e.walletOnlyLoginRejected);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+});
+
+test('keys saved during wallet login must match the signed wallet', async () => {
+  for (const lateOwner of [A, B, null]) {
+    const f = await fixture({identities: [], lateOwner});
+    const session = await f.auth(f.provider, A);
+    assert.equal(session.walletOnly, lateOwner !== A);
+    assert.equal(f.signs(), 1);
+    assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
+  }
 });

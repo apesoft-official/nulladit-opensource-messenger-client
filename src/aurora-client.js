@@ -71,3 +71,44 @@ export function attachAurora(state, validate) {
     host.textContent = 'Could not open Aurora. No message was sent.';
   }
 }
+
+// This entry point exists only in the reviewed distribution. Never load a
+// wallet-capable provider from the gateway or browser storage.
+export const canEnrollContacts = typeof provider?.mountContacts === 'function';
+let contactStop;
+export function closeContactDevice() {
+  contactStop?.abort();
+  contactStop = undefined;
+}
+
+export function mountContactDevice(root, state, validate, ready) {
+  closeContactDevice();
+  const {session, identity, walletProvider, sessionWallet} = state;
+  const wallet = sessionWallet?.toLowerCase();
+  const origin = nodeBase().origin;
+  if (!canEnrollContacts || !session || !walletProvider?.request ||
+      !/^0x[a-f0-9]{40}$/.test(wallet) || provider.origin !== origin ||
+      state.walletKind === 'phantom') return;
+  const stop = contactStop = new AbortController();
+  const current = () => !stop.signal.aborted && root.isConnected && state.tab === 'contacts' &&
+    state.session === session && state.identity === identity && state.walletProvider === walletProvider &&
+    state.wallet === sessionWallet && state.sessionWallet === sessionWallet &&
+    state.sessionExpires * 1000 > Date.now() && nodeBase().origin === origin;
+  const isActive = async () => current() && await validate(session) && current();
+  async function enroll(address, prompt, expires) {
+    if (address !== wallet || !await isActive()) throw Error('Wallet session changed');
+    const signature = await signOnEra(walletProvider, wallet, prompt, expires, stop.signal);
+    if (!await isActive()) throw Error('Wallet session changed');
+    return signature;
+  }
+  provider.mountContacts(root, {identity, wallet, session, isActive, enroll,
+    ready: change => {
+      if (current()) ready({setContact: async (...args) => {
+        if (!await isActive()) throw Error('Unlock this browser again.');
+        const result = await change(...args);
+        if (!await isActive()) throw Error('Wallet session changed');
+        return result;
+      }});
+    }
+  }, stop.signal);
+}

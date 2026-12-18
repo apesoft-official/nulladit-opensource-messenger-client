@@ -1,5 +1,5 @@
 import { showPending } from './pending-contacts.js';
-import { usesAurora, attachAurora, closeAurora } from './aurora-client.js';
+import { closeContactDevice, usesAurora, attachAurora, closeAurora } from './aurora-client.js';
 import {messagingPanels, observedAurora} from './node-security.js';
 import {checkActiveNodes} from './active-nodes.js';
 import { nicknameEditor, paintNicknames } from './contact-nicknames.js';
@@ -10,7 +10,7 @@ import { availableWalletKinds, discoverPhantomProvider, selectProvider, walletLa
 import { formatAmount, whitelistView, walletReadsView, bindLocalTools, resetLocalTools } from './local-tools.js';
 import { messengerView, bindMessenger, resetMessenger } from './messenger.js';
 import { forgetWalletActivation } from './wallet-message.js';
-import { accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot, loadContactApprovals, resetAccountReads } from './account-snapshot.js';
+import { refreshAuroraRoster, accountSnapshotView, bindAccountSnapshot, loadAccountSnapshot, loadContactApprovals, resetAccountReads } from './account-snapshot.js';
 import { showHistoryTransferAvailability } from './chat-history.js';
 import { getSwcPlayer } from './swc-player.js';
 import { attachLocalAudioGridVisualizer } from './audio-grid-visualizer.js';
@@ -217,12 +217,13 @@ function showApprovals() {
   } else output.textContent = approvals.message || 'No saved messaging contacts.';
 }
 
-async function refreshApprovals() {
+async function refreshApprovals(options) {
   const token = state.session;
-  const pending = loadContactApprovals(state);
+  const pending = loadContactApprovals(state, options);
   showApprovals();
   try {
-    await pending;
+    const result = await pending;
+    if (result && usesAurora && state.session === token) await refreshAuroraRoster(state);
   } catch {
     // The shared Contacts reader records the error and retry deadline.
   }
@@ -1701,7 +1702,7 @@ function bind() {
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
-    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
+    document.querySelector('#refresh-approvals')?.addEventListener('click', () => void refreshApprovals());
     if (state.contactApprovals?.token === state.session) showApprovals();
     else void refreshApprovals();
   }
@@ -1784,6 +1785,7 @@ function bind() {
 let stopNoticeClock;
 
 export function renderConsole() {
+  closeContactDevice();
   if (!state.session || state.tab !== 'messages' || !state.wallet || state.showAccountReady || state.showAccountSetup) closeAurora();
   clearTimeout(approvalRetryTimer);
   stopNoticeClock?.();

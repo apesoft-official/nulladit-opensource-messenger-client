@@ -1,3 +1,4 @@
+import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice} from './aurora-client.js';
 import { addPending, fillContact, showPending } from './pending-contacts.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname, paintNicknames } from './contact-nicknames.js';
@@ -157,6 +158,7 @@ function persistContacts() {
   localStorage.setItem(contactScope, JSON.stringify([...contacts]));
 }
 export function resetMessenger() {
+  closeContactDevice();
   stopPolling();
   contactScope = '';
   contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
@@ -164,19 +166,23 @@ export function resetMessenger() {
 function contactPicker(esc, disabled) {
   return [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
 }
-function savedContacts(state, esc, disabled) {
+function savedContacts(state, esc, disabled, unlocked = false) {
   return `${contactPicker(esc,disabled)}
       ${contacts.has(selected) ? `<details class="saved-contact-key">
         <summary>Saved contact key · ${esc(selected)}</summary>
         <code dir="ltr" translate="no">${esc(contacts.get(selected).match(/.{4}/g).join(' '))}</code>
       </details>` : ''}
-      ${selected && !state.walletOnly ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}`;
+      ${selected && (!state.walletOnly || unlocked) ? `<button id="withdraw-contact" ${disabled}>Withdraw approval for ${esc(selected)}</button>` : ''}`;
 }
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
   if (state.tab === 'contacts') return `<aside class="contact-panel contacts-directory">
       <header class="contacts-heading"><h2>Contacts</h2><button type="button" id="refresh-approvals" class="secondary">Refresh approvals</button></header>
+      ${state.walletOnly && canEnrollContacts && state.walletKind !== 'phantom' ? `<section class="contacts-disclosure">
+        <h3>Use this browser</h3>
+        <p>Unlock your device and confirm any new enrollment with your account wallet. No payment is required. Earlier messages stay on the original device.</p>
+        <div id="contact-device"></div></section>` : ''}
       <div id="approval-status" role="status">Checking approvals…</div>
       <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
@@ -192,7 +198,7 @@ export function messengerView(state, esc) {
         <label for="contact-public-key">Their public encryption key</label>
         <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="contact-status" ${disabled}>
         <label><input type="checkbox" name="verified" required ${disabled}> I verified this key independently</label>
-        <button type="submit" ${disabled}>${state.walletOnly ? 'Add contact' : 'Approve contact'}</button>
+        <button type="submit" ${disabled}>${state.walletOnly ? (canEnrollContacts ? 'Save for later' : 'Add contact') : 'Approve contact'}</button>
       </form>
       </details>
       <p id="contact-status" role="status">${esc(feedback)}</p>
@@ -219,7 +225,7 @@ export function messengerView(state, esc) {
     </section></div>`;
 }
 export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
-  startPolling(state, validateSessionWallet);
+  if (!usesAurora && !state.walletOnly) startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
     chatBody.scrollTop=chatBody.scrollHeight;
@@ -229,13 +235,27 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   const saved = document.querySelector('#saved-contacts');
   const status = document.querySelector('#contact-status');
   const form = document.querySelector('#contact-form');
+  let device = null;
+  const root = document.querySelector('#contact-device');
+  if (root) document.querySelector('#contact-device-note').textContent =
+    'Unlock this browser to approve a contact, or save their details for later.';
+  if (root) mountContactDevice(root, state, validateSessionWallet, api => {
+    device = api;
+    root.dataset.ready = 'true';
+    showPending(state, nodeBase().origin);
+    document.querySelector('#contact-device-note').textContent =
+      'Verify their ID and public key. Both people must approve each other.';
+    form.querySelector('button[type="submit"]').textContent = 'Approve contact';
+    document.querySelector('#add-contact-details').open = true;
+    updateSaved();
+  });
   function report(message) {
     feedback = message;
     status.textContent = message;
     status.scrollIntoView({block:'nearest'});
   }
   function updateSaved() {
-    saved.innerHTML = savedContacts(state, esc, busy ? 'disabled' : '');
+    saved.innerHTML = savedContacts(state, esc, busy ? 'disabled' : '', Boolean(device));
     paintNicknames(state, nodeBase().origin);
   }
   // Leave both forms, the open wallet section and the scrolling containers mounted.
@@ -258,6 +278,11 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
         return;
       }
       if (!active()) return;
+      if (saved && state.walletOnly) {
+        if (!device) throw Error('Unlock this browser before changing approvals.');
+        await work(device, active);
+        return;
+      }
       const record=await loadIdentity(identity);
       if(!active()) return;
       if(!record?.keys?.signing?.privateKey)throw new Error(saved ?
@@ -291,7 +316,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       if (!active()) return;
       const record = await loadIdentity(identity);
       let encryptionKey;
-      if (record?.keys?.encryption?.publicKey) {
+      if (!state.walletOnly && record?.keys?.encryption?.publicKey) {
         encryptionKey = (await exportPublicKeys(record.keys)).encryption_public;
       } else {
         const response = await fetch(new URL('/contacts', nodeBase()), {
@@ -344,7 +369,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     if (!/^[A-Za-z0-9+/]{43}=$/.test(key) || btoa(atob(key)) !== key) return report('Paste their complete 44-character public encryption key.');
     if (!form.elements.verified.checked) return report('Verify their public encryption key independently, then check the box.');
     if (contacts.has(id) && contacts.get(id) !== key) return report('Withdraw approval before replacing a trusted key');
-    if (state.walletOnly) {
+    if (state.walletOnly && !device) {
       const token = state.session;
       const scope = storageScope(state);
       busy = true;
@@ -363,7 +388,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
             showPending(state, nodeBase().origin);
             const pendingDetails = document.querySelector('#pending-contacts')?.closest('details');
             if (pendingDetails) pendingDetails.open = true;
-            feedback = 'Saved on this browser. Approve on your registered browser, then refresh approvals here.';
+            feedback = root ? 'Saved locally. Unlock this browser, then review and approve the saved contact.' :
+              'Saved on this browser. Approve on your registered browser, then refresh approvals here.';
           }
         }
       } catch {
@@ -378,7 +404,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     }
     task(async (api, active) => {
       let result;
-      try { result = await api.setContact(id); }
+      try { result = await api.setContact(id, true, key); }
       catch (error) {
         if (error.status === 429) throw Error('Too many requests. Wait before trying again.');
         if (error.status >= 500 || !navigator.onLine || error.name === 'TimeoutError' || error.name === 'TypeError') {
@@ -398,7 +424,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       } catch {
         feedback='Approval accepted, but the key could not be saved. Check browser storage before leaving.';
       }
-      void refreshApprovals?.();
+      void refreshApprovals?.({ afterMutation: true });
     }, 'Approving contact…');
   });
   const picker = saved || document.querySelector('.message-layout .contact-panel');
@@ -432,8 +458,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       if (state.contactApprovals?.contacts) {
         state.contactApprovals.contacts = state.contactApprovals.contacts.filter(c => c.identity !== id);
       }
-      persistContacts();
-      void refreshApprovals?.();
+      try { persistContacts(); }
+      finally { void refreshApprovals?.({ afterMutation: true }); }
     }
   }, 'Withdrawing approval…');
   });

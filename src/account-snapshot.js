@@ -86,10 +86,13 @@ function handleReadError(state, error) {
   }
 }
 
-export function loadContactApprovals(state) {
+export function loadContactApprovals(state, { afterMutation = false } = {}) {
   const session = sessionFor(state);
   if (!session) return Promise.resolve(null);
-  if (session.contacts) return session.contacts;
+  if (session.contacts) {
+    if (afterMutation) session.contactsDirty = true;
+    return session.contacts;
+  }
   if (state.contactApprovals?.retryAt > Date.now()) {
     return Promise.reject(new Error(rateLimitMessage));
   }
@@ -97,10 +100,16 @@ export function loadContactApprovals(state) {
   const approvals = { token: session.token, pending: true, message: 'Checking approvals…' };
   state.contactApprovals = approvals;
   session.contacts = post('/contacts', session).then(result => {
-    if (!current(state, session)) return null;
+    if (!current(state, session) || session.contactsDirty) return null;
     approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
     approvals.message = '';
     removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
+    if (usesAurora) session.approvalVersion = approvals;
+    if (usesAurora && state.accountSnapshot) {
+      // Never keep withdrawn peers selectable while refreshing the signed-in roster.
+      state.accountSnapshot.contacts = state.accountSnapshot.contacts.filter(peer =>
+        approvals.contacts.some(c => c.identity === peer.identity && c.mutual === true));
+    }
     if (!usesAurora && state.walletOnly && (state.accountSnapshot || session.snapshot)) {
       state.accountSnapshot = {
         encryptedMessages: [], ...state.accountSnapshot, token: session.token,
@@ -120,6 +129,16 @@ export function loadContactApprovals(state) {
   }).finally(() => {
     approvals.pending = false;
     session.contacts = null;
+  }).then(result => {
+    if (!current(state, session) || !session.contactsDirty) return result;
+    session.contactsDirty = false;
+    return loadContactApprovals(state);
+  }, error => {
+    const dirty = session.contactsDirty;
+    session.contactsDirty = false;
+    if (dirty && current(state, session) && !error.invalid &&
+        ![401, 403, 429].includes(error.status)) return loadContactApprovals(state);
+    throw error;
   });
   return session.contacts;
 }
@@ -134,9 +153,11 @@ export function loadAccountSnapshot(state) {
   session.snapshot = (async () => {
     try {
       if (usesAurora) {
+        const version = session.approvalVersion;
         const wallet = state.sessionWallet;
         const result = await auroraContacts(state, session.token, session.controller.signal);
         if (!current(state, session)) return false;
+        if (version !== session.approvalVersion) return false;
         if (!wallet || wallet !== state.sessionWallet || result?.identity !== session.identity ||
             !Array.isArray(result.contacts) || result.contacts.some(c => !c || c.mutual !== true ||
               typeof c.identity !== 'string' || !/^[a-z0-9_-]{3,32}$/.test(c.identity) || c.identity === session.identity)) {
@@ -167,6 +188,13 @@ export function loadAccountSnapshot(state) {
   return session.snapshot;
 }
 
+export async function refreshAuroraRoster(state) {
+  const session = sessionFor(state);
+  if (!usesAurora || !session) return;
+  if (session.snapshot) await session.snapshot;
+  if (current(state, session)) await loadAccountSnapshot(state);
+}
+
 export function accountSnapshotView(state, esc) {
   const snapshot = state.accountSnapshot?.token === state.session ? state.accountSnapshot : null;
   const contacts = snapshot?.contacts || [];
@@ -180,7 +208,7 @@ export function accountSnapshotView(state, esc) {
     'Use your registered browser to send. This session can only show encrypted messages.';
   const keyInfo = `<details class="device-key-info">
         <summary>About device keys</summary>
-        <p>Your original browser stores private identity keys in IndexedDB as non-exportable WebCrypto keys. This browser can show your encrypted inbox. Reading messages and replies still requires the original keys.</p>
+        <p>Your wallet is signed in. This view can list encrypted history. A matching local key has not been verified in this browser profile. Open the browser profile you used to finish account setup to read messages that require the original keys.</p>
       </details>`;
   return `<div class="message-layout">
     <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>
@@ -196,7 +224,7 @@ export function accountSnapshotView(state, esc) {
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}
       </header>
       <div class="chat-body">
-        ${messages.map(() => '<div class="message"><div class="bubble">' + messageBadge(null) + 'Encrypted message · device key required</div></div>').join('')}
+        ${messages.length ? `<p class="bubble" role="status">${messageBadge(null)}${messages.length} encrypted message${messages.length === 1 ? '' : 's'} from ${esc(selected)}. Use the original device to read them.</p>` : ''}
         ${composer ? '<div id="wallet-send-status" role="status"></div>' : ''}
         ${snapshot && !contacts.length ? '<p>No saved contacts.</p>' : ''}
       </div>
