@@ -398,7 +398,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       } catch {
         feedback='Approval accepted, but the key could not be saved. Check browser storage before leaving.';
       }
-      void refreshApprovals?.();
+      void refreshApprovals?.({ afterMutation: true });
     }, 'Approving contact…');
   });
   const picker = saved || document.querySelector('.message-layout .contact-panel');
@@ -433,7 +433,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
         state.contactApprovals.contacts = state.contactApprovals.contacts.filter(c => c.identity !== id);
       }
       persistContacts();
-      void refreshApprovals?.();
+      void refreshApprovals?.({ afterMutation: true });
     }
   }, 'Withdrawing approval…');
   });

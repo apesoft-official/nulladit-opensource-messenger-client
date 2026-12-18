@@ -86,10 +86,13 @@ function handleReadError(state, error) {
   }
 }
 
-export function loadContactApprovals(state) {
+export function loadContactApprovals(state, { afterMutation = false } = {}) {
   const session = sessionFor(state);
   if (!session) return Promise.resolve(null);
-  if (session.contacts) return session.contacts;
+  if (session.contacts) {
+    if (afterMutation) session.contactsDirty = true;
+    return session.contacts;
+  }
   if (state.contactApprovals?.retryAt > Date.now()) {
     return Promise.reject(new Error(rateLimitMessage));
   }
@@ -97,7 +100,7 @@ export function loadContactApprovals(state) {
   const approvals = { token: session.token, pending: true, message: 'Checking approvals…' };
   state.contactApprovals = approvals;
   session.contacts = post('/contacts', session).then(result => {
-    if (!current(state, session)) return null;
+    if (!current(state, session) || session.contactsDirty) return null;
     approvals.contacts = result.contacts.map(({identity, mutual}) => ({identity, mutual}));
     approvals.message = '';
     removeWithdrawnNicknames(state, nodeBase().origin, approvals.contacts);
@@ -120,6 +123,16 @@ export function loadContactApprovals(state) {
   }).finally(() => {
     approvals.pending = false;
     session.contacts = null;
+  }).then(result => {
+    if (!current(state, session) || !session.contactsDirty) return result;
+    session.contactsDirty = false;
+    return loadContactApprovals(state);
+  }, error => {
+    const dirty = session.contactsDirty;
+    session.contactsDirty = false;
+    if (dirty && current(state, session) && !error.invalid &&
+        ![401, 403, 429].includes(error.status)) return loadContactApprovals(state);
+    throw error;
   });
   return session.contacts;
 }
@@ -180,7 +193,7 @@ export function accountSnapshotView(state, esc) {
     'Use your registered browser to send. This session can only show encrypted messages.';
   const keyInfo = `<details class="device-key-info">
         <summary>About device keys</summary>
-        <p>Your original browser stores private identity keys in IndexedDB as non-exportable WebCrypto keys. This browser can show your encrypted inbox. Reading messages and replies still requires the original keys.</p>
+        <p>Your wallet is signed in. This view can list encrypted history. A matching local key has not been verified in this browser profile. Open the browser profile you used to finish account setup to read messages that require the original keys.</p>
       </details>`;
   return `<div class="message-layout">
     <aside class="contact-panel"><h2>Messages</h2><p>Signed in as ${esc(state.identity)}</p>
