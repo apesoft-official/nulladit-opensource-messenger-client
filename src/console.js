@@ -217,9 +217,9 @@ function showApprovals() {
   } else output.textContent = approvals.message || 'No saved messaging contacts.';
 }
 
-async function refreshApprovals() {
+async function refreshApprovals(options) {
   const token = state.session;
-  const pending = loadContactApprovals(state);
+  const pending = loadContactApprovals(state, options);
   showApprovals();
   try {
     await pending;
@@ -1701,7 +1701,7 @@ function bind() {
   document.querySelector('#enroll-local-node')?.addEventListener('click', enrollLocalNode);
   bindLocalTools(state, renderConsole);
   if (state.tab === 'contacts' && state.session) {
-    document.querySelector('#refresh-approvals')?.addEventListener('click', refreshApprovals);
+    document.querySelector('#refresh-approvals')?.addEventListener('click', () => void refreshApprovals());
     if (state.contactApprovals?.token === state.session) showApprovals();
     else void refreshApprovals();
   }
