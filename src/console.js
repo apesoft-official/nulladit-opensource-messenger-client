@@ -82,6 +82,7 @@ const state = {
   showAccountSetup: false,
   showAccountReady: false,
   registrationReceipt: null,
+  signInBeforeSetup: false,
   permanentRegistration: false,
   localHealth: null,
   localHealthBusy: false,
@@ -632,6 +633,9 @@ function watchRegistrationReceipt(hash) {
       state.networkRegistered = true;
       state.registrationReadError = false;
       state.resumePaidSetup = true;
+      // An old receipt can belong to a fully named account. Only continue
+      // directly when this tab is already in the middle of choosing a name.
+      state.signInBeforeSetup = !state.showAccountSetup && !state.nameOffer;
     }
     renderConsole();
   };
@@ -871,10 +875,10 @@ function registrationReceiptView() {
     pending: 'Registration transaction submitted. Checking for confirmation…',
     included: 'Transaction included on ZKsync Era. Checking your registration. Do not pay again.',
     retrying: 'Could not check the transaction right now. Retrying automatically…',
-    confirmed: 'Registration confirmed on ZKsync Era. Finish setup with this wallet. Do not pay again.',
+    confirmed: 'Registration confirmed on ZKsync Era. Do not pay again.',
     accepted: 'NULLADIT accepted your registration. Your locked name stays yours even if ZKsync reverses the transaction. No second payment is required.',
     settling: 'Registration confirmed on ZKsync Era. This gateway has not confirmed acceptance. Checking automatically. Do not pay again.',
-    finalized: 'Registration finalized. You can finish setup now. Do not pay again.',
+    finalized: 'Registration finalized. Do not pay again.',
     failed: 'The registration transaction failed. You can review the fee and try again.',
   };
   return `<div class="auth-status registration-receipt">
@@ -1054,6 +1058,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.sessionWallet = null;
   state.networkRegistered = null;
   state.resumePaidSetup = false;
+  state.signInBeforeSetup = false;
   state.permanentRegistration = false;
   resetAccountReads(state);
   state.identity = null;
@@ -1258,6 +1263,7 @@ async function connectBrowserWallet() {
     scheduleWalletContextCheck(null);
     state.walletError = '';
     state.resumePaidSetup = false;
+    state.signInBeforeSetup = false;
     state.permanentRegistration = false;
     if (phantom) {
       state.authBusy = false;
@@ -1346,17 +1352,23 @@ function messagingAction() {
   if (awaitingRegistrationReceipt()) return `<button type="button" disabled>Use account</button>
     <button id="resume-accepted" type="button">Resume without payment</button>
     <button id="login-existing" type="button">Sign in to an existing account</button>`;
-  if (state.walletKind !== 'phantom' && state.networkRegistered == null && !state.registrationReadError) {
+  if (state.walletKind !== 'phantom' && state.networkRegistered == null && !state.registrationReadError &&
+      !state.resumePaidSetup && !state.signInBeforeSetup) {
     return '<p role="status">Checking wallet registration…</p>';
   }
   const disabled = state.authBusy ? 'disabled' : '';
   const resumeSetup = state.resumePaidSetup && state.registrationReceipt?.status !== 'failed';
   const sessionAction = state.authBusy
     ? 'Signing in…'
+    : state.signInBeforeSetup ? 'Open message session'
     : !state.registrationReceipt && state.walletError.startsWith('Messaging sign-in incomplete:')
       ? 'Retry message sign-in'
       : state.registrationReceipt?.status === 'confirmed' && !resumeSetup ? 'Use account' : 'Open message session';
   const open = `<button id="connect-node" ${disabled}>${sessionAction}</button>`;
+  if (state.signInBeforeSetup) {
+    return (state.walletError || state.authBusy ? '' :
+      '<p>Sign in with the wallet that registered. If you still need a name, you can finish setup without another payment.</p>') + open;
+  }
   // An unsuccessful registration read cannot establish account absence.
   if (state.registrationReadError) {
     const recover = state.walletKind === 'phantom' ? '' : `<button id="resume-accepted" ${disabled}>Resume without payment</button>`;
@@ -1377,6 +1389,7 @@ function messagingAction() {
 
 async function connectNodeSession(createAccount = false) {
   if (!state.wallet || state.session || state.authBusy || awaitingRegistrationReceipt()) return;
+  if (createAccount && state.signInBeforeSetup) return;
   const attempt = ++authGeneration;
   const wallet = state.wallet;
   const provider = state.walletProvider;
@@ -1392,6 +1405,10 @@ async function connectNodeSession(createAccount = false) {
   renderConsole();
   let requestingName = false;
   try {
+    // MetaMask can change the selected address while leaving the site's
+    // permitted account list intact. Check both before a recovery prompt.
+    if ((state.signInBeforeSetup || (createAccount && state.resumePaidSetup)) &&
+        (!await validateSessionWallet() || attempt !== authGeneration)) return;
     const resumeName = createAccount && state.setupToken && !state.nameOffer &&
       state.setupExpires > Math.floor(Date.now() / 1000);
     const result = resumeName
@@ -1460,6 +1477,7 @@ async function connectNodeSession(createAccount = false) {
     state.networkRegistered = true;
     state.registrationReadError = false;
     state.resumePaidSetup = false;
+    state.signInBeforeSetup = false;
     // A completed login supersedes earlier setup authorization and name selection.
     const supersededSetupToken = state.setupToken;
     state.setupToken = null;
@@ -1502,6 +1520,14 @@ async function connectNodeSession(createAccount = false) {
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (setupToken) void revokeSetupSession(setupToken);
+    if (requestingName && error?.status === 403) {
+      // A bound wallet and an invalid setup session can look identical.
+      // Discard setup authority. Never reinterpret its signature as a login.
+      if (!await validateSessionWallet() || attempt !== authGeneration) return;
+      state.signInBeforeSetup = true;
+      state.walletError = 'The gateway declined the name request. You may already have an account, or setup may have expired. Choose Open message session to sign in. Do not pay again.';
+      return;
+    }
     if (phantom && error?.walletOnlyLoginRejected) {
       if (await validateSessionWallet() && attempt === authGeneration) {
         state.phantomSetupAddress = wallet;
@@ -1519,6 +1545,13 @@ async function connectNodeSession(createAccount = false) {
         if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
       }
       state.resumePaidSetup = canResume;
+      state.signInBeforeSetup = false;
+      if (canResume) {
+        state.walletError = 'Messaging sign-in incomplete: ' +
+          (error.code === 'ACCOUNT_NOT_SET_UP' ? error.message + ' ' : 'The gateway could not open a session. ') +
+          'If you never locked a name, choose Finish account setup. It asks for a signature only. If you already have a name, check the connected wallet. Do not pay again.';
+        return;
+      }
     }
     if (!createAccount && error?.status === 429 && state.networkRegistered !== true) {
       state.registrationReadError = true;
@@ -1679,7 +1712,8 @@ function bindRegistrationRecovery() {
   });
   document.querySelector('#resume-accepted')?.addEventListener('click', async () => {
     const generation = authGeneration;
-    if (state.authBusy || !await validateSessionWallet() || generation !== authGeneration) return;
+    if (state.authBusy || !await validateSessionWallet() || generation !== authGeneration ||
+        state.signInBeforeSetup || state.authBusy) return;
     stopRegistrationReceiptWatch();
     state.resumePaidSetup = true;
     state.registrationReadError = false;
@@ -2005,7 +2039,7 @@ export function renderConsole() {
           <strong>Do not use for sensitive communications yet</strong>
         </div>
         ${state.registrationReceipt ? `<section class="content-page">${registrationReceiptView()}</section>` : ''}
-        ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
+        ${!state.session && !['my-node', 'contacts'].includes(state.tab) ? `<section class="content-page"><article class="card"><h3>Messaging sign-in</h3><p role="status">${escapeHTML(state.walletError)}</p>${messagingAction()}${state.networkRegistered === false && !state.resumePaidSetup && !state.signInBeforeSetup ? `<p>${registrationFeeNotice}</p>${bridgeGuide}` : ''}</article></section>` : ''}
         ${view()}
       </main>
     </div>

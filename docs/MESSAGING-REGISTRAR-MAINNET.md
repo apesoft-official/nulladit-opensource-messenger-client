@@ -16,7 +16,11 @@ The browser reads the standard US$10 registration price and its ETH equivalent. 
 
 ## Finishing setup after ZKsync confirmation
 
-Use the original wallet. Choose **Use account** on the name screen or **Finish account setup** after reconnecting. If a saved transaction is missing, choose **Resume without payment**. That action can never initiate a payment. Review the name and sign to reserve it. Once active, open **Whitelist** and select **Show my public encryption key**.
+Use the wallet that registered. If you are still on the name screen, review the name and choose **Use account** to sign the reservation. After reconnecting with a confirmed receipt, choose **Open message session** first. An existing account can sign in directly. If sign-in cannot find a session and you never reserved a name, choose **Finish account setup**. If the saved transaction cannot be confirmed, **Resume without payment** can check for an earlier acceptance. Neither recovery action requests a new payment.
+
+If the gateway declines a name request, the account may already exist or the setup session may have expired. The browser discards the setup authorization and offers a fresh, explicit sign-in with the same wallet. A setup signature cannot open a messaging session. If both steps keep failing, stop signing and check the selected address before contacting support. Do not pay again.
+
+This choice is kept in memory for the current wallet. It adds no tracking, message inspection or stored signatures. A saved transaction reference remains available until successful sign-in or registration. Existing wallet checks, device authorization and gateway verification still apply.
 
 ### Permanent registration guarantee
 

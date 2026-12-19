@@ -908,3 +908,38 @@ test('temporary registration check failure preserves sign-in and never starts an
   await assert.rejects(f.auth(f.provider,A), e => e.status === 503 && /Do not pay again/.test(e.message) && !e.walletOnlyLoginRejected);
   assert.deepEqual(f.calls, ['/wallet/login/challenge', '/wallet/login']);
 });
+
+for (const registered of [true, false, null]) {
+  test('name refusal leaves only sign-in, even after a failed registration read: ' + registered, () => {
+    const state = {walletKind: 'metamask', networkRegistered: registered, registrationReadError: false,
+      signInBeforeSetup: true, resumePaidSetup: true, walletError: 'Name request declined'};
+    const render = () => vm.runInNewContext(actionSource + '\nmessagingAction()', {
+      state, awaitingRegistrationReceipt: () => false,
+    });
+    const html = render();
+    assert.deepEqual([...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]), ['connect-node']);
+    assert.doesNotMatch(html, /Register this wallet|Checking wallet registration/);
+    state.signInBeforeSetup = false;
+    assert.match(render(), /Finish account setup/);
+  });
+}
+
+test('a receipt confirmed during wallet validation supersedes the pending resume button', async () => {
+  const handlers = {};
+  const state = { authBusy: false, registrationReceipt: { status: 'pending' } };
+  const source = consoleSource.slice(consoleSource.indexOf('function bindRegistrationRecovery()'),
+    consoleSource.indexOf('function bind()'));
+  const sandbox = {state, authGeneration: 2,
+    document: {querySelector: id => ({addEventListener: (_, fn) => {handlers[id] = fn;}})},
+    validateSessionWallet: async () => {
+      state.registrationReceipt.status = 'confirmed';
+      state.signInBeforeSetup = true;
+      return true;
+    },
+    stopRegistrationReceiptWatch: () => assert.fail('receipt was cleared'),
+    connectNodeSession: () => assert.fail('unexpected prompt'),
+  };
+  vm.runInNewContext(source + '\nbindRegistrationRecovery()', sandbox);
+  await handlers['#resume-accepted']();
+  assert.equal(state.registrationReceipt.status, 'confirmed');
+});

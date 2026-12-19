@@ -82,7 +82,7 @@ let accepted = false;
 let expireNextSetup = false;
 const nonce='a'.repeat(64), token='b'.repeat(64), session='c'.repeat(64);
 const checkingRegistration = 'Transaction included on ZKsync Era. Checking your registration. Do not pay again.';
-const eraReady = 'Registration confirmed on ZKsync Era. Finish setup with this wallet. Do not pay again.';
+const eraReady = 'Registration confirmed on ZKsync Era. Do not pay again.';
 await page.exposeFunction('testSign',async(message,address)=>{
   assert.equal(address.toLowerCase(),wallet.address.toLowerCase());
   if (message.startsWith('NULLADIT — View saved registration\n')) {
@@ -630,8 +630,12 @@ try{
   await page.getByText(eraReady, {exact: true}).waitFor();
   await page.getByRole('button', { name: 'Open message session', exact: true }).waitFor();
   const finishSetup = page.getByRole('button', { name: 'Finish account setup', exact: true });
-  // A confirmed local receipt permits explicit continuation, not implicit setup from login.
+  // A receipt cannot tell us whether another browser already finished.
+  assert.equal(await finishSetup.count(), 0);
+  const beforeCheck = requests.length;
+  await page.locator('#connect-node').click();
   await finishSetup.waitFor();
+  assert.deepEqual(requests.slice(beforeCheck).filter(p => /^\/(wallet|setup)\//.test(p)), ['/wallet/login/challenge']);
   assert.equal(await finishSetup.isEnabled(), true);
   assert.equal(signed, signaturesBeforeReconnect);
   assert.equal(await page.evaluate(() => window.testPaymentRequests), 1);
@@ -832,6 +836,7 @@ try{
   await page.locator('#connect-and-authenticate').click();
   await page.getByText(eraReady, {exact: true}).waitFor();
   const beforeReceiptLogin = requests.length;
+  assert.equal(await finishSetup.count(), 0);
   await page.getByRole('button', {name: 'Open message session', exact: true}).click();
   await page.locator('.chat-panel').waitFor();
   assert.deepEqual(await readDeviceKey(), original);
