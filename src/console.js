@@ -1135,6 +1135,14 @@ function scheduleSessionExpiry(expires) {
     sessionExpiryTimer = null;
     // An offer can end before the wallet's setup authorization. Never
     // submit the expired offer or extend the original setup deadline.
+    // A paid name prompt or registration response can outlast the offer.
+    // Keep the controls locked until it settles. Only the setup deadline
+    // ends the session. registerTesterAccount checks the offer before sending.
+    if (registrationAttempt && state.resumePaidSetup && state.setupToken &&
+        expires === state.nameOfferExpires && expires < state.setupExpires && Date.now() < state.setupExpires * 1000) {
+      scheduleSessionExpiry(state.setupExpires);
+      return;
+    }
     if (state.setupToken && state.nameOffer && !registrationAttempt && !state.registrationReceipt &&
         !state.authBusy && expires === state.nameOfferExpires && expires < state.setupExpires && Date.now() < state.setupExpires * 1000) {
       discardExpiredName();
@@ -1993,7 +2001,7 @@ export function renderConsole() {
 
         document.querySelector('#generate-setup-name').disabled = true;
         const attempt = authGeneration;
-        const { walletProvider: provider, wallet, setupToken, nameOffer, candidate } = state;
+        const { walletProvider: provider, wallet, setupToken, nameOffer, candidate, setupExpires, nameOfferExpires, resumePaidSetup } = state;
         const controller = new AbortController();
         registrationAttempt = controller;
         try {
@@ -2029,11 +2037,17 @@ export function renderConsole() {
             wallet,
             setupToken,
             offerToken: nameOffer,
+            offerDeadline: resumePaidSetup ? Math.min(setupExpires, nameOfferExpires) : undefined,
             networkName: candidate,
             signal: controller.signal,
           });
 
           if (attempt !== authGeneration) { await revokeSession(result.session.token); return; }
+          if (resumePaidSetup && Date.now() >= setupExpires * 1000) {
+            void revokeSession(result.session.token);
+            await clearSession('Session expired. Sign in again.', true, false);
+            return;
+          }
           if (state.session && state.session !== result.session.token) resetAccountReads(state);
           state.session = result.session.token;
           state.sessionWallet = state.wallet;
@@ -2054,6 +2068,14 @@ export function renderConsole() {
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
+          if (resumePaidSetup && Date.now() >= setupExpires * 1000) {
+            await clearSession('Session expired. Sign in again.', true, false);
+            return;
+          }
+          if (resumePaidSetup && Date.now() >= nameOfferExpires * 1000) {
+            discardExpiredName();
+            return;
+          }
           state.walletError =
             error?.code === 4001
               ? 'Wallet request cancelled. Your name is still available for this setup session.'

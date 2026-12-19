@@ -424,6 +424,7 @@ export async function registerTesterAccount({
   wallet,
   setupToken,
   offerToken,
+  offerDeadline,
   networkName,
   signal,
 }) {
@@ -449,7 +450,7 @@ export async function registerTesterAccount({
   const lockMessage = permanentNameMessage(
     wallet, identity, networkName, offerToken
   );
-  const walletSignature = await signOnEra(provider, wallet, lockMessage, undefined, signal);
+  const walletSignature = await signOnEra(provider, wallet, lockMessage, offerDeadline, signal);
 
   const publicKeys = await exportPublicKeys(record.keys);
   const payload = {
@@ -466,6 +467,10 @@ export async function registerTesterAccount({
 
   await assertWalletContext(provider, wallet);
   signal?.throwIfAborted();
+  // Never send an expired paid offer, even if the tab's timer was suspended.
+  if (offerDeadline !== undefined && Date.now() >= offerDeadline * 1000) {
+    throw new Error('Name offer expired before submission.');
+  }
   const result = await post('/setup/register', {
     setup_token: setupToken,
     offer_token: offerToken,
