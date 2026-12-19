@@ -79,6 +79,7 @@ const state = {
   setupToken: null,
   setupExpires: null,
   nameOffer: null,
+  nameOfferExpires: null,
   showAccountSetup: false,
   showAccountReady: false,
   registrationReceipt: null,
@@ -898,13 +899,14 @@ function accountSetupGate() {
   const receipt = state.registrationReceipt;
   const awaitingReceipt = awaitingRegistrationReceipt();
   const setupExpired = !state.setupToken;
+  const needsNewOffer = !setupExpired && !state.nameOffer;
   return `
     <main class="auth-page">
       <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
       <section class="auth-card account-setup-card">
         ${logo()}
         <p class="eyebrow">Permanent network name</p>
-        <h1>${escapeHTML(state.candidate)}</h1>
+        <h1>${needsNewOffer ? 'Choose a new name' : escapeHTML(state.candidate)}</h1>
         <p class="auth-copy">
           Generate another name until you find one you like.
           Once locked, it is permanent and globally reserved.
@@ -917,7 +919,7 @@ function accountSetupGate() {
         <button id="generate-setup-name" class="secondary" ${setupExpired || state.authBusy ? 'disabled' : ''}>
           Generate new name
         </button>
-        <button id="lock-setup-name" ${state.authBusy ? 'disabled' : ''}>
+        <button id="lock-setup-name" ${state.authBusy || needsNewOffer ? 'disabled' : ''}>
           ${receipt?.status === 'confirmed' || state.resumePaidSetup ? 'Use account' :
             setupExpired ? 'Renew account setup' : 'Review registration fee and lock name'}
         </button>`}
@@ -1056,6 +1058,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.setupToken = null;
   state.setupExpires = null;
   state.nameOffer = null;
+  state.nameOfferExpires = null;
   state.showAccountSetup = false;
   state.showAccountReady = false;
   state.needsRegistration = false;
@@ -1114,6 +1117,14 @@ function bindProviderEvents(provider) {
   });
 }
 
+function discardExpiredName() {
+  state.nameOffer = null;
+  state.nameOfferExpires = null;
+  state.walletError = 'This name offer expired. Generate a new name to continue.';
+  scheduleSessionExpiry(state.setupExpires);
+  renderConsole();
+}
+
 function scheduleSessionExpiry(expires) {
   if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer);
 
@@ -1122,16 +1133,25 @@ function scheduleSessionExpiry(expires) {
     // A superseded or cancelled timer cannot expire the current authorization.
     if (sessionExpiryTimer !== timer) return;
     sessionExpiryTimer = null;
+    // An offer can end before the wallet's setup authorization. Never
+    // submit the expired offer or extend the original setup deadline.
+    if (state.setupToken && state.nameOffer && !registrationAttempt && !state.registrationReceipt &&
+        !state.authBusy && expires === state.nameOfferExpires && expires < state.setupExpires && Date.now() < state.setupExpires * 1000) {
+      discardExpiredName();
+      return;
+    }
     if (state.setupToken && state.registrationReceipt && !registrationAttempt) {
       authGeneration++;
       state.setupToken = null;
       state.setupExpires = null;
       state.nameOffer = null;
+      state.nameOfferExpires = null;
       state.walletError = '';
       renderConsole();
       return;
     }
-    clearSession('Session expired. Sign in again.');
+    // Expiry belongs to this tab. Provider changes and logout still reach all tabs.
+    clearSession('Session expired. Sign in again.', true, false);
   }, delay);
   sessionExpiryTimer = timer;
 }
@@ -1409,7 +1429,7 @@ async function connectNodeSession(createAccount = false) {
     // MetaMask can change the selected address while leaving the site's
     // permitted account list intact. Check both before a recovery prompt.
     if ((state.signInBeforeSetup || (createAccount && state.resumePaidSetup)) &&
-        (!await validateSessionWallet() || attempt !== authGeneration)) return;
+        (!await verifySetupWallet(attempt) || attempt !== authGeneration)) return;
     const resumeName = createAccount && state.setupToken && !state.nameOffer &&
       state.setupExpires > Math.floor(Date.now() / 1000);
     const result = resumeName
@@ -1430,7 +1450,9 @@ async function connectNodeSession(createAccount = false) {
         await revokeSetupSession(result.setupToken);
         throw Error('Gateway is not ready for this registration contract. No payment requested.');
       }
-      if (!await validateSessionWallet() || attempt !== authGeneration) {
+      if (resumeName) {
+        if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
+      } else if (!await validateSessionWallet() || attempt !== authGeneration) {
         await revokeSetupSession(result.setupToken);
         return;
       }
@@ -1443,8 +1465,12 @@ async function connectNodeSession(createAccount = false) {
       requestingName = true;
       const offer = await generateNameOffer(result.setupToken);
       requestingName = false;
-      if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) {
-        await revokeSetupSession(result.setupToken);
+      if (!await verifySetupWallet(attempt) || attempt !== authGeneration) {
+        // Never display an unverified offer. A retry can use the already
+        // authenticated setup until its original deadline.
+        if (attempt === authGeneration && state.setupToken === result.setupToken) {
+          scheduleSessionExpiry(result.setupExpires);
+        }
         return;
       }
       const now = Math.floor(Date.now() / 1000);
@@ -1453,6 +1479,7 @@ async function connectNodeSession(createAccount = false) {
       }
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
+      state.nameOfferExpires = offer.expires_at;
       state.permanentRegistration = offer.messaging_registration === 'era-permanent-v1';
       if (state.permanentRegistration && (offer.registration_accepted === true || state.resumePaidSetup)) {
         // Persist a verified enrollment before the user signs their name.
@@ -1484,6 +1511,7 @@ async function connectNodeSession(createAccount = false) {
     state.setupToken = null;
     state.setupExpires = null;
     state.nameOffer = null;
+    state.nameOfferExpires = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (supersededSetupToken) void revokeSetupSession(supersededSetupToken);
@@ -1505,7 +1533,7 @@ async function connectNodeSession(createAccount = false) {
 
   } catch (error) {
     if (attempt !== authGeneration) return;
-    if (requestingName && error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+    if (requestingName && retryNameRequest(error) && state.setupExpires > Math.floor(Date.now() / 1000)) {
       if (sessionExpiryTimer == null) scheduleSessionExpiry(state.setupExpires);
       state.walletError = 'Account creation incomplete: ' + error.message + '. Retry registration to load your name.';
       return;
@@ -1518,6 +1546,7 @@ async function connectNodeSession(createAccount = false) {
     }
     state.setupExpires = null;
     state.nameOffer = null;
+    state.nameOfferExpires = null;
     state.needsRegistration = false;
     state.showAccountSetup = false;
     if (setupToken) void revokeSetupSession(setupToken);
@@ -1563,6 +1592,24 @@ async function connectNodeSession(createAccount = false) {
   } finally {
     if (attempt === authGeneration) { state.authBusy = false; renderConsole(); }
   }
+}
+
+function retryNameRequest(error) {
+  return [408, 429, 502, 503, 504].includes(error?.status) || error?.name === 'TimeoutError';
+}
+
+// Only a successful check permits a setup action. A transient MetaMask read
+// failure leaves the controls available for a manual retry with a fresh check.
+async function verifySetupWallet(attempt) {
+  if (attempt !== authGeneration) return false;
+  const verified = await validateSessionWallet(null, { passive: true });
+  if (attempt !== authGeneration) return false;
+  if (!verified) {
+    state.walletError = 'Could not verify MetaMask right now. Check your wallet and try again.';
+    renderConsole();
+    return false;
+  }
+  return true;
 }
 
 window.addEventListener('offline', () => {
@@ -1905,22 +1952,32 @@ export function renderConsole() {
           const button = document.querySelector('#generate-setup-name');
           button.disabled = true;
           document.querySelector('#lock-setup-name').disabled = true;
-          if (!await validateSessionWallet() || attempt !== authGeneration) return;
+          if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
+          if (!state.setupToken || state.setupExpires * 1000 <= Date.now()) {
+            await clearSession('Session expired. Sign in again.', true, false);
+            return;
+          }
           const offer = await generateNameOffer(state.setupToken);
-          if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
+          if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
+          if (offer.expires_at * 1000 <= Date.now() || state.setupExpires * 1000 <= Date.now()) {
+            discardExpiredName();
+            return;
+          }
           state.candidate = offer.network_name;
           state.nameOffer = offer.offer_token;
+          state.nameOfferExpires = offer.expires_at;
+          state.walletError = '';
           scheduleSessionExpiry(Math.min(state.setupExpires, offer.expires_at));
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
           state.walletError =
             error?.message || 'Name generation failed.';
-          if (error?.status === 429 && state.setupExpires > Math.floor(Date.now() / 1000)) {
+          if (retryNameRequest(error) && state.setupExpires > Math.floor(Date.now() / 1000)) {
             renderConsole();
             return;
           }
-          await clearSession(state.walletError);
+          await clearSession(state.walletError, true, false);
         }
       });
 
@@ -1941,7 +1998,12 @@ export function renderConsole() {
         registrationAttempt = controller;
         try {
           {
-            if (!await validateSessionWallet() || attempt !== authGeneration) return;
+            if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
+            if (!nameOffer || nameOffer !== state.nameOffer || state.nameOfferExpires * 1000 <= Date.now() ||
+                state.setupExpires * 1000 <= Date.now()) {
+              discardExpiredName();
+              return;
+            }
             // Resuming a paid setup must never open the payment flow, even
             // if a wallet RPC temporarily stops reporting the registration.
             const resumeOnly = state.resumePaidSetup || ['accepted', 'confirmed', 'finalized'].includes(state.registrationReceipt?.status);
@@ -1986,6 +2048,7 @@ export function renderConsole() {
           stopRegistrationReceiptWatch();
           state.setupToken = null;
           state.nameOffer = null;
+          state.nameOfferExpires = null;
           scheduleSessionExpiry(result.session.expires);
           scheduleWalletContextCheck(result.session.token);
           renderConsole();
