@@ -73,7 +73,30 @@ export function signOnEra(provider, wallet, message, expires, signal) {
   return signWalletMessage(provider, wallet, message, expires, CHAIN_ID, signal);
 }
 
-async function signWalletMessage(provider, wallet, message, expires, chainId, signal, beforePrompt) {
+// A MetaMask prompt can finish before its read-only RPCs are available.
+// Keep the signature in this call only. Never replay the prompt or the POST.
+async function checkAfterSignature(provider, wallet, chainId, signal, paidName) {
+  if (!paidName || provider.isMetaMask !== true) return assertWalletContext(provider, wallet, chainId);
+  const checkSelection = () => {
+    signal?.throwIfAborted();
+    const selected = provider.selectedAddress;
+    if (typeof selected === 'string' && selected.toLowerCase() !== wallet.toLowerCase())
+      throw new Error('Connected wallet changed');
+  };
+  checkSelection();
+  try {
+    await assertWalletContext(provider, wallet, chainId);
+  } catch (error) {
+    if (![-32002, -32000].includes(Number(error?.code))) throw error;
+    checkSelection();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    checkSelection();
+    await assertWalletContext(provider, wallet, chainId);
+  }
+  checkSelection();
+}
+
+async function signWalletMessage(provider, wallet, message, expires, chainId, signal, beforePrompt, paidName = false) {
   // Never change the signing context after the server issues the challenge.
   const phantom = chainId === PHANTOM_SIGN_IN_CHAIN_ID;
   const payload = phantom
@@ -122,7 +145,7 @@ async function signWalletMessage(provider, wallet, message, expires, chainId, si
     signature = await provider.request({method:'personal_sign',params:[payload,wallet]});
   }
   signal?.throwIfAborted();
-  await assertWalletContext(provider, wallet, chainId);
+  await checkAfterSignature(provider, wallet, chainId, signal, paidName);
   signal?.throwIfAborted();
   if (expires !== undefined && expires <= Math.floor(Date.now()/1000))
     throw new Error('Signing challenge expired while awaiting wallet approval; request a fresh challenge');
@@ -465,7 +488,10 @@ export async function registerTesterAccount({
   const lockMessage = permanentNameMessage(
     wallet, identity, networkName, offerToken
   );
-  const walletSignature = await signOnEra(provider, wallet, lockMessage, offerDeadline, signal);
+  const paidName = offerDeadline !== undefined;
+  const walletSignature = await signWalletMessage(
+    provider, wallet, lockMessage, offerDeadline, CHAIN_ID, signal, undefined, paidName
+  );
 
   const publicKeys = await exportPublicKeys(record.keys);
   const payload = {
@@ -480,7 +506,7 @@ export async function registerTesterAccount({
     payload
   );
 
-  await assertWalletContext(provider, wallet);
+  await checkAfterSignature(provider, wallet, CHAIN_ID, signal, paidName);
   signal?.throwIfAborted();
   // Never send an expired paid offer, even if the tab's timer was suspended.
   if (offerDeadline !== undefined && Date.now() >= offerDeadline * 1000) {

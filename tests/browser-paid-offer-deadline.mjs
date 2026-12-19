@@ -119,11 +119,30 @@ async function run(browser, scenario) {
         switch (method) {
           case 'wallet_requestPermissions': return [{ parentCapability: 'eth_accounts' }];
           case 'eth_chainId':
+            if(window.afterName==='busy-chain'){
+              window.afterName=null;
+              window.injected=true;
+              throw Object.assign(Error('Wallet busy'),{code:-32000});
+            }
             if (window.disconnectedChain) throw Object.assign(Error('Network disconnected'), { code: 4901 });
             return '0x144';
           case 'eth_requestAccounts': return [window.currentAccount];
           case 'eth_accounts':
             window.accountReads++;
+            if(window.afterName && --window.untilBusy===0){
+              const sc=window.afterName;
+              window.injected=true;
+              window.afterName=null;
+              if(sc==='busy-twice')window.repeat=true;
+              if(sc==='busy-disconnect'||sc==='busy-change'||sc==='busy-chain-change'){
+                setTimeout(()=>{
+                  const event=sc==='busy-disconnect'?'disconnect':sc==='busy-change'?'accountsChanged':'chainChanged';
+                  window.handlers[event].forEach(cb=>cb(event==='accountsChanged'?[window.other,address]:event==='chainChanged'?'0x1':{}));
+                },50);
+              }
+              throw Object.assign(Error('Wallet busy'),{code:-32002});
+            }
+            if(window.repeat)throw Object.assign(Error('Still busy'),{code:-32002});
             if (window.transientFailure) {
               window.readFailures++;
               throw Error('Provider temporarily unavailable');
@@ -138,6 +157,10 @@ async function run(browser, scenario) {
             }
             const signature=await window.signFixture(...params);
             window.dispatchEvent(new Event('focus'));
+            if(window.fault && params[0].includes('Permanent Account Name Request')){
+              window.afterName=window.fault;
+              window.untilBusy=window.fault==='busy-submit'?2:1;
+            }
             return signature;
           }
           case 'eth_getBalance': return '0x0';
@@ -285,6 +308,8 @@ async function run(browser, scenario) {
     };
     await unchanged('regeneration');
     await page.evaluate(sc=>{window.hold=sc!=='posted';window.cancel=sc.startsWith('cancel')},scenario);
+    const busy=scenario.startsWith('busy-');
+    if(busy)await page.evaluate(({scenario,other})=>{window.fault=scenario;window.other=other;},{scenario,other});
     await use.click();
     if(scenario!=='posted') await page.waitForFunction(()=>window.prompted);
     if(timed) {
@@ -311,6 +336,23 @@ async function run(browser, scenario) {
       assert.equal(signatures.filter(x=>x==='setup').length,1);
       assert.equal(signatures.filter(x=>x==='name').length,scenario.startsWith('cancel')?0:1);
     };
+    if(busy){
+      assert.ok(await page.evaluate(()=>window.injected));
+      if(baseline||scenario==='busy-twice'){
+        await safety();
+        assert.ok(await choice.isVisible());
+        assert.ok(await use.isEnabled());
+        console.log(baseline?'REPRO':'PASS',scenario,'signed name retained at chooser without submission');
+        return;
+      }
+      if(['busy-change','busy-disconnect','busy-chain-change'].includes(scenario)){
+        await safety();
+        assert.ok(await picker.isVisible());
+        assert.ok(actions.includes('/setup/logout'));
+        console.log('PASS',scenario,'invalidated during read retry without submission');
+        return;
+      }
+    }
     if(['setup','change','chain','disconnect'].includes(scenario)|| (baseline&&timed&&scenario!=='posted')){
       await safety();
       assert.ok(await picker.isVisible());
@@ -355,7 +397,7 @@ async function run(browser, scenario) {
     assert.equal(await saved(), null);
     assert.equal(await page.evaluate(() => window.payments),0);
     assert.deepEqual(errors, []);
-    console.log('PASS submitted before offer deadline and confirmed after deadline, Account ready, no duplicates');
+    console.log('PASS',scenario,'Account ready with one name signature and one submission, no payments');
   } catch (err) {
     console.error('Failure',scenario,actions,signatures,errors);
     throw err;
@@ -367,7 +409,7 @@ try {
   const engine = process.env.BROWSER || 'chromium';
   const browser = await ({chromium,firefox,webkit}[engine]).launch();
   try {
-    const cases = ['offer','posted','cancel-expired','cancel','setup','change','chain','disconnect'];
+    const cases = ['busy-account','busy-chain','busy-submit','busy-twice','busy-change','busy-chain-change','busy-disconnect','offer','posted','cancel-expired','cancel','setup','change','chain','disconnect'];
     for (const scenario of process.argv.length > 3 ? process.argv.slice(3) : cases) {
       assert.ok(cases.includes(scenario));
       await run(browser, scenario);
