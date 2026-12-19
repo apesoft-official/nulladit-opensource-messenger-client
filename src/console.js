@@ -1653,6 +1653,10 @@ async function connectNodeSession(createAccount = false) {
 
   } catch (error) {
     if (attempt !== authGeneration) return;
+    if ([4100, 4900, 4901].includes(Number(error?.code))) {
+      await clearSession('Active wallet could not be verified. Sign in again.');
+      return;
+    }
     if (recovering) {
       state.walletError = error?.code === 4001 ? 'Sign-in cancelled. You can check this name again.' :
         'Could not confirm this name. Try again later or return to sign-in with the same wallet. Do not pay again.';
@@ -2199,6 +2203,10 @@ export function renderConsole() {
           renderConsole();
         } catch (error) {
           if (attempt !== authGeneration) return;
+          if ([4100, 4900, 4901].includes(Number(error?.code))) {
+            await clearSession('Active wallet could not be verified. Sign in again.');
+            return;
+          }
           if (resumePaidSetup && Date.now() >= setupExpires * 1000) {
             await clearSession('Session expired. Sign in again.', true, false);
             return;

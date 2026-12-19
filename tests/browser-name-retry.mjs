@@ -78,7 +78,7 @@ async function run(browser, scenario) {
                 this.accounts=[alt];this.selectedAddress=alt;this.events.accountsChanged(this.accounts);
               },30);
               if(scenario==='after-2-disconnect')setTimeout(()=>this.events.disconnect(),30);
-              if(scenario==='after-2-denied')throw Object.assign(Error('Access denied'),{code:4100});
+              if(scenario.endsWith('-denied'))throw Object.assign(Error('Access denied'),{code:4100});
               throw Object.assign(Error('Wallet temporarily busy'),{code:-32002});
             }
             if(this.failCode) {const code=this.failCode; this.failCode=null; throw Object.assign(Error('Wallet temporarily unavailable'),{code});}
@@ -219,7 +219,7 @@ async function run(browser, scenario) {
     };
     if(scenario.startsWith('after-')||scenario==='receipt'){
       await page.waitForFunction(()=>window.ethereum.faulted);
-      if(scenario.startsWith('after-2-')){
+      if(scenario.startsWith('after-2-') || scenario==='after-1-denied'){
         await signOut.waitFor();
         assert.equal(offers,0);
       }else{
@@ -320,7 +320,7 @@ async function run(browser, scenario) {
 const browser=await ({chromium,firefox,webkit}[process.env.BROWSER||'chromium']).launch();
 try{
  const cases=process.argv.slice(2);
- const runs=cases.length?cases:['late-first','late-next','first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-2-denied'];
+ const runs=cases.length?cases:['late-first','late-next','first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-1-denied','after-2-denied'];
  let failures=0;
  for(let i=0;i<runs.length;i+=3)for(const item of await Promise.allSettled(runs.slice(i,i+3).map(s=>run(browser,s))))if(item.status==='rejected')failures++;
  console.log('Results',runs.length-failures,'passed,',failures,'failed');
