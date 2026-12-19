@@ -33,7 +33,7 @@ test('packaged Aurora sessions require the selected gateway, live wallet and mut
   assert.equal(calls,0);
   state.session='synthetic';
   adapter.verify=async()=>{};
-  assert.equal(await api.auroraContacts(state,state.session),1);
+  assert.deepEqual(await api.auroraContacts(state,state.session),{roster:1,profile:null});
   const host={dataset:{ordinaryContact:peer},replaceChildren(){}};
   globalThis.document={querySelector:()=>host,createElement:()=>({isConnected:true,remove(){}})};
   api.attachAurora(state,async()=>true);
@@ -55,7 +55,7 @@ test('packaged Aurora sessions require the selected gateway, live wallet and mut
   assert.equal(mounted.signal.aborted,true);
 });
 
-test('sign-out cancels Aurora roster reads and a late result cannot repopulate Messages', async t => {
+async function snapshotFixture(t) {
   const dir = await mkdtemp(join(tmpdir(),'aurora-logout-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   await writeFile(join(dir,'package.json'),'{"type":"module"}');
@@ -69,10 +69,17 @@ test('sign-out cancels Aurora roster reads and a late result cannot repopulate M
   await writeFile(join(dir,'wallet-message.js'),'export const bindWalletComposer=null,walletComposer=null;');
   await writeFile(join(dir,'chat-history.js'),'export const chatHistoryTransfer=null;');
   const provider = (await import(pathToFileURL(join(dir,'aurora-provider.js')))).default;
-  const {loadAccountSnapshot,resetAccountReads} = await import(pathToFileURL(join(dir,'account-snapshot.js')));
-  const started = Promise.withResolvers(), reply = Promise.withResolvers();
-  Object.assign(provider,adapter,{contacts(token,signal){started.resolve(signal);return reply.promise;}});
+  const api = await import(pathToFileURL(join(dir,'account-snapshot.js')));
+  Object.assign(provider,adapter);
   const state = {session:'fixture',sessionWallet:'wallet',identity:'alice',sessionExpires:Date.now()/1000+60};
+  const render = () => api.accountSnapshotView(state,String);
+  return {provider,state,render,...api};
+}
+
+test('sign-out cancels Aurora roster reads and a late result cannot repopulate Messages', async t => {
+  const {provider,state,loadAccountSnapshot,resetAccountReads} = await snapshotFixture(t);
+  const started = Promise.withResolvers(), reply = Promise.withResolvers();
+  provider.contacts = (token,signal) => {started.resolve(signal);return reply.promise;};
   const read = loadAccountSnapshot(state);
   assert.equal(loadAccountSnapshot(state),read);
   const signal = await started.promise;
@@ -82,4 +89,63 @@ test('sign-out cancels Aurora roster reads and a late result cannot repopulate M
   reply.resolve({identity:'alice',contacts:[{identity:'bob',mutual:true}]});
   assert.equal(await read,false);
   assert.equal(state.accountSnapshot,null);
+});
+
+const verified = {
+  release:'ab12cde'+'0'.repeat(33),receiptFingerprint:'f'.repeat(64),
+  profile:{id:'nulladit-ordinary-mlkem768-x25519-signal-spqr-v1',
+    handshake_classical:'X25519',handshake_post_quantum:'ML-KEM-768',
+    continuous_classical:'X25519-Double-Ratchet',continuous_post_quantum:'SPQR-v1-ML-KEM-768',
+    production_approved:true},
+};
+const roster = {identity:'alice',contacts:[{identity:'bob',mutual:true}]};
+
+test('only the verified gateway result describes encryption before device authorization', async t => {
+  const {provider,state,render,loadAccountSnapshot,resetAccountReads} = await snapshotFixture(t);
+  provider.verify = async () => verified;
+  provider.contacts = async () => ({...roster,profile:{id:'ignore-me'}});
+  const pending = loadAccountSnapshot(state);
+  assert.match(render(),/Checking the gateway/);
+  await pending;
+  const html = render();
+  for (const phrase of ['Gateway profile verified at last refresh','ab12cde','X25519 + ML-KEM-768',
+    'X25519 Double Ratchet','SPQR v1','WebAuthn PRF','HKDF-SHA-256','AES-256-GCM',
+    'NULLADIT Device Authorization','Ed25519 public key','No payment or gas fee']) {
+    assert.ok(html.includes(phrase) && html.indexOf(phrase)<html.indexOf('data-ordinary-contact'), phrase);
+  }
+  assert.doesNotMatch(html,/ignore-me|f{64}|Kyber1024|ab12cde0/);
+  resetAccountReads(state);
+  assert.doesNotMatch(render(),/Gateway profile verified|ML-KEM|data-ordinary-contact/);
+});
+
+test('incomplete, unrecognized and test profiles never claim verified production encryption', async t => {
+  const {provider,state,render,loadAccountSnapshot} = await snapshotFixture(t);
+  provider.contacts = async () => ({...roster,...verified});
+  for (const config of [undefined,{}, {...verified,release:'<script>'}, {...verified,receiptFingerprint:''},
+    ...Object.keys(verified.profile).map(key=>({...verified,profile:{...verified.profile,[key]:'wrong'}}))]) {
+    provider.verify = async () => config;
+    await loadAccountSnapshot(state);
+    assert.match(render(),/Encryption profile unconfirmed/);
+    assert.doesNotMatch(render(),/Gateway profile verified|ML-KEM|<script>/);
+  }
+  provider.verify = async () => ({...verified,profile:{...verified.profile,production_approved:false}});
+  await loadAccountSnapshot(state);
+  assert.match(render(),/Testing only/);
+  assert.doesNotMatch(render(),/Gateway profile verified/);
+});
+
+test('failed refresh clears the profile and action, and a withdrawn selection cannot strand the next chat', async t => {
+  const {provider,state,render,loadAccountSnapshot} = await snapshotFixture(t);
+  provider.verify = async () => verified;
+  provider.contacts = async () => ({identity:'alice',contacts:[...roster.contacts,{identity:'jane',mutual:true}]});
+  await loadAccountSnapshot(state);
+  state.accountSnapshot.selected='jane';
+  provider.contacts = async () => roster;
+  await loadAccountSnapshot(state);
+  assert.equal(state.accountSnapshot.selected,undefined);
+  assert.match(render(),/data-ordinary-contact="bob"/);
+  provider.verify = async () => {throw Error('Unexpected gateway identity');};
+  await loadAccountSnapshot(state);
+  assert.match(render(),/Messaging unavailable/);
+  assert.doesNotMatch(render(),/verified at last refresh|ML-KEM|data-ordinary-contact/);
 });

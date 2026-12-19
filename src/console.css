@@ -819,7 +819,7 @@ button.secondary { background: var(--null-paper); color: var(--null-navy); }
 .status-pill.danger { background: #ffe3df; color: #8b1c14; }
 .status-pill.neutral { background: #e8edf2; color: #36475a; }
 .contact { background: #e9f3f7; border: 2px solid var(--null-blue); }
-.contact:hover:not(:disabled), .contact.active {
+.contact:hover:not(:disabled), .contact.active, .contact[aria-pressed="true"] {
   background: #dff4ef; border-color: var(--null-teal); box-shadow: inset 4px 0 0 var(--null-red);
 }
 .chat-head, .composer, .top-strip { border-color: var(--null-teal); }
@@ -1229,6 +1229,40 @@ body:has(.auth-page) {
 .aurora-session :is(input, textarea, button, select) { max-width: 100%; }
 .aurora-session :is(label, output, textarea, code) { display: block; margin-block: 8px; }
 .aurora-session textarea { width: 100%; min-height: 5rem; }
+.aurora-heading h2 { border: 0; background: none; }
+.aurora-notice, .aurora-unlock, .aurora-wait { text-align: left; overflow-wrap: anywhere; line-height: 1.45; }
+.aurora-notice { margin: 1rem; }
+.aurora-unlock { max-width: 40rem; margin: 4px 4px 1rem; }
+.aurora-profile { display: block; color: #155e55; font: 600 .86rem/1.45 ui-monospace, monospace; }
+.aurora-unlock dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 18px;
+  margin: .75rem 0 1rem;
+  padding: .75rem 1rem;
+  border-left: 4px solid var(--null-teal);
+  background: #edf6f3;
+}
+.aurora-unlock dt { font-weight: bold; }
+.aurora-unlock dd { margin: 0; }
+.aurora-unlock dd span { display: inline-block; max-width: 100%; }
+.aurora-unlock p, .aurora-wait, .aurora-notice { text-indent: 0; }
+.aurora-unlock p, .aurora-wait { margin: .55rem 0; }
+.aurora-wait { color: var(--null-blue); }
+.aurora-session button { min-height: 44px; overflow-wrap: anywhere; }
+.aurora-session output:not(:empty) { font-weight: bold; color: var(--null-blue); }
+.aurora-wait, .aurora-session:has(input, form) .aurora-unlock { display: none; }
+.aurora-session:has(button:disabled):not(:has(input, form, output:not(:empty))) .aurora-wait { display: block; }
+@container (max-width: 850px) {
+  .aurora-unlock dl { grid-template-columns: minmax(0, 1fr); gap: 0; padding: .6rem .8rem; }
+  .aurora-unlock dt:not(:first-child) { margin-top: .5rem; }
+}
+@container conversation (max-height: 620px) {
+  .aurora-unlock { margin: 0 0 .5rem; line-height: 1.3; }
+  .aurora-unlock dl { margin-block: .5rem; padding-block: .4rem; }
+  .aurora-unlock dt:not(:first-child) { margin-top: .25rem; }
+  .aurora-profile { font-size: .8rem; }
+}
 .node-card .node-security { margin: .8rem 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--null-teal); }
 .node-card .node-security h5 { margin: 0 0 .3rem; font-size: 1em; }
 .node-card .node-security dl { margin: .4rem 0; }

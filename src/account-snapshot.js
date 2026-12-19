@@ -135,15 +135,15 @@ export function loadAccountSnapshot(state) {
     try {
       if (usesAurora) {
         const wallet = state.sessionWallet;
-        const result = await auroraContacts(state, session.token, session.controller.signal);
+        const {roster: result, profile} = await auroraContacts(state, session.token, session.controller.signal);
         if (!current(state, session)) return false;
         if (!wallet || wallet !== state.sessionWallet || result?.identity !== session.identity ||
             !Array.isArray(result.contacts) || result.contacts.some(c => !c || c.mutual !== true ||
               typeof c.identity !== 'string' || !/^[a-z0-9_-]{3,32}$/.test(c.identity) || c.identity === session.identity)) {
           throw Error('Invalid Aurora contact roster');
         }
-        state.accountSnapshot = {token: session.token, selected: state.accountSnapshot?.selected,
-          contacts: result.contacts, encryptedMessages: []};
+        const selected = result.contacts.find(c => c.identity === state.accountSnapshot?.selected)?.identity;
+        state.accountSnapshot = {token: session.token, selected, profile, contacts: result.contacts, encryptedMessages: []};
         return true;
       }
       // Respect the shared Contacts cooldown before starting an inbox request.
@@ -190,7 +190,7 @@ export function accountSnapshotView(state, esc) {
       ${unavailable ? `<p>${unavailable}</p>` : ''}
       <button id="refresh-account-snapshot" ${state.accountSnapshotBusy ? 'disabled' : ''}>${usesAurora ? 'Refresh contacts' : 'Refresh inbox'}</button>
     </aside>
-    ${usesAurora ? auroraPanel(selected, esc) : `<section class="chat-panel">
+    ${usesAurora ? auroraPanel(selected, esc, snapshot?.profile, state.accountSnapshotBusy, state.accountSnapshotError) : `<section class="chat-panel">
       <header class="chat-head">
         <h2 data-chat-peer="${esc(selected || '')}">${esc(selected || 'Conversations')}</h2>
         ${composer ? `<div class="send-options">${chatHistoryTransfer}${keyInfo}</div>` : chatHistoryTransfer}

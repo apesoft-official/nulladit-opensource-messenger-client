@@ -14,7 +14,10 @@ module at src/aurora-provider.js exports a default object with these members.
 - `origin` is the exact HTTPS origin approved for the gateway.
 - `verify()` must check the advertised release, cryptographic profile, receipt
   key and deployment mode against the package before contact lookup. Reject
-  on any mismatch. Public readiness checks convey no authority.
+  on any mismatch. Public readiness checks convey no authority. To display
+  the unlock explanation, return the verified `profile`, `release` and
+  `receiptFingerprint`. Only a recognized profile can populate the technical
+  terms. A test configuration must set `production_approved` to false.
 - `contacts(session)` returns the authenticated identity and a contacts array
   of mutually approved peers with identity and mutual fields.
 - `mount(panel, binding, signal)` synchronously attaches a device unlock
@@ -28,6 +31,22 @@ module at src/aurora-provider.js exports a default object with these members.
 The provider must be packaged locally with the web app and reviewed before
 distribution. Never give a third-party script access to the session. The
 public staging preflight alone cannot supply a provider.
+
+## What the unlock screen confirms
+
+The panel describes the gateway at the last successful contact refresh.
+The provider checks the gateway again when the user unlocks the device.
+Contact verification and the protection of any individual message are
+separate checks. A failed refresh clears the previous profile and panel.
+
+For the supported hybrid profile, show X25519 and ML-KEM-768 for key
+exchange and X25519 Double Ratchet and SPQR v1 for key updates. The
+device uses WebAuthn PRF, HKDF-SHA-256 and AES-256-GCM for local protection.
+The wallet authorizes a new Ed25519 device key during enrollment. The
+display changes neither the signed message nor any permissions. A returning
+device uses its passkey after sign-in. Only the mode and a short public
+release identifier are retained for the disclosure in the session snapshot.
+It adds no network requests, storage, telemetry or personal information.
 
 ## Privacy and testing
 
