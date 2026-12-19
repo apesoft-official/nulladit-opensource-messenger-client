@@ -39,7 +39,7 @@ function challenge(kind, wallet) {
   ].join('\n') };
 }
 
-async function run(browser) {
+async function run(browser, disconnectChain) {
   const wallet = Wallet.createRandom(), address = wallet.address;
   const key = ['nulladit-registration', 324, registrar, address.toLowerCase()].join(':');
   const hash = '0x' + fresh(), setup = fresh(), offer = fresh();
@@ -68,7 +68,9 @@ async function run(browser) {
       async request({ method, params }) {
         switch (method) {
           case 'wallet_requestPermissions': return [{ parentCapability: 'eth_accounts' }];
-          case 'eth_chainId': return '0x144';
+          case 'eth_chainId':
+            if (window.disconnectedChain) throw Object.assign(Error('Network disconnected'), { code: 4901 });
+            return '0x144';
           case 'eth_requestAccounts': return [window.currentAccount];
           case 'eth_accounts':
             window.accountReads++;
@@ -200,10 +202,11 @@ async function run(browser) {
     await unchanged('wallet recheck and polling');
     await Promise.all([
       page.waitForRequest(req => new URL(req.url()).pathname === '/setup/logout'),
-      page.evaluate(() => {
-        window.currentAccount = '0x' + '2'.repeat(40);
+      page.evaluate(disconnectChain => {
+        if (disconnectChain) window.disconnectedChain = true;
+        else window.currentAccount = '0x' + '2'.repeat(40);
         window.dispatchEvent(new Event('focus'));
-      }),
+      }, disconnectChain),
     ]);
     await page.locator('#connect-and-authenticate').waitFor();
     assert.equal(await choice.count(), 0);
@@ -212,9 +215,9 @@ async function run(browser) {
     assert.equal(await saved(), hash);
     assert.equal(await page.evaluate(() => window.payments), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS changed wallet invalidated setup on focus');
+    console.log('PASS', disconnectChain ? 'chain disconnection' : 'changed wallet', 'invalidated setup on focus');
   } finally { await page.close(); }
 }
 
 const browser = await ({ chromium, firefox, webkit }[process.env.NULLADIT_TEST_BROWSER || 'chromium']).launch();
-try { await run(browser); } finally { await browser.close(); }
+try { await run(browser, false); await run(browser, true); } finally { await browser.close(); }
