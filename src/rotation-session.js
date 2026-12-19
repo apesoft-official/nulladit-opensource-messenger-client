@@ -14,17 +14,25 @@ export function mountRotationSession({root,state,validate,onRotated,provider,ori
     state.sessionExpires*1000>Date.now() && provider.origin===origin;
   if (!current()) return false;
   const isActive=async()=>current() && await validate(session)===true && current();
-  async function enroll(address,prompt,expires) {
-    if (address!==wallet || !await isActive()) throw Error('Wallet session changed');
-    const signature=await signWallet({walletProvider,wallet,prompt,expires,signal});
-    if (!await isActive()) throw Error('Wallet session changed');
+  // Ending one approval must not end the whole session. Either cancellation
+  // stops a pending signer, including one waiting on wallet validation.
+  async function sign(attempt,invoke) {
+    const stopSigning=attempt ? AbortSignal.any([signal,attempt]) : signal;
+    const active=async()=>!stopSigning.aborted && await isActive() && !stopSigning.aborted;
+    if (!await active()) throw Error('Wallet session changed');
+    stopSigning.throwIfAborted();
+    const signature=await invoke(stopSigning,active);
+    if (!await active()) throw Error('Wallet session changed');
+    stopSigning.throwIfAborted();
     return signature;
   }
-  async function localFactor(request) {
-    if (!await isActive()) throw Error('Wallet session changed');
-    const signature=await signFactor({...request,identity,isActive,signal});
-    if (!await isActive()) throw Error('Wallet session changed');
-    return signature;
+  async function enroll(address,prompt,expires,attempt) {
+    if (address!==wallet) throw Error('Wallet session changed');
+    return sign(attempt,stopSigning=>signWallet({walletProvider,wallet,prompt,expires,signal:stopSigning}));
+  }
+  function localFactor(request) {
+    return sign(request.signal,(stopSigning,active)=>
+      signFactor({...request,identity,isActive:active,signal:stopSigning}));
   }
   try {
     provider.mountRotation(root,{identity,wallet,session,isActive,enroll,signFactor:localFactor,

@@ -67,3 +67,41 @@ test('provider failure clears and aborts only the rotation panel',()=>{
   assert.equal(f.stop.signal.aborted,true);
   assert.deepEqual(f.root.children,[]);
 });
+
+for (const kind of ['wallet','factor']) {
+  const start=(f,signal)=>kind==='wallet'
+    ? f.calls.options.enroll(f.state.sessionWallet,'off-chain prompt',123,signal)
+    : f.calls.options.signFactor({signal});
+  test('cancel during validation prevents a late '+kind+' prompt',async()=>{
+    const f=fixture(), attempt=new AbortController();
+    const gate=Promise.withResolvers();
+    f.input.validate=()=>gate.promise;
+    mountRotationSession(f.input);
+    const work=start(f,attempt.signal);
+    attempt.abort();
+    gate.resolve(true);
+    await assert.rejects(work);
+    assert.equal(f.calls[kind],0);
+    assert.equal(await f.calls.options.isActive(),true);
+    await start(f,new AbortController().signal);
+    assert.equal(f.calls[kind],1);
+  });
+  test('cancel in the '+kind+' prompt reaches the signer and discards its reply',async()=>{
+    for (const endSession of [false,true]) {
+      const f=fixture(), attempt=new AbortController();
+      const entered=Promise.withResolvers(), gate=Promise.withResolvers();
+      f.input[kind==='wallet'?'signWallet':'signFactor']=({signal})=>{
+        entered.resolve(signal);
+        return gate.promise;
+      };
+      mountRotationSession(f.input);
+      const work=start(f,attempt.signal);
+      const signal=await entered.promise;
+      (endSession?f.stop:attempt).abort();
+      gate.resolve('late signature');
+      await assert.rejects(work);
+      assert.equal(signal.aborted,true);
+      assert.equal(await f.calls.options.isActive(),!endSession);
+    }
+  });
+}
