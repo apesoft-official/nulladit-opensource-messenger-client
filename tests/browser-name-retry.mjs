@@ -59,7 +59,7 @@ async function run(browser, scenario) {
     else throw Error('Unexpected signature');
     return wallet.signMessage(message);
   });
-  await page.addInitScript(({ key, hash, address, registrar }) => {
+  await page.addInitScript(({ key, hash, address, registrar, scenario, alt }) => {
     localStorage.setItem(key, hash);
     window.payments = 0;
     window.ethereum = {
@@ -71,10 +71,24 @@ async function run(browser, scenario) {
           case 'eth_chainId': return this.chain;
           case 'eth_accounts': case 'eth_requestAccounts': {
             this.reads++;
+            if(this.failOnRead && --this.failOnRead===0){
+              this.faulted=true;
+              if(scenario==='after-2-chain') this.chain='0x1';
+              if(scenario==='after-2-change') setTimeout(()=>{
+                this.accounts=[alt];this.selectedAddress=alt;this.events.accountsChanged(this.accounts);
+              },30);
+              if(scenario==='after-2-disconnect')setTimeout(()=>this.events.disconnect(),30);
+              if(scenario==='after-2-denied')throw Object.assign(Error('Access denied'),{code:4100});
+              throw Object.assign(Error('Wallet temporarily busy'),{code:-32002});
+            }
             if(this.failCode) {const code=this.failCode; this.failCode=null; throw Object.assign(Error('Wallet temporarily unavailable'),{code});}
             return this.accounts;
           }
-          case 'personal_sign': return window.signFixture(...params);
+          case 'personal_sign': {
+            const result=await window.signFixture(...params);
+            if(scenario==='receipt' && params[0].includes('View saved registration'))this.failOnRead=1;
+            return result;
+          }
           case 'eth_getBalance': return '0x0';
           case 'eth_getTransactionReceipt':
             if (params[0] !== hash) throw Error('Unrecognized receipt');
@@ -90,7 +104,7 @@ async function run(browser, scenario) {
         throw Error('Unexpected wallet method');
       },
     };
-  }, { key, hash, address, registrar });
+  }, { key, hash, address, registrar, scenario, alt });
 
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname;
@@ -117,6 +131,7 @@ async function run(browser, scenario) {
         case '/setup/authenticate':
           assert.equal(body.nonce, setupChallenge.nonce);
           assert.equal(verifyMessage(setupChallenge.message, body.signature), address);
+          if(scenario.startsWith('after-'))await page.evaluate(n=>window.ethereum.failOnRead=n,Number(scenario.split('-')[1]));
           return reply({ token: setup, wallet: address, expires:scenario==='setup-expiry'?Math.floor(Date.now()/1000)+4:expires, messaging_registrar: registrar });
         case '/setup/name':
           if(body.registration_only){
@@ -124,7 +139,7 @@ async function run(browser, scenario) {
             return reply({wallet:address,registrar,messaging_registration:'era-permanent-v1',accepted:true});
           }
           assert.deepEqual(body,{token:setup});
-          if(unavailable){unavailable=false;return reply({error:'REGISTRATION_CHECK_UNAVAILABLE'},503);}
+          if(unavailable){unavailable=false;if(['lost','first-lost'].includes(scenario))return route.abort('connectionreset');return reply({error:'REGISTRATION_CHECK_UNAVAILABLE'},503);}
           if(rejectName)return reject();
           offers++;
           return reply({offer_token:fresh(),network_name:'Maple Lake '+(500+offers),expires_at:scenario==='offer-expiry'&&offers===1?Math.floor(Date.now()/1000)+4:expires,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
@@ -172,9 +187,9 @@ async function run(browser, scenario) {
       assert.equal(await saved(),hash);
       assert.equal(actions.includes('/setup/challenge'),false);
     }
-    if(scenario==='first-503')unavailable=true;
+    if(['first-503','first-lost'].includes(scenario))unavailable=true;
     await finish.click();
-    if(scenario==='first-503'){
+    if(['first-503','first-lost'].includes(scenario)){
       await page.getByText(/Account creation incomplete/).first().waitFor();
       assert.deepEqual(signatures,['receipt','setup']);
       assert.equal(await saved(),hash);
@@ -197,6 +212,21 @@ async function run(browser, scenario) {
       assert.equal(actions.includes('/setup/register'),false);
       assert.equal(actions.filter(x=>x==='/setup/challenge').length,1);
     };
+    if(scenario.startsWith('after-')||scenario==='receipt'){
+      await page.waitForFunction(()=>window.ethereum.faulted);
+      if(scenario.startsWith('after-2-')){
+        await signOut.waitFor();
+        assert.equal(offers,0);
+      }else{
+        await name.waitFor();
+        await checkName();
+        assert.equal(offers,1);
+        assert.equal(actions.includes('/setup/logout'),false);
+      }
+      await checkSafety();
+      console.log('PASS',scenario,'receipt preserved, no extra signature or payment');
+      return;
+    }
     await name.waitFor();
     await checkName();
     const proceed=async()=>{
@@ -204,7 +234,7 @@ async function run(browser, scenario) {
       await page.getByRole('heading',{name:'Maple Lake 502'}).waitFor();
       await checkName('Maple Lake 502');
     };
-    if(['finish-error','first-503'].includes(scenario)){
+    if(['finish-error','first-503','first-lost'].includes(scenario)){
       await proceed();
     }else if(['first-profile','second-profile'].includes(scenario)){
       const reads=await page.evaluate(()=>window.ethereum.reads);
@@ -236,8 +266,8 @@ async function run(browser, scenario) {
       }else{
         assert.ok(await signOut.isVisible(),'true setup expiry must invalidate access');
       }
-    }else if(scenario==='gateway' ||scenario==='denied'){
-      unavailable=scenario==='gateway';rejectName=!unavailable;
+    }else if(scenario==='gateway'||scenario==='lost'||scenario==='denied'){
+      unavailable=scenario!=='denied';rejectName=!unavailable;
       await generate.click();
       await page.waitForFunction(()=>!document.querySelector('#generate-setup-name')||!document.querySelector('#generate-setup-name').disabled);
       if(rejectName){
@@ -269,7 +299,7 @@ async function run(browser, scenario) {
 const browser=await ({chromium,firefox,webkit}[process.env.BROWSER||'chromium']).launch();
 try{
  const cases=process.argv.slice(2);
- const runs=cases.length?cases:['first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901','finish-error','first-503'];
+ const runs=cases.length?cases:['first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-2-denied'];
  let failures=0;
  for(let i=0;i<runs.length;i+=3)for(const item of await Promise.allSettled(runs.slice(i,i+3).map(s=>run(browser,s))))if(item.status==='rejected')failures++;
  console.log('Results',runs.length-failures,'passed,',failures,'failed');

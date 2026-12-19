@@ -166,7 +166,12 @@ async function post(path, body) {
     cache: 'no-store',
     credentials: 'include',
     redirect: 'error',
-        signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(15000),
+  }).catch(error => {
+    if (path === '/setup/name' && error?.name === 'TypeError') {
+      throw Object.assign(new Error('Name service unreachable. Check your connection and try again.'), {code: 'NAME_SERVICE_UNREACHABLE'});
+    }
+    throw error;
   });
 
   if (isAuthRequest && response.status === 429) {
@@ -328,7 +333,17 @@ async function authenticateSetupWallet(provider, wallet, setupCurrent) {
   }
 
   try {
-    await assertWalletContext(provider, wallet);
+    // MetaMask can still be closing its approval window. Repeat only
+    // read-only checks, never the signature or the setup request.
+    try {
+      await assertWalletContext(provider, wallet);
+    } catch (error) {
+      if (provider.isMetaMask !== true || ![-32002, -32000].includes(Number(error?.code))) throw error;
+      await new Promise(resolve => setTimeout(resolve, 200));
+      checkAttempt();
+      if (result.expires <= Math.floor(Date.now() / 1000)) throw error;
+      await assertWalletContext(provider, wallet);
+    }
     if (result.expires <= Math.floor(Date.now() / 1000))
       throw new Error('Account-setup session expired while finalizing authentication');
   } catch (error) {

@@ -1184,7 +1184,7 @@ function scheduleSessionExpiry(expires) {
   sessionExpiryTimer = timer;
 }
 
-async function validateSessionWallet(token = state.session, { passive = false } = {}) {
+async function validateSessionWallet(token = state.session, { passive = false, retrySetupRead = false } = {}) {
   if (state.session !== token || !state.wallet) return false;
   const wallet = token ? state.sessionWallet : state.wallet;
   const provider = state.walletProvider;
@@ -1197,17 +1197,28 @@ async function validateSessionWallet(token = state.session, { passive = false } 
   }
 
   try {
-    const [accounts, chainHex] = await Promise.all([
-      provider.request({ method: 'eth_accounts' }),
-      provider.request({ method: 'eth_chainId' }),
-    ]);
+    const busy = Symbol('pending wallet read');
+    const read = async method => {
+      try { return await provider.request({ method }); }
+      catch (error) {
+        if (retrySetupRead && !token && state.walletKind === 'metamask' &&
+            [-32002, -32000].includes(Number(error?.code))) return busy;
+        throw error;
+      }
+    };
+    const [accounts, chainHex] = await Promise.all([read('eth_accounts'), read('eth_chainId')]);
     if (!stillCurrent()) return false;
     const selectedAddress = state.walletKind === 'metamask' ? provider.selectedAddress : undefined;
-    if (accounts?.[0]?.toLowerCase() !== wallet.toLowerCase() ||
+    if ((accounts !== busy && accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) ||
         (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) ||
-        Number(chainHex) !== (state.walletKind === 'phantom' ? PHANTOM_SIGN_IN_CHAIN_ID : 324)) {
+        (chainHex !== busy && Number(chainHex) !== (state.walletKind === 'phantom' ? PHANTOM_SIGN_IN_CHAIN_ID : 324))) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
       return false;
+    }
+    if (accounts === busy || chainHex === busy) {
+      // Repeat the pair once. Never repeat a signature or a state-changing call.
+      await new Promise(resolve => setTimeout(resolve, 200));
+      return stillCurrent() && validateSessionWallet(token, { passive });
     }
     return true;
   } catch (error) {
@@ -1327,9 +1338,9 @@ async function connectBrowserWallet() {
     if (attempt !== authGeneration) return;
     const savedHash = savedRegistrationHash(wallet);
     if (savedHash) {
-      if (!await validateSessionWallet() || attempt !== authGeneration) return;
+      if (!await validateSessionWallet(null, {retrySetupRead: true}) || attempt !== authGeneration) return;
       await verifySavedRegistrationWallet(provider, wallet);
-      if (attempt !== authGeneration || !await validateSessionWallet() || attempt !== authGeneration) return;
+      if (attempt !== authGeneration || !await validateSessionWallet(null, {retrySetupRead: true}) || attempt !== authGeneration) return;
       watchRegistrationReceipt(savedHash);
       return;
     }
@@ -1487,7 +1498,7 @@ async function connectNodeSession(createAccount = false) {
       }
       if (resumeName) {
         if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
-      } else if (!await validateSessionWallet() || attempt !== authGeneration) {
+      } else if (!await validateSessionWallet(null, {retrySetupRead: true}) || attempt !== authGeneration) {
         await revokeSetupSession(result.setupToken);
         return;
       }
@@ -1648,7 +1659,7 @@ async function connectNodeSession(createAccount = false) {
 }
 
 function retryNameRequest(error) {
-  return [408, 429, 502, 503, 504].includes(error?.status) || error?.name === 'TimeoutError';
+  return error?.code === 'NAME_SERVICE_UNREACHABLE' || [408, 429, 502, 503, 504].includes(error?.status) || error?.name === 'TimeoutError';
 }
 
 // Only a successful check permits a setup action. A transient MetaMask read
