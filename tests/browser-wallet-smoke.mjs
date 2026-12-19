@@ -284,6 +284,27 @@ await page.route('https://node.nulladit.org/**',async route=>{
 await page.route('https://api.coinbase.com/v2/prices/ETH-CAD/spot',route=>route.fulfill({
   status:200,contentType:'application/json',body:JSON.stringify({data:{base:'ETH',currency:'CAD',amount:'2500.00'}})
 }));
+async function visitMetaMask() {
+  const before = await page.evaluate(() => [window.__permissionRequests, window.testPaymentRequests]);
+  const signatures = signed + receiptSignatures;
+  const rechecked = await page.evaluate(async () => {
+    document.documentElement.dispatchEvent(new PointerEvent('pointerleave', {pointerType:'mouse', relatedTarget:null}));
+    window.dispatchEvent(new Event('blur'));
+    Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    const beforeVisible = window.testAccountReads;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const beforeFocus = window.testAccountReads;
+    window.dispatchEvent(new Event('focus'));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    return beforeFocus > beforeVisible && window.testAccountReads > beforeFocus;
+  });
+  assert.equal(await page.locator('#connect-and-authenticate').count(), 0, 'leaving the page must not sign out a connected wallet');
+  assert.ok(rechecked, 'returning to the page rechecks the wallet');
+  assert.deepEqual(await page.evaluate(() => [window.__permissionRequests, window.testPaymentRequests]), before);
+  assert.equal(signed + receiptSignatures, signatures, 'no signature on focus');
+}
 try{
   await page.goto('http://127.0.0.1:4173/?client=1');
   assert.deepEqual(await page.evaluate(async () => ({
@@ -300,6 +321,18 @@ try{
   await page.locator('[data-tab=contacts]').waitFor();
   assert.equal(await page.evaluate(()=>window.__permissionRequests),kind==='metamask'?1:0,'only MetaMask opens the account picker');
   assert.equal(signed,0,'no local-only wallet signature before gateway authentication');
+  if (kind === 'metamask') {
+    await page.locator('#create-messaging-account:enabled').waitFor();
+    await visitMetaMask();
+    assert.ok(await page.getByRole('button', {name:'Register this wallet'}).isEnabled());
+    await page.evaluate(async () => {
+      window.testTemporaryWalletReadFailure = true;
+      window.dispatchEvent(new Event('focus'));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      window.testTemporaryWalletReadFailure = false;
+    });
+    await visitMetaMask();
+  }
   const desktopViewport = page.viewportSize();
   for (const viewport of [desktopViewport, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
@@ -460,6 +493,10 @@ try{
   await page.waitForFunction(deadline => Date.now() >= deadline, retryReadyAt);
   await register.click();
   await page.getByRole('heading',{name:'Cedar Loon 4828'}).waitFor({timeout:5000});
+  if (kind === 'metamask') {
+    await visitMetaMask();
+    assert.ok(await page.getByRole('heading',{name:'Cedar Loon 4828'}).isVisible());
+  }
   assert.equal(signed,1);
   assert.deepEqual(requests.slice(beforeSetup).filter(path=>path.startsWith('/setup/')),
     ['/setup/challenge','/setup/authenticate','/setup/name','/setup/name']);
@@ -616,12 +653,9 @@ try{
   assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).getAttribute('href'),
     'https://explorer.zksync.io/tx/0x'+'e'.repeat(64));
   if (kind === 'metamask') {
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await page.getByText('Reconnect MetaMask to verify your wallet account.', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 0);
-    await page.locator('#age-confirmation').check();
-    await page.locator('#connect-and-authenticate').click();
-    await page.getByText(checkingRegistration, { exact: true }).waitFor();
+    await visitMetaMask();
+    assert.ok(await page.getByText(checkingRegistration, { exact: true }).isVisible());
+    assert.equal(await page.getByRole('link', { name: 'View ZKsync Era transaction' }).count(), 1);
   }
   await page.evaluate(() => window.testSetReceiptStage('included'));
   await page.getByText(/This gateway has not confirmed acceptance/).waitFor();

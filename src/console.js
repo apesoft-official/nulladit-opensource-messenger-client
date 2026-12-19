@@ -636,7 +636,13 @@ function watchRegistrationReceipt(hash) {
     renderConsole();
   };
   const check = async () => {
-    if (!await validateSessionWallet() || state.registrationReceipt !== receipt) return;
+    const verified = await validateSessionWallet(null, { passive: true });
+    if (state.registrationReceipt !== receipt) return;
+    if (!verified) {
+      // Wait for a fresh wallet check before reading or advancing this receipt.
+      if (awaitingRegistrationReceipt()) registrationReceiptTimer = setTimeout(check, 5000);
+      return;
+    }
     let status;
     let included = false;
     try {
@@ -1125,11 +1131,13 @@ function scheduleSessionExpiry(expires) {
   sessionExpiryTimer = timer;
 }
 
-async function validateSessionWallet(token = state.session) {
+async function validateSessionWallet(token = state.session, { passive = false } = {}) {
   if (state.session !== token || !state.wallet) return false;
   const wallet = token ? state.sessionWallet : state.wallet;
   const provider = state.walletProvider;
-  const stillCurrent = () => state.session === token && state.wallet === wallet && state.walletProvider === provider;
+  const generation = authGeneration;
+  const stillCurrent = () => generation === authGeneration && state.session === token &&
+    state.wallet === wallet && state.walletProvider === provider;
   if (!wallet || !provider?.request) {
     await clearSession('Active wallet could not be verified. Sign in again.');
     return false;
@@ -1150,7 +1158,10 @@ async function validateSessionWallet(token = state.session) {
     }
     return true;
   } catch (error) {
-    if (stillCurrent() && (!token || [4100, 4900].includes(Number(error?.code)))) {
+    // A temporary read failure cannot authorize an action. Background checks
+    // can retry, but revoked permissions and disconnections end access now.
+    const retryRead = passive && state.walletKind === 'metamask';
+    if (stillCurrent() && ((!token && !retryRead) || [4100, 4900, 4901].includes(Number(error?.code)))) {
       await clearSession('Active wallet could not be verified. Sign in again.');
     }
     return false;
@@ -1164,33 +1175,23 @@ function scheduleWalletContextCheck(token) {
   const current = () => state.session === token && state.walletProvider === provider && state.wallet === wallet;
   const check = async () => {
     if (!current()) return;
-    await validateSessionWallet(token);
+    const timer = walletContextTimer;
+    await validateSessionWallet(token, { passive: true });
+    if (walletContextTimer !== timer) return;
     if (current()) walletContextTimer = setTimeout(check, 1000);
   };
   walletContextTimer = setTimeout(check, 1000);
 }
 
-function clearIdleMetaMaskSession() {
-  if (state.walletKind !== 'metamask' || !state.wallet || state.session || state.authBusy ||
-      registrationAttempt || nodeEnrollmentAttempt === authGeneration) return;
-  // Extension account selection can leave the site's permitted accounts unchanged.
-  void clearSession('Reconnect MetaMask to verify your wallet account.', true, false);
+// The extension's own picker can move focus outside the document. Only wallet
+// evidence can establish that the connected account or chain changed.
+function recheckWallet() {
+  if (state.wallet) void validateSessionWallet(state.session, { passive: true });
 }
 
-window.addEventListener('blur', clearIdleMetaMaskSession);
-document.documentElement.addEventListener('pointerleave', event => {
-  if (event.relatedTarget === null && event.pointerType !== 'touch') clearIdleMetaMaskSession();
-});
-
-window.addEventListener('focus', () => {
-  if (state.wallet) void validateSessionWallet(state.session);
-});
+window.addEventListener('focus', recheckWallet);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    clearIdleMetaMaskSession();
-  } else if (state.wallet) {
-    void validateSessionWallet(state.session);
-  }
+  if (!document.hidden) recheckWallet();
 });
 
 async function connectBrowserWallet() {
@@ -1540,9 +1541,7 @@ window.addEventListener('offline', () => {
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
 });
 
-window.addEventListener('online', () => {
-  if (state.wallet) void validateSessionWallet(state.session);
-});
+window.addEventListener('online', recheckWallet);
 
 
 let nodeTimer;
