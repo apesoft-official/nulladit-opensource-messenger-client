@@ -83,8 +83,10 @@ async function measure(label, desktop = false) {
     const first = rect(body.firstElementChild).top >= rect(body).top - 1;
     body.scrollTop = body.scrollHeight;
     const last = rect(body.lastElementChild).bottom <= rect(body).bottom + 1;
+    const fits = body.scrollHeight <= body.clientHeight + 1;
+    const compact = body.querySelector('.bubble[role="status"]') !== null;
     return { bottomGap, height: viewport.height, visible: Math.round(visible), percent: +(visible * 100 / viewport.height).toFixed(1),
-      overflow, independent: first && last && body.scrollTop > 0 && pageY === scrollY && footerY === rect(foot).top,
+      overflow, independent: first && last && ((compact && fits) || body.scrollTop > 0) && pageY === scrollY && footerY === rect(foot).top,
       separate: rect(head).bottom <= rect(body).top + 1 && rect(body).bottom <= rect(foot).top + 1,
       controls: rect(foot).bottom <= bottom + 1 && rect(head).top >= top - 1 &&
         [...foot.querySelectorAll('input,button')].every(el => rect(el).bottom <= bottom + 1 && rect(el).top >= rect(body).bottom - 1) };
@@ -106,9 +108,13 @@ try {
   for (const snapshot of [true, false, 'send-only']) {
     await render(snapshot);
     const name = snapshot === 'send-only' ? snapshot : snapshot ? 'encrypted' : 'composer';
-    assert.equal(await page.locator('.chat-body .bubble').count(), 120);
+    assert.equal(await page.locator('.chat-body .bubble').count(), snapshot ? 1 : 120);
     assert.equal(await page.locator('.composer').count(), snapshot === true ? 0 : 1);
-    if (snapshot) assert.match(await page.locator('.bubble').first().textContent(), /device key required/);
+    if (snapshot) {
+      const summary = page.locator('.chat-body .bubble[role="status"]');
+      assert.match(await summary.textContent(), /120 encrypted messages from sample-loon-1234\. Use the original device to read them\./);
+      assert.equal(await summary.getByRole('img', {name:'Message encryption unknown'}).count(), 1);
+    }
     for (const [w,h] of widths) {
       for (const [width,height] of [[w,h], [h,w]]) {
         await page.setViewportSize({width, height});
@@ -153,7 +159,7 @@ try {
     if (snapshot) {
       await measure(name + '-history');
       await page.locator('.device-key-info summary').click();
-      assert.match(await page.locator('.device-key-info p').innerText(), /IndexedDB/);
+      assert.match(await page.locator('.device-key-info p').innerText(), /A matching local key has not been verified/);
     }
     await measure(name + '-expanded');
     await page.setViewportSize({width: 1440, height: 900});

@@ -1309,6 +1309,10 @@ body:has(.auth-page) {
 .contacts-disclosure summary { cursor: pointer; min-height: 32px; font-weight: 700; color: var(--null-navy); }
 .contacts-disclosure summary:focus-visible { outline: 3px solid var(--null-teal); }
 .contacts-disclosure input, .contacts-disclosure button { max-width: 100%; }
+.contacts-directory #contact-device { display: grid; gap: 8px; }
+.contacts-directory #contact-device button, .contacts-directory #contact-form button { min-height: 44px; }
+.contacts-directory #contact-device output:empty { display: none; }
+.contacts-directory #contact-device[data-ready] { color: #215b54; }
 .contacts-disclosure #pending-contacts input { width: 100%; }
 .contacts-page > .contacts-disclosure { margin-top: 12px; }
 @media (max-width: 600px) {

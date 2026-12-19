@@ -4,6 +4,71 @@ import {readFile, writeFile, mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {addPending, removePending} from '../src/pending-contacts.js';
+
+test('first approval needs an active enrolled browser but no history or existing peer', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'aurora-enroll-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'package.json'),'{"type":"module"}');
+  await writeFile(join(dir,'aurora-client.js'),await readFile(new URL('../src/aurora-client.js',import.meta.url)));
+  await writeFile(join(dir,'session-auth.js'), `
+    export const nodeBase = () => new URL("https://gateway.test");
+    export const signOnEra = async () => "test signature";`);
+  await writeFile(join(dir,'aurora-provider.js'),'export default {origin:"https://gateway.test"};');
+  const adapter = (await import(pathToFileURL(join(dir,'aurora-provider.js')))).default;
+  const {canEnrollContacts,mountContactDevice,closeContactDevice} =
+    await import(pathToFileURL(join(dir,'aurora-client.js')));
+  const wallet='0x'+'a'.repeat(40);
+  const state={session:'synthetic',sessionExpires:Date.now()/1000+300,tab:'contacts',walletOnly:true,
+    wallet,sessionWallet:wallet,identity:'bob',walletKind:'metamask',walletProvider:{request(){}}};
+  const root={isConnected:true};
+  let mounted, device;
+  const calls=[];
+  assert.equal(canEnrollContacts(state),false);
+  adapter.mountContacts=(_,binding,signal)=>{mounted={binding,signal};};
+  for (const patch of [{walletKind:'phantom'}, {session:null}, {walletOnly:false}, {sessionExpires:0},
+    {sessionWallet:'0x'+'b'.repeat(40)}, {walletProvider:null}, {tab:'messages'}]) {
+    assert.equal(canEnrollContacts({...state,...patch}),false);
+  }
+  adapter.origin='https://other.test';
+  assert.equal(canEnrollContacts(state),false);
+  adapter.origin='https://gateway.test';
+  mountContactDevice(root,state,async token=>token===state.session,api=>{device=api;});
+  assert.equal(device,undefined);
+  assert.equal(await mounted.binding.isActive(),true);
+  const change = async (...args) => { calls.push(args); return {accepted:true}; };
+  mounted.binding.ready(change);
+  const key=btoa('x'.repeat(32));
+  assert.deepEqual(calls,[]);
+  assert.equal((await device.setContact('alice',true,key)).accepted,true);
+  state.tab='messages';
+  await assert.rejects(device.setContact('alice',false),/Unlock/);
+  closeContactDevice();
+  state.tab='contacts';
+  assert.equal(mounted.signal.aborted,true);
+  device=undefined;
+  mounted.binding.ready(change);
+  assert.equal(device,undefined);
+  assert.deepEqual(calls,[['alice',true,key]]);
+});
+
+test('clearing an approved draft preserves drafts for other keys, accounts and gateways', t => {
+  const rows = new Map();
+  const prior = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>rows.get(k),setItem:(k,v)=>rows.set(k,v),
+  }});
+  t.after(()=>{if (prior) Object.defineProperty(globalThis,'localStorage',prior); else delete globalThis.localStorage;});
+  const wallet='0x'+'a'.repeat(40);
+  const state={session:'test',sessionExpires:Date.now()/1000+60,wallet,sessionWallet:wallet,identity:'bob'};
+  const origin='https://gateway.test', key=btoa('x'.repeat(32));
+  assert.equal(addPending(state,origin,'alice',key),'');
+  assert.equal(removePending(state,origin,'alice',btoa('y'.repeat(32))),false);
+  assert.equal(removePending({...state,identity:'carol'},origin,'alice',key),false);
+  assert.equal(removePending(state,'https://other.test','alice',key),false);
+  assert.equal(removePending(state,origin,'alice',key),true);
+  assert.equal(removePending(state,origin,'alice',key),false);
+});
 
 test('packaged Aurora sessions require the selected gateway, live wallet and mutual contact', async t => {
   const dir = await mkdtemp(join(tmpdir(),'aurora-client-'));

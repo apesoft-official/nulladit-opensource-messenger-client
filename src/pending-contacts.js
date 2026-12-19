@@ -26,6 +26,15 @@ export function addPending(state, origin, id, key) {
   return '';
 }
 
+export function removePending(state, origin, id, key) {
+  const storage = scope(state, origin);
+  const entries = read(storage);
+  if (entries.get(id) !== key) return false;
+  entries.delete(id);
+  localStorage.setItem(storage, JSON.stringify([...entries]));
+  return true;
+}
+
 export function showPending(state, origin) {
   const list = document.querySelector('#pending-contacts');
   if (!list) return;
@@ -47,7 +56,7 @@ export function showPending(state, origin) {
       const action = document.createElement('button');
       action.type = 'button';
       action.hidden = Boolean(listed);
-      const localOnly = state.walletOnly && !document.querySelector('#contact-device[data-ready]');
+      const localOnly = state.walletOnly && !document.querySelector('#contact-device');
       action.textContent = localOnly ? 'Copy contact details' : 'Review contact';
       action.addEventListener('click', async () => {
         if (localOnly) {
@@ -66,10 +75,7 @@ export function showPending(state, origin) {
       remove.addEventListener('click', () => {
         try {
           if (scope(state, origin) !== storage) return;
-          const entries = read(storage);
-          if (entries.get(id) !== key) return showPending(state, origin);
-          entries.delete(id);
-          localStorage.setItem(storage, JSON.stringify([...entries]));
+          if (!removePending(state, origin, id, key)) return showPending(state, origin);
           row.remove();
         } catch { label.textContent = 'Could not remove the local entry.'; }
       });

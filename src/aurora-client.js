@@ -74,7 +74,13 @@ export function attachAurora(state, validate) {
 
 // This entry point exists only in the reviewed distribution. Never load a
 // wallet-capable provider from the gateway or browser storage.
-export const canEnrollContacts = typeof provider?.mountContacts === 'function';
+export function canEnrollContacts(state) {
+  return typeof provider?.mountContacts === 'function' && state.walletOnly &&
+    state.tab === 'contacts' && Boolean(state.session) && state.sessionExpires * 1000 > Date.now() &&
+    state.walletKind !== 'phantom' && typeof state.walletProvider?.request === 'function' &&
+    /^0x[a-f0-9]{40}$/i.test(state.sessionWallet) && state.wallet === state.sessionWallet &&
+    provider.origin === nodeBase().origin;
+}
 let contactStop;
 export function closeContactDevice() {
   contactStop?.abort();
@@ -83,17 +89,13 @@ export function closeContactDevice() {
 
 export function mountContactDevice(root, state, validate, ready) {
   closeContactDevice();
+  if (!canEnrollContacts(state)) return;
   const {session, identity, walletProvider, sessionWallet} = state;
   const wallet = sessionWallet?.toLowerCase();
-  const origin = nodeBase().origin;
-  if (!canEnrollContacts || !session || !walletProvider?.request ||
-      !/^0x[a-f0-9]{40}$/.test(wallet) || provider.origin !== origin ||
-      state.walletKind === 'phantom') return;
   const stop = contactStop = new AbortController();
-  const current = () => !stop.signal.aborted && root.isConnected && state.tab === 'contacts' &&
+  const current = () => !stop.signal.aborted && root.isConnected && canEnrollContacts(state) &&
     state.session === session && state.identity === identity && state.walletProvider === walletProvider &&
-    state.wallet === sessionWallet && state.sessionWallet === sessionWallet &&
-    state.sessionExpires * 1000 > Date.now() && nodeBase().origin === origin;
+    state.sessionWallet === sessionWallet;
   const isActive = async () => current() && await validate(session) && current();
   async function enroll(address, prompt, expires) {
     if (address !== wallet || !await isActive()) throw Error('Wallet session changed');

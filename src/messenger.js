@@ -1,5 +1,5 @@
 import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice} from './aurora-client.js';
-import { addPending, fillContact, showPending } from './pending-contacts.js';
+import { addPending, fillContact, removePending, showPending } from './pending-contacts.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname, paintNicknames } from './contact-nicknames.js';
 import { observeEra, decodeBody, compareMessages } from './message-order.js';
@@ -177,20 +177,20 @@ function savedContacts(state, esc, disabled, unlocked = false) {
 export function messengerView(state, esc) {
   restoreContacts(state);
   const disabled = busy ? 'disabled' : '';
+  const canEnroll = canEnrollContacts(state);
+  const approvals = '<div id="approval-status" role="status">Checking approvals…</div>';
   if (state.tab === 'contacts') return `<aside class="contact-panel contacts-directory">
       <header class="contacts-heading"><h2>Contacts</h2><button type="button" id="refresh-approvals" class="secondary">Refresh approvals</button></header>
-      ${state.walletOnly && canEnrollContacts && state.walletKind !== 'phantom' ? `<section class="contacts-disclosure">
-        <h3>Use this browser</h3>
-        <p>Unlock your device and confirm any new enrollment with your account wallet. No payment is required. Earlier messages stay on the original device.</p>
-        <div id="contact-device"></div></section>` : ''}
-      <div id="approval-status" role="status">Checking approvals…</div>
+      ${canEnroll ? '' : approvals}
       <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
       <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
       <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
       </details>
-      <details class="contacts-disclosure" id="add-contact-details"><summary>Add contact</summary>
-      ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
+      <details class="contacts-disclosure" id="add-contact-details" ${canEnroll ? 'open' : ''}><summary>Add contact</summary>
+      ${canEnroll ? `<p id="contact-device-note">Unlock this browser to approve contacts here. If prompted, authorize this device with your wallet. No payment or chat history transfer is needed.</p>
+        <div id="contact-device"></div>` :
+        state.walletOnly ? '<p id="contact-device-note">This session can only save a draft. To approve a contact, use a browser already authorized for this account.</p>' :
         '<p>Enter their ID and public key or paste both into the ID field. Both people must approve each other.</p>'}
       <form id="contact-form" class="contact-form" autocomplete="off" novalidate>
         <label for="contact-permanent-id">Their permanent account ID</label>
@@ -198,10 +198,11 @@ export function messengerView(state, esc) {
         <label for="contact-public-key">Their public encryption key</label>
         <input id="contact-public-key" name="key" placeholder="Paste their public encryption key" required autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="contact-status" ${disabled}>
         <label><input type="checkbox" name="verified" required ${disabled}> I verified this key independently</label>
-        <button type="submit" ${disabled}>${state.walletOnly ? (canEnrollContacts ? 'Save for later' : 'Add contact') : 'Approve contact'}</button>
+        <button type="submit" ${disabled} ${canEnroll ? 'class="secondary"' : ''}>${state.walletOnly ? 'Save on this device only' : 'Approve contact'}</button>
       </form>
       </details>
       <p id="contact-status" role="status">${esc(feedback)}</p>
+      ${canEnroll ? approvals : ''}
       <details class="contacts-disclosure"><summary>Browser-local pending contacts</summary><div id="pending-contacts"></div></details>
       <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details></aside>`;
   return `<div class="message-layout">
@@ -237,16 +238,18 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   const form = document.querySelector('#contact-form');
   let device = null;
   const root = document.querySelector('#contact-device');
-  if (root) document.querySelector('#contact-device-note').textContent =
-    'Unlock this browser to approve a contact, or save their details for later.';
   if (root) mountContactDevice(root, state, validateSessionWallet, api => {
     device = api;
     root.dataset.ready = 'true';
-    showPending(state, nodeBase().origin);
+    // A check made while saving a local draft is never consent to send an approval.
+    form.elements.verified.checked = false;
     document.querySelector('#contact-device-note').textContent =
-      'Verify their ID and public key. Both people must approve each other.';
-    form.querySelector('button[type="submit"]').textContent = 'Approve contact';
+      'Check their ID and public key with them before approving. Both people must approve each other to chat.';
+    const submit = form.querySelector('button[type="submit"]');
+    submit.classList.remove('secondary');
+    submit.textContent = 'Approve contact';
     document.querySelector('#add-contact-details').open = true;
+    if (!busy) status.textContent = feedback = '';
     updateSaved();
   });
   function report(message) {
@@ -388,8 +391,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
             showPending(state, nodeBase().origin);
             const pendingDetails = document.querySelector('#pending-contacts')?.closest('details');
             if (pendingDetails) pendingDetails.open = true;
-            feedback = root ? 'Saved locally. Unlock this browser, then review and approve the saved contact.' :
-              'Saved on this browser. Approve on your registered browser, then refresh approvals here.';
+            feedback = 'Saved on this device only. No approval was sent.' +
+              (root && !device ? ' Unlock this browser to approve here.' : '');
           }
         }
       } catch {
@@ -420,7 +423,14 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
       try {
         persistContacts();
         form.reset();
-        feedback='Approval accepted and saved on this device. Your contact must also approve you.';
+        feedback = device ? 'Approval accepted and saved on this device. Refresh approvals on your other devices to see it.' :
+          'Approval accepted and saved on this device. Your contact must also approve you.';
+        if (device) {
+          try {
+            removePending(state, nodeBase().origin, id, key);
+            showPending(state, nodeBase().origin);
+          } catch { feedback += ' Could not clear the local draft.'; }
+        }
       } catch {
         feedback='Approval accepted, but the key could not be saved. Check browser storage before leaving.';
       }

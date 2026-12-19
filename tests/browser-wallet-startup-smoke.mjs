@@ -34,12 +34,15 @@ async function checkAccountRefresh(page) {
   await page.locator('#add-contact-details > summary').click();
   await page.locator('#contact-device-note').waitFor();
   const form = page.locator('#contact-form');
-  await form.getByRole('button', {name: 'Add contact'}).waitFor();
+  await form.getByRole('button', {name: 'Save on this device only', exact: true}).waitFor();
+  assert.equal(await page.locator('#contact-device').count(), 0);
+  assert.equal(await form.getByRole('button', {name: 'Approve contact'}).count(), 0);
   await form.locator('[name=identity]').fill('new-peer');
   await form.locator('[name=key]').fill('eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=');
   await form.locator('[name=verified]').check();
   await form.locator('button').click();
   await page.getByText(/new-peer · Saved here/).waitFor();
+  await page.getByText('Saved on this device only. No approval was sent.', {exact:true}).waitFor();
   assert.equal(await page.locator('#withdraw-contact').count(), 0);
   await page.getByRole('button', {name:'Open chat with fixture-peer'}).click();
   await page.locator('[data-snapshot-peer="fixture-peer"][aria-pressed=true]').waitFor();
