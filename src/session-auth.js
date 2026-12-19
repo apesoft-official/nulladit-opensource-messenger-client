@@ -395,11 +395,15 @@ export async function generateNameOffer(setupToken) {
     !NONCE.test(result.offer_token) ||
     typeof result?.network_name !== 'string' ||
     !/^[A-Za-z0-9 -]{3,32}$/.test(result.network_name) ||
-    !Number.isInteger(result?.expires_at) ||
-    result.expires_at <= Math.floor(Date.now() / 1000) ||
+    !Number.isSafeInteger(result?.expires_at) ||
+    result.expires_at <= 0 ||
     result.locked !== false
   ) {
     throw new Error('Invalid network-name offer');
+  }
+  // Only a well-formed offer can have a retryable deadline failure.
+  if (result.expires_at <= Math.floor(Date.now() / 1000)) {
+    throw Object.assign(new Error('The new name offer expired before it arrived'), {code: 'NAME_OFFER_EXPIRED'});
   }
 
   return result;

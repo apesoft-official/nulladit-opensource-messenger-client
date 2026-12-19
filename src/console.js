@@ -1510,7 +1510,6 @@ async function connectNodeSession(createAccount = false) {
       }
       requestingName = true;
       const offer = await generateNameOffer(result.setupToken);
-      requestingName = false;
       if (!await verifySetupWallet(attempt) || attempt !== authGeneration) {
         // Never display an unverified offer. A retry can use the already
         // authenticated setup until its original deadline.
@@ -1520,9 +1519,11 @@ async function connectNodeSession(createAccount = false) {
         return;
       }
       const now = Math.floor(Date.now() / 1000);
-      if (result.setupExpires <= now || offer.expires_at <= now) {
-        throw Error('Account-setup authorization or name offer expired. Restart account setup.');
+      if (result.setupExpires <= now) {
+        throw Error('Account-setup authorization expired. Restart account setup.');
       }
+      checkNameAfterWalletRead(offer);
+      requestingName = false;
       state.candidate = offer.network_name;
       state.nameOffer = offer.offer_token;
       state.nameOfferExpires = offer.expires_at;
@@ -1658,8 +1659,17 @@ async function connectNodeSession(createAccount = false) {
   }
 }
 
+// The provider read can outlast a newly returned offer. Never replace a
+// still-current choice or extend the setup authorization in that case.
+function checkNameAfterWalletRead(offer) {
+  if (offer.expires_at <= Math.floor(Date.now() / 1000)) {
+    throw Object.assign(new Error('The new name offer expired during wallet verification'), {code: 'NAME_OFFER_EXPIRED'});
+  }
+}
+
 function retryNameRequest(error) {
-  return error?.code === 'NAME_SERVICE_UNREACHABLE' || [408, 429, 502, 503, 504].includes(error?.status) || error?.name === 'TimeoutError';
+  return error?.code === 'NAME_OFFER_EXPIRED' ||
+    error?.code === 'NAME_SERVICE_UNREACHABLE' || [408, 429, 502, 503, 504].includes(error?.status) || error?.name === 'TimeoutError';
 }
 
 // Only a successful check permits a setup action. A transient MetaMask read
@@ -2027,10 +2037,11 @@ export function renderConsole() {
           }
           const offer = await generateNameOffer(state.setupToken);
           if (!await verifySetupWallet(attempt) || attempt !== authGeneration) return;
-          if (offer.expires_at * 1000 <= Date.now() || state.setupExpires * 1000 <= Date.now()) {
-            discardExpiredName();
+          if (state.setupExpires * 1000 <= Date.now()) {
+            await clearSession('Session expired. Sign in again.', true, false);
             return;
           }
+          checkNameAfterWalletRead(offer);
           state.candidate = offer.network_name;
           state.nameOffer = offer.offer_token;
           state.nameOfferExpires = offer.expires_at;

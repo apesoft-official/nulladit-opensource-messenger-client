@@ -142,6 +142,11 @@ async function run(browser, scenario) {
           if(unavailable){unavailable=false;if(['lost','first-lost'].includes(scenario))return route.abort('connectionreset');return reply({error:'REGISTRATION_CHECK_UNAVAILABLE'},503);}
           if(rejectName)return reject();
           offers++;
+          if ((scenario==='late-first' && offers===1) || (scenario==='late-next' && offers===2)) {
+            const until=Math.floor(Date.now()/1000)+2;
+            await new Promise(resolve=>setTimeout(resolve,until*1000-Date.now()+250));
+            return reply({offer_token:fresh(),network_name:'Expired Lake 101',expires_at:until,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
+          }
           return reply({offer_token:fresh(),network_name:'Maple Lake '+(500+offers),expires_at:scenario==='offer-expiry'&&offers===1?Math.floor(Date.now()/1000)+4:expires,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
         case '/setup/logout':
           assert.deepEqual(body, { token: setup });
@@ -189,7 +194,7 @@ async function run(browser, scenario) {
     }
     if(['first-503','first-lost'].includes(scenario))unavailable=true;
     await finish.click();
-    if(['first-503','first-lost'].includes(scenario)){
+    if(['first-503','first-lost','late-first'].includes(scenario)){
       await page.getByText(/Account creation incomplete/).first().waitFor();
       assert.deepEqual(signatures,['receipt','setup']);
       assert.equal(await saved(),hash);
@@ -228,6 +233,22 @@ async function run(browser, scenario) {
       return;
     }
     await name.waitFor();
+    if(scenario==='late-first'||scenario==='late-next'){
+      if(scenario==='late-next'){
+        await checkName();
+        await generate.click();
+        await page.waitForFunction(()=>!document.querySelector('#generate-setup-name')?.disabled);
+        await checkName();
+        await generate.click();
+        await page.getByRole('heading',{name:'Maple Lake 503'}).waitFor();
+      }
+      assert.equal(offers,scenario==='late-first'?2:3);
+      await checkName('Maple Lake '+(500+offers));
+      await checkSafety();
+      assert.equal(actions.includes('/setup/logout'),false);
+      console.log('PASS',scenario,'setup kept, manual retry loaded fresh name without an extra signature or transaction');
+      return;
+    }
     await checkName();
     const proceed=async()=>{
       await generate.click();
@@ -299,7 +320,7 @@ async function run(browser, scenario) {
 const browser=await ({chromium,firefox,webkit}[process.env.BROWSER||'chromium']).launch();
 try{
  const cases=process.argv.slice(2);
- const runs=cases.length?cases:['first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-2-denied'];
+ const runs=cases.length?cases:['late-first','late-next','first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-2-denied'];
  let failures=0;
  for(let i=0;i<runs.length;i+=3)for(const item of await Promise.allSettled(runs.slice(i,i+3).map(s=>run(browser,s))))if(item.status==='rejected')failures++;
  console.log('Results',runs.length-failures,'passed,',failures,'failed');

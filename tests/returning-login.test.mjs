@@ -557,11 +557,20 @@ for(const scenario of ['valid','expired','array-token']){
   test('name offer response validation: '+scenario,async()=>{
     const f=await fixture({nameResponse:{offer_token:scenario==='array-token'?[token]:token,network_name:'Synthetic Name 1',expires_at:Math.floor(Date.now()/1000)+(scenario==='expired'?-1:120),locked:false}});
     if(scenario==='valid')assert.equal((await f.nameOffer(token)).offer_token,token);
+    else if(scenario==='expired')await assert.rejects(f.nameOffer(token),{code:'NAME_OFFER_EXPIRED'});
     else await assert.rejects(f.nameOffer(token),/Invalid network-name offer/);
     assert.deepEqual(f.calls,['/setup/name']);
     assert.equal(f.signs(),0);
   });
 }
+
+test('malformed or locked offers cannot use the expired-offer retry path',async()=>{
+  for(const invalid of [{expires_at:0},{expires_at:-1},{locked:true},{network_name:''},{offer_token:[token]}]){
+    const f=await fixture({nameResponse:{offer_token:token,network_name:'Synthetic Name 1',expires_at:1,locked:false,...invalid}});
+    await assert.rejects(f.nameOffer(token),e=>!e.code && /Invalid network-name offer/.test(e.message));
+    assert.equal(f.signs(),0);
+  }
+});
 
 for (const scenario of ['bad-registrar','missing-registrar']) {
   test('malformed setup registrar is rejected and authorization revoked: '+scenario,async()=>{
@@ -606,6 +615,13 @@ for (const scenario of ['expired-before-name','expired-during-name','expired-off
       assert.equal(state.setupToken,setup);
       assert.deepEqual(scheduled,[expires]);
       assert.deepEqual(revocations,[]);
+    }else if(scenario==='expired-offer'){
+      assert.ok(!state.showAccountSetup && !state.nameOffer);
+      assert.equal(state.setupToken,setup);
+      assert.equal(state.setupExpires,expires);
+      assert.deepEqual(scheduled,[expires]);
+      assert.deepEqual(revocations,[]);
+      assert.match(state.walletError,/offer expired/i);
     }else{
       assert.equal(state.showAccountSetup,false);
       assert.equal(state.setupToken,null);
