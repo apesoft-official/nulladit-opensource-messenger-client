@@ -10,7 +10,7 @@ import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
-let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
+let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, balance = '';
 let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
@@ -139,7 +139,7 @@ function storageScope(state) {
 function restoreContacts(state) {
   const scope = storageScope(state);
   if (scope === contactScope) return;
-  contacts.clear(); history = []; selected = ''; publicKey = '';
+  contacts.clear(); history = []; selected = '';
   contactScope = scope;
   if (!scope) return;
   try {
@@ -163,7 +163,7 @@ export function resetMessenger() {
   closeKeyRotation();
   stopPolling();
   contactScope = '';
-  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
+  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; balance = '';
 }
 function contactPicker(esc, disabled) {
   return [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
@@ -188,8 +188,8 @@ export function messengerView(state, esc) {
       <div id="approval-status" role="status">Checking approvals…</div>
       <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
-      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
+      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="false">Show my public encryption key</button>
+      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere"></p>
       </details>
       <details class="contacts-disclosure" id="add-contact-details"><summary>Add contact</summary>
       ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
@@ -307,8 +307,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     const active = () => button.isConnected && state.session === token &&
       state.identity === identity && state.sessionExpires * 1000 > Date.now();
     if (!output || !token || !active()) return;
-    if (publicKey) {
-      publicKey = '';
+    if (button.getAttribute('aria-expanded') === 'true') {
       output.textContent = '';
       button.textContent = 'Show my public encryption key';
       button.setAttribute('aria-expanded', 'false');
@@ -317,31 +316,28 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     button.disabled = true;
     output.textContent = 'Loading your public encryption key…';
     try {
-      if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+      if (validateSessionWallet && !(await validateSessionWallet(token))) throw Error('Could not verify your wallet.');
       if (!active()) return;
-      const record = await loadIdentity(identity);
-      let encryptionKey;
-      if (!state.walletOnly && record?.keys?.encryption?.publicKey) {
-        encryptionKey = (await exportPublicKeys(record.keys)).encryption_public;
-      } else {
-        const response = await fetch(new URL('/contacts', nodeBase()), {
-          method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ session_token: token }),
-          signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
-        const account = await response.json();
-        if (account.identity !== identity) throw Error('The gateway returned a different account.');
-        encryptionKey = account.encryption_public;
-      }
+      // An original device may still hold its retired key after a rotation elsewhere.
+      // Only the authenticated account response can identify today's registered key.
+      const response = await fetch(new URL('/contacts', nodeBase()), {
+        method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+        referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_token: token }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
+      const account = await response.json();
+      if (account.identity !== identity) throw Error('The gateway returned a different account.');
+      const encryptionKey = account.encryption_public;
       if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
           btoa(atob(encryptionKey)) !== encryptionKey) {
         throw Error('Your registered public encryption key is unavailable from this browser and the gateway.');
       }
       if (!active()) return;
-      publicKey = encryptionKey;
-      output.textContent = publicKey;
+      if (validateSessionWallet && !(await validateSessionWallet(token))) throw Error('Could not verify your wallet.');
+      if (!active()) return;
+      output.textContent = encryptionKey;
       button.textContent = 'Hide my public encryption key';
       button.setAttribute('aria-expanded', 'true');
     } catch (error) {
