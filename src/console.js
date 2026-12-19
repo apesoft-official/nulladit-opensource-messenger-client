@@ -80,6 +80,7 @@ const state = {
   setupExpires: null,
   nameOffer: null,
   nameOfferExpires: null,
+  pendingNameCheck: false,
   showAccountSetup: false,
   showAccountReady: false,
   registrationReceipt: null,
@@ -896,6 +897,24 @@ function registrationReceiptView() {
 }
 
 function accountSetupGate() {
+  if (state.pendingNameCheck) {
+    const disabled = state.authBusy ? 'disabled' : '';
+    return `
+      <main class="auth-page">
+        <canvas id="audio-grid-visualizer" class="audio-grid-visualizer" aria-hidden="true"></canvas>
+        <section class="auth-card account-setup-card">
+          ${logo()}
+          <p class="eyebrow">Name confirmation missing</p>
+          <h1>${escapeHTML(state.candidate)}</h1>
+          <p class="auth-copy">Your name request may have succeeded. Check this name with the same wallet. If the account is found, sign in to confirm it. Do not pay again.</p>
+          <button id="check-paid-name" ${disabled}>Check name and sign in</button>
+          <button id="exit-name-check" class="secondary" ${disabled}>Return to sign-in</button>
+          <p class="auth-status" role="status">${escapeHTML(state.authBusy ? 'Checking your account…' : state.walletError)}</p>
+        </section>
+        ${audioGridControl()}
+        ${technicalSupportLink()}
+      </main>`;
+  }
   const receipt = state.registrationReceipt;
   const awaitingReceipt = awaitingRegistrationReceipt();
   const setupExpired = !state.setupToken;
@@ -1059,6 +1078,7 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   state.setupExpires = null;
   state.nameOffer = null;
   state.nameOfferExpires = null;
+  state.pendingNameCheck = false;
   state.showAccountSetup = false;
   state.showAccountReady = false;
   state.needsRegistration = false;
@@ -1423,8 +1443,13 @@ async function connectNodeSession(createAccount = false) {
   const wallet = state.wallet;
   const provider = state.walletProvider;
   const phantom = state.walletKind === 'phantom';
+  const recovering = state.pendingNameCheck;
+  if (recovering && (createAccount || !state.setupToken || state.setupExpires * 1000 <= Date.now())) {
+    await clearSession('Session expired. Sign in again.', true, false);
+    return;
+  }
   // Returning login supersedes the setup timer, not its server-side expiry.
-  if (!createAccount && state.setupToken && sessionExpiryTimer != null) {
+  if (!recovering && !createAccount && state.setupToken && sessionExpiryTimer != null) {
     clearTimeout(sessionExpiryTimer);
     sessionExpiryTimer = null;
   }
@@ -1436,7 +1461,7 @@ async function connectNodeSession(createAccount = false) {
   try {
     // MetaMask can change the selected address while leaving the site's
     // permitted account list intact. Check both before a recovery prompt.
-    if ((state.signInBeforeSetup || (createAccount && state.resumePaidSetup)) &&
+    if ((recovering || state.signInBeforeSetup || (createAccount && state.resumePaidSetup)) &&
         (!await verifySetupWallet(attempt) || attempt !== authGeneration)) return;
     const resumeName = createAccount && state.setupToken && !state.nameOffer &&
       state.setupExpires > Math.floor(Date.now() / 1000);
@@ -1444,7 +1469,9 @@ async function connectNodeSession(createAccount = false) {
       ? { needsRegistration: true, setupToken: state.setupToken, setupExpires: state.setupExpires }
       : await authenticateWallet(provider, wallet, {
           createAccount, phantom,
-          setupCurrent: () => attempt === authGeneration && state.wallet === wallet && state.walletProvider === provider
+          recoverName: recovering ? state.candidate : undefined,
+          setupCurrent: () => attempt === authGeneration && state.wallet === wallet && state.walletProvider === provider &&
+            (!recovering || (state.pendingNameCheck && state.setupExpires * 1000 > Date.now()))
         });
     if (attempt !== authGeneration) { if (result.token) await revokeSession(result.token); if (result.setupToken) await revokeSetupSession(result.setupToken); return; }
 
@@ -1508,6 +1535,19 @@ async function connectNodeSession(createAccount = false) {
       return;
     }
 
+    if (recovering) {
+      if (!await verifySetupWallet(attempt) || attempt !== authGeneration) {
+        await revokeSession(result.token);
+        return;
+      }
+      if (Date.now() >= state.setupExpires * 1000 || Date.now() >= result.expires * 1000) {
+        void revokeSession(result.token);
+        await clearSession('Session expired. Sign in again.', true, false);
+        return;
+      }
+      state.pendingNameCheck = false;
+      state.showAccountReady = true;
+    }
     state.walletOnly = result.walletOnly === true;
     // A successful signed messaging login supersedes tentative registration reads.
     state.networkRegistered = true;
@@ -1541,6 +1581,11 @@ async function connectNodeSession(createAccount = false) {
 
   } catch (error) {
     if (attempt !== authGeneration) return;
+    if (recovering) {
+      state.walletError = error?.code === 4001 ? 'Sign-in cancelled. You can check this name again.' :
+        'Could not confirm this name. Try again later or return to sign-in with the same wallet. Do not pay again.';
+      return;
+    }
     if (requestingName && retryNameRequest(error) && state.setupExpires > Math.floor(Date.now() / 1000)) {
       if (sessionExpiryTimer == null) scheduleSessionExpiry(state.setupExpires);
       state.walletError = 'Account creation incomplete: ' + error.message + '. Retry registration to load your name.';
@@ -1624,6 +1669,7 @@ window.addEventListener('offline', () => {
   if (state.session) return;
   registrationAttempt?.abort();
   stopRegistrationReceiptWatch();
+  state.pendingNameCheck = false;
   state.showAccountReady = false;
   forgetWalletActivation(state);
   authGeneration++; resetMessenger(); state.session = null; state.walletOnly = false; state.sessionWallet = null; state.identity = null; state.sessionExpires = null; state.setupToken = null; state.showAccountSetup = false; state.needsRegistration = false; state.authBusy = false; state.walletError = 'Internet offline. Local tools remain available.'; if (sessionExpiryTimer) clearTimeout(sessionExpiryTimer); if (walletContextTimer) { clearTimeout(walletContextTimer); walletContextTimer = null; } renderConsole();
@@ -1953,6 +1999,9 @@ export function renderConsole() {
       renderConsole();
     });
 
+    document.querySelector('#check-paid-name')?.addEventListener('click', () => connectNodeSession(false));
+    document.querySelector('#exit-name-check')?.addEventListener('click', () =>
+      clearSession('Sign in with the same wallet to check your account. Do not pay again.', true, false));
     document.querySelector('#generate-setup-name')
       ?.addEventListener('click', async () => {
         const attempt = authGeneration;
@@ -2070,6 +2119,15 @@ export function renderConsole() {
           if (attempt !== authGeneration) return;
           if (resumePaidSetup && Date.now() >= setupExpires * 1000) {
             await clearSession('Session expired. Sign in again.', true, false);
+            return;
+          }
+          if (resumePaidSetup && error?.code === 'NAME_CONFIRMATION_UNKNOWN') {
+            state.pendingNameCheck = true;
+            state.nameOffer = null;
+            state.nameOfferExpires = null;
+            state.walletError = '';
+            scheduleSessionExpiry(setupExpires);
+            renderConsole();
             return;
           }
           if (resumePaidSetup && Date.now() >= nameOfferExpires * 1000) {

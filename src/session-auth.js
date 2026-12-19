@@ -477,6 +477,13 @@ export async function registerTesterAccount({
     network_name: networkName,
     wallet_signature: walletSignature,
     signed_registration: signedRegistration,
+  }).catch(error => {
+    // Only the registration POST can leave a signed reservation unconfirmed.
+    // No signature, token or request body is retained for another submission.
+    if (offerDeadline !== undefined && (!error?.status || [408, 500, 502, 504].includes(error.status))) {
+      throw Object.assign(new Error('Name confirmation unavailable.'), {code: 'NAME_CONFIRMATION_UNKNOWN'});
+    }
+    throw error;
   });
 
   if (
@@ -523,7 +530,7 @@ export async function hasGatewayAccount(wallet, {includeWalletOnly = true} = {})
   return false;
 }
 
-export async function authenticateWallet(provider, wallet, { createAccount = false, phantom = false, setupCurrent } = {}) {
+export async function authenticateWallet(provider, wallet, { createAccount = false, phantom = false, setupCurrent, recoverName } = {}) {
   if (!provider?.request) {
     throw new Error('Wallet provider unavailable');
   }
@@ -542,7 +549,13 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   // Local storage can yield while the user switches accounts or networks.
   // Reject stale context before sending any account lookup or setup request.
   await assertWalletContext(provider, wallet, signingChain);
-  const identities = savedIdentities;
+  // A lost reservation response can be confirmed only by an ordinary
+  // login for the exact local identity, never by a wallet-only fallback.
+  const recovering = recoverName !== undefined;
+  const identities = recovering ? [identityForName(recoverName)] : savedIdentities;
+  if (recovering && (createAccount || phantom || !savedIdentities.includes(identities[0]))) {
+    throw Error('Cannot verify the saved name in this browser.');
+  }
 
   // On a fresh browser, the gateway locates an existing account from the
   // connected wallet. The user never has to type a public account name.
@@ -552,7 +565,7 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
 
   // Phantom always uses the address-only challenge. The gateway can match
   // the account after the wallet signs, even when this browser has saved keys.
-  const candidates = phantom ? [null] : createAccount ? identities : [...identities, null];
+  const candidates = phantom ? [null] : (createAccount || recovering) ? identities : [...identities, null];
   for (const candidate of candidates) {
     byWallet = candidate === null;
     const identity = candidate || 'Existing account linked to this wallet';
@@ -595,8 +608,10 @@ export async function authenticateWallet(provider, wallet, { createAccount = fal
   }
 
   const signature = await signWalletMessage(provider, wallet, challenge.message, challenge.expires, signingChain, undefined, () => {
+    if (recovering && !setupCurrent?.()) throw Error('Name verification cancelled');
     if (Date.now() < challengeRetryAt) throw challengeCooldown();
   });
+  if (recovering && !setupCurrent?.()) throw Error('Name verification cancelled');
 
   const session = await post('/wallet/login', {
     ...(byWallet ? {} : {identity: selected}),
