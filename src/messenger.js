@@ -1,4 +1,5 @@
-import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice} from './aurora-client.js';
+import {usesAurora, canEnrollContacts, mountContactDevice, closeContactDevice,
+  canRotateKeys, mountKeyRotation, closeKeyRotation} from './aurora-client.js';
 import { addPending, fillContact, showPending } from './pending-contacts.js';
 import { messageBadge, messageProfile } from './message-badge.js';
 import { forgetNickname, paintNicknames } from './contact-nicknames.js';
@@ -9,7 +10,7 @@ import { exportPublicKeys, encryptMessage } from './crypto.js';
 import { nodeBase } from './session-auth.js';
 import { chatHistoryTransfer } from './chat-history.js';
 
-let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, publicKey = '', balance = '';
+let contacts = new Map(), history = [], selected = '', feedback = '', busy = false, balance = '';
 let contactScope = '';
 let pollTimer = null, pollSession = null, pollInFlight = false, pollGeneration = 0;
 let archiveLoaded = false, activityVersion = 0, retryAt = 0, lastSyncError = '';
@@ -138,7 +139,7 @@ function storageScope(state) {
 function restoreContacts(state) {
   const scope = storageScope(state);
   if (scope === contactScope) return;
-  contacts.clear(); history = []; selected = ''; publicKey = '';
+  contacts.clear(); history = []; selected = '';
   contactScope = scope;
   if (!scope) return;
   try {
@@ -159,9 +160,10 @@ function persistContacts() {
 }
 export function resetMessenger() {
   closeContactDevice();
+  closeKeyRotation();
   stopPolling();
   contactScope = '';
-  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; publicKey = ''; balance = '';
+  contacts.clear(); history = []; selected = ''; feedback = ''; busy = false; balance = '';
 }
 function contactPicker(esc, disabled) {
   return [...contacts.keys()].map(id=>`<button class="contact" data-contact="${esc(id)}" ${disabled}>${esc(id)}</button>`).join('');
@@ -186,8 +188,8 @@ export function messengerView(state, esc) {
       <div id="approval-status" role="status">Checking approvals…</div>
       <details class="contacts-disclosure"><summary>My account and public key</summary>
       <p>Your permanent account ID: <strong>${esc(state.identity)}</strong></p>
-      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="${Boolean(publicKey)}">${publicKey ? 'Hide my public encryption key' : 'Show my public encryption key'}</button>
-      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere">${esc(publicKey)}</p>
+      <button type="button" id="show-key" aria-controls="public-key-output" ${disabled} aria-expanded="false">Show my public encryption key</button>
+      <p id="public-key-output" aria-live="polite" style="overflow-wrap:anywhere"></p>
       </details>
       <details class="contacts-disclosure" id="add-contact-details"><summary>Add contact</summary>
       ${state.walletOnly ? '<p id="contact-device-note">Save their ID and public key in this browser. For network approval, copy their details and paste them into the ID field in Whitelist on your registered browser.</p>' :
@@ -203,7 +205,8 @@ export function messengerView(state, esc) {
       </details>
       <p id="contact-status" role="status">${esc(feedback)}</p>
       <details class="contacts-disclosure"><summary>Browser-local pending contacts</summary><div id="pending-contacts"></div></details>
-      <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details></aside>`;
+      <details class="contacts-disclosure"><summary>Saved keys and withdrawal</summary><div id="saved-contacts">${savedContacts(state, esc, disabled)}</div></details>
+      ${canRotateKeys && state.walletKind !== 'phantom' ? '<section class="contacts-disclosure"><h3>Account security</h3><div id="key-rotation"></div></section>' : ''}</aside>`;
   return `<div class="message-layout">
     <aside class="contact-panel" style="overflow:auto">
       <h2>Messages</h2>
@@ -224,7 +227,7 @@ export function messengerView(state, esc) {
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc) {
+export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc, onRotated) {
   if (!usesAurora && !state.walletOnly) startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
@@ -249,6 +252,8 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     document.querySelector('#add-contact-details').open = true;
     updateSaved();
   });
+  const rotation = document.querySelector('#key-rotation');
+  if (rotation) mountKeyRotation(rotation, state, validateSessionWallet, onRotated);
   function report(message) {
     feedback = message;
     status.textContent = message;
@@ -302,8 +307,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     const active = () => button.isConnected && state.session === token &&
       state.identity === identity && state.sessionExpires * 1000 > Date.now();
     if (!output || !token || !active()) return;
-    if (publicKey) {
-      publicKey = '';
+    if (button.getAttribute('aria-expanded') === 'true') {
       output.textContent = '';
       button.textContent = 'Show my public encryption key';
       button.setAttribute('aria-expanded', 'false');
@@ -312,31 +316,28 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     button.disabled = true;
     output.textContent = 'Loading your public encryption key…';
     try {
-      if (validateSessionWallet && !(await validateSessionWallet(token))) return;
+      if (validateSessionWallet && !(await validateSessionWallet(token))) throw Error('Could not verify your wallet.');
       if (!active()) return;
-      const record = await loadIdentity(identity);
-      let encryptionKey;
-      if (!state.walletOnly && record?.keys?.encryption?.publicKey) {
-        encryptionKey = (await exportPublicKeys(record.keys)).encryption_public;
-      } else {
-        const response = await fetch(new URL('/contacts', nodeBase()), {
-          method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ session_token: token }),
-          signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
-        const account = await response.json();
-        if (account.identity !== identity) throw Error('The gateway returned a different account.');
-        encryptionKey = account.encryption_public;
-      }
+      // An original device may still hold its retired key after a rotation elsewhere.
+      // Only the authenticated account response can identify today's registered key.
+      const response = await fetch(new URL('/contacts', nodeBase()), {
+        method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+        referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_token: token }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw Error('The gateway could not load your registered public key. Try again.');
+      const account = await response.json();
+      if (account.identity !== identity) throw Error('The gateway returned a different account.');
+      const encryptionKey = account.encryption_public;
       if (typeof encryptionKey !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey) ||
           btoa(atob(encryptionKey)) !== encryptionKey) {
         throw Error('Your registered public encryption key is unavailable from this browser and the gateway.');
       }
       if (!active()) return;
-      publicKey = encryptionKey;
-      output.textContent = publicKey;
+      if (validateSessionWallet && !(await validateSessionWallet(token))) throw Error('Could not verify your wallet.');
+      if (!active()) return;
+      output.textContent = encryptionKey;
       button.textContent = 'Hide my public encryption key';
       button.setAttribute('aria-expanded', 'true');
     } catch (error) {
@@ -483,4 +484,5 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
   });
   on('#refresh-inbox','click',()=>task(async(api,active)=>{ await synchronize(api,active); if(active())feedback='Inbox refreshed'; }));
 }
+
 
