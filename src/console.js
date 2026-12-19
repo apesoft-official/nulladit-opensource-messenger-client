@@ -1117,6 +1117,65 @@ async function clearSession(reason, revoke = true, broadcast = true) {
   if (revoke && setupToken && navigator.onLine) await revokeSetupSession(setupToken);
 }
 
+// MetaMask's single eth_accounts RPC can emit accountsChanged([]) before
+// rejecting a busy read. Its optional batch API keeps errors distinct from
+// empty results. Use it only after the initial connection and selection.
+// Forward every provider event and all other requests unchanged.
+const accountReaders = new WeakMap();
+function metaMaskAccountReader(raw) {
+  if (accountReaders.has(raw)) return accountReaders.get(raw);
+  if (raw.isMetaMask !== true || typeof raw.on !== 'function' ||
+      typeof raw._metamask?.requestBatch !== 'function') return raw;
+  let sequence = 0;
+  const reader = {
+    isMetaMask: true,
+    get selectedAddress() { return raw.selectedAddress; },
+    on: raw.on.bind(raw),
+    request(args) {
+      return args.method === 'eth_accounts' ? accounts() : raw.request(args);
+    },
+  };
+  async function accounts() {
+    const id = ++sequence;
+    const generation = authGeneration;
+    const wallet = state.wallet;
+    const current = () => generation === authGeneration &&
+      state.walletProvider === reader && state.wallet === wallet;
+    const invalid = () => {
+      if (current()) void clearSession('Wallet changed or disconnected. Sign in again.');
+      throw Error('Connected wallet changed');
+    };
+    const changed = () => {
+      const selected = raw.selectedAddress;
+      return !current() || !wallet || raw.isConnected?.() === false ||
+        (typeof selected === 'string' && selected.toLowerCase() !== wallet.toLowerCase());
+    };
+    if (changed()) return invalid();
+    let replies;
+    try {
+      replies = await raw._metamask.requestBatch([{jsonrpc: '2.0', method: 'eth_accounts', id}]);
+    } catch (error) {
+      if (changed() || [4100, 4900, 4901].includes(Number(error?.code))) return invalid();
+      throw error;
+    }
+    if (changed() || !Array.isArray(replies) || replies.length !== 1 ||
+        replies[0]?.id !== id || replies[0].jsonrpc !== '2.0') return invalid();
+    const [response] = replies;
+    if ('error' in response) {
+      const code = response.error?.code;
+      if ('result' in response || !Number.isInteger(code) || [4100, 4900, 4901].includes(code)) return invalid();
+      throw Object.assign(Error('Wallet account check failed'), {code});
+    }
+    const result = response.result;
+    if (!Array.isArray(result) || !result.length ||
+        !result.every(value => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value)) ||
+        result[0].toLowerCase() !== wallet.toLowerCase()) return invalid();
+    return result;
+  }
+  accountReaders.set(raw, reader);
+  return reader;
+}
+
 function bindProviderEvents(provider) {
   if (boundProviders.has(provider) || !provider?.on) return;
   boundProviders.add(provider);
@@ -1268,7 +1327,7 @@ async function connectBrowserWallet() {
 
   try {
     const phantom = state.walletKind === 'phantom';
-    const provider = phantom ? await discoverPhantomProvider() : selectProvider(state.walletKind);
+    let provider = phantom ? await discoverPhantomProvider() : selectProvider(state.walletKind);
     if (attempt !== authGeneration) return;
     if (!provider?.request) {
       throw new Error('Compatible browser wallet not detected');
@@ -1316,6 +1375,7 @@ async function connectBrowserWallet() {
     }
     if (attempt !== authGeneration) return;
     state.wallet = wallet;
+    if (state.walletKind === 'metamask') provider = metaMaskAccountReader(provider);
     state.walletProvider = provider;
     state.phantomSetupAddress = null;
     try { localStorage.setItem('nulladit.wallet-kind', state.walletKind); } catch {}
