@@ -1165,7 +1165,8 @@ async function validateSessionWallet(token = state.session, { passive = false } 
   } catch (error) {
     // A temporary read failure cannot authorize an action. Background checks
     // can retry, but revoked permissions and disconnections end access now.
-    if (stillCurrent() && ((!token && !passive) || [4100, 4900].includes(Number(error?.code)))) {
+    const retryRead = passive && state.walletKind === 'metamask';
+    if (stillCurrent() && ((!token && !retryRead) || [4100, 4900, 4901].includes(Number(error?.code)))) {
       await clearSession('Active wallet could not be verified. Sign in again.');
     }
     return false;
