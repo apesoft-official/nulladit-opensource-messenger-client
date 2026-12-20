@@ -147,7 +147,7 @@ async function run(browser, scenario) {
             await new Promise(resolve=>setTimeout(resolve,until*1000-Date.now()+250));
             return reply({offer_token:fresh(),network_name:'Expired Lake 101',expires_at:until,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
           }
-          return reply({offer_token:fresh(),network_name:'Maple Lake '+(500+offers),expires_at:scenario==='offer-expiry'&&offers===1?Math.floor(Date.now()/1000)+4:expires,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
+          return reply({offer_token:fresh(),network_name:'Maple Lake '+(500+offers),expires_at:['offer-expiry','offline-offer'].includes(scenario)&&offers===1?Math.floor(Date.now()/1000)+4:expires,locked:false,messaging_registration:'era-permanent-v1',registration_accepted:true});
         case '/setup/logout':
           assert.deepEqual(body, { token: setup });
           return reply({ revoked: true });
@@ -257,6 +257,32 @@ async function run(browser, scenario) {
     };
     if(['finish-error','first-503','first-lost'].includes(scenario)){
       await proceed();
+    }else if(['offline-reconnect','offline-change','offline-offer'].includes(scenario)){
+      await page.context().setOffline(true);
+      await page.locator('#setup-offline').waitFor();
+      assert.equal(await name.innerText(),'Maple Lake 501');
+      assert.ok(await use.isDisabled());
+      assert.ok(await generate.isDisabled());
+      await checkSafety();
+      if(scenario==='offline-change'){
+        await page.evaluate(alt=>window.ethereum.events.accountsChanged([alt]),alt);
+        await signOut.waitFor();
+      }
+      if(scenario==='offline-offer'){
+        await page.getByRole('heading',{name:'Choose a new name'}).waitFor();
+        assert.ok(await use.isDisabled());
+        assert.ok(await generate.isDisabled());
+      }
+      await page.context().setOffline(false);
+      await page.locator('#setup-offline').waitFor({state:'detached'});
+      if(scenario==='offline-change'){
+        assert.equal(await name.count(),0);
+        assert.ok(await signOut.isVisible());
+      }else{
+        if(scenario==='offline-offer') assert.ok(await use.isDisabled());
+        else await checkName();
+        await proceed();
+      }
     }else if(['first-profile','second-profile'].includes(scenario)){
       const reads=await page.evaluate(()=>window.ethereum.reads);
       await page.evaluate(alt=>{
@@ -320,7 +346,7 @@ async function run(browser, scenario) {
 const browser=await ({chromium,firefox,webkit}[process.env.BROWSER||'chromium']).launch();
 try{
  const cases=process.argv.slice(2);
- const runs=cases.length?cases:['late-first','late-next','first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-1-denied','after-2-denied'];
+ const runs=cases.length?cases:['offline-reconnect','offline-change','offline-offer','late-first','late-next','first-profile','second-profile','generate/-32000','use/-32002','gateway','denied','setup-expiry','offer-expiry','generate/4100','use/4900','generate/4901', 'finish-error','first-503','receipt','after-1','after-2','lost','first-lost','after-2-disconnect','after-2-change','after-2-chain','after-1-denied','after-2-denied'];
  let failures=0;
  for(let i=0;i<runs.length;i+=3)for(const item of await Promise.allSettled(runs.slice(i,i+3).map(s=>run(browser,s))))if(item.status==='rejected')failures++;
  console.log('Results',runs.length-failures,'passed,',failures,'failed');

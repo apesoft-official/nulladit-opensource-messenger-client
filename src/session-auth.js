@@ -493,8 +493,15 @@ export async function registerTesterAccount({
     wallet, identity, networkName, offerToken
   );
   const paidName = offerDeadline !== undefined;
+  // Do not open a new wallet prompt or submit a name while offline. A
+  // prompt already open may finish once online, subject to all normal checks.
+  const requireNetwork = () => {
+    if (paidName && globalThis.navigator?.onLine === false) {
+      throw new Error('Name not submitted. Reconnect and choose Use account again.');
+    }
+  };
   const walletSignature = await signWalletMessage(
-    provider, wallet, lockMessage, offerDeadline, CHAIN_ID, signal, undefined, paidName
+    provider, wallet, lockMessage, offerDeadline, CHAIN_ID, signal, requireNetwork, paidName
   );
 
   const publicKeys = await exportPublicKeys(record.keys);
@@ -516,6 +523,7 @@ export async function registerTesterAccount({
   if (offerDeadline !== undefined && Date.now() >= offerDeadline * 1000) {
     throw new Error('Name offer expired before submission.');
   }
+  requireNetwork();
   const result = await post('/setup/register', {
     setup_token: setupToken,
     offer_token: offerToken,

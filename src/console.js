@@ -1765,8 +1765,47 @@ async function verifySetupWallet(attempt) {
   return true;
 }
 
+// A network transition is not a wallet disconnect. Preserve a short-lived
+// chooser in this tab only. Do not interfere with receipt watches or a
+// pending payment. The original expiry and wallet checks keep running.
+function canPauseSetup() {
+  return state.showAccountSetup && state.setupToken && state.wallet && state.walletProvider &&
+    state.setupExpires * 1000 > Date.now() && !state.registrationReceipt &&
+    (!registrationAttempt || state.resumePaidSetup);
+}
+
+function updateSetupConnectivity() {
+  const card = document.querySelector('.account-setup-card');
+  if (!card) return;
+  const note = card.querySelector('#setup-offline');
+  if (navigator.onLine === false && canPauseSetup()) {
+    // Never rebuild the form here. The pending signature owns its disabled buttons.
+    for (const button of card.querySelectorAll('#generate-setup-name:enabled, #lock-setup-name:enabled, #check-paid-name:enabled')) {
+      button.dataset.pausedOffline = 'true';
+      button.disabled = true;
+    }
+    if (!note) {
+      const status = document.createElement('p');
+      status.id = 'setup-offline';
+      status.setAttribute('role', 'status');
+      status.textContent = 'You’re offline. Reconnect to continue. Your setup and name can still expire.';
+      card.querySelector('h1').after(status);
+    }
+  } else if (note) {
+    note.remove();
+    for (const button of card.querySelectorAll('[data-paused-offline]')) {
+      delete button.dataset.pausedOffline;
+      button.disabled = false;
+    }
+  }
+}
+
 window.addEventListener('offline', () => {
   if (state.session) return;
+  if (canPauseSetup()) {
+    updateSetupConnectivity();
+    return;
+  }
   registrationAttempt?.abort();
   stopRegistrationReceiptWatch();
   state.pendingNameCheck = false;
@@ -1776,6 +1815,7 @@ window.addEventListener('offline', () => {
 });
 
 window.addEventListener('online', recheckWallet);
+window.addEventListener('online', updateSetupConnectivity);
 
 
 let nodeTimer;
@@ -2099,6 +2139,7 @@ export function renderConsole() {
       renderConsole();
     });
 
+    if (state.showAccountSetup) updateSetupConnectivity();
     document.querySelector('#check-paid-name')?.addEventListener('click', () => connectNodeSession(false));
     document.querySelector('#exit-name-check')?.addEventListener('click', () =>
       clearSession('Sign in with the same wallet to check your account. Do not pay again.', true, false));
