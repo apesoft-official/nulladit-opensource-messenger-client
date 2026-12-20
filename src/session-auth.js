@@ -461,6 +461,39 @@ function permanentNameMessage(
   ].join('\n');
 }
 
+// A successful IndexedDB write can still leave an unreadable CryptoKey.
+// Check a separate transaction before requesting a permanent name signature.
+// Never replace a listed identity if this browser cannot load its keys.
+async function confirmedPaidIdentity(identity, wallet, signal) {
+  const unavailable = () => new Error(
+    'Could not confirm this browser saved your device keys. Keep your browser data and registration receipt. ' +
+    'Check browser storage and try again with the same wallet. Do not pay again.'
+  );
+  const create = async () => {
+    if ((await listIdentities()).includes(identity)) throw unavailable();
+    signal?.throwIfAborted();
+    return generateIdentity();
+  };
+  const selected = await getOrCreateIdentity(identity, create, wallet, signal);
+  signal?.throwIfAborted();
+  try {
+    const stored = await loadIdentity(identity);
+    if (stored?.identity !== identity || stored.wallet !== selected.wallet ||
+        !stored.keys?.signing?.privateKey || !stored.keys?.encryption?.privateKey) {
+      throw unavailable();
+    }
+    const first = await exportPublicKeys(selected.keys);
+    const second = await exportPublicKeys(stored.keys);
+    if (first.device_public !== second.device_public || first.encryption_public !== second.encryption_public) {
+      throw unavailable();
+    }
+    return stored;
+  } catch {
+    signal?.throwIfAborted();
+    throw unavailable();
+  }
+}
+
 export async function registerTesterAccount({
   provider,
   wallet,
@@ -482,7 +515,9 @@ export async function registerTesterAccount({
   await assertWalletContext(provider, wallet);
   signal?.throwIfAborted();
   const identity = identityForName(networkName);
-  const record = await getOrCreateIdentity(identity, generateIdentity, wallet, signal);
+  const record = offerDeadline !== undefined
+    ? await confirmedPaidIdentity(identity, wallet, signal)
+    : await getOrCreateIdentity(identity, generateIdentity, wallet, signal);
   signal?.throwIfAborted();
 
   if (!record?.keys?.signing?.privateKey) {

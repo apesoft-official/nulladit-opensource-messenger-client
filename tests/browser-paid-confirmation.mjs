@@ -273,11 +273,38 @@ async function run(browser, mode) {
       console.log('PASS paid name retained after', step);
     };
     await unchanged('setup');
+    if(mode==='unreadable'){
+      // Simulate a completed write followed by an empty read in a new transaction.
+      await page.evaluate(()=>{
+        const get=IDBObjectStore.prototype.get,add=IDBObjectStore.prototype.add;
+        window.saves=0;
+        IDBObjectStore.prototype.add=function(...args){
+          if(this.name==='identities')window.saves++;
+          return add.apply(this,args);
+        };
+        IDBObjectStore.prototype.get=function(...args){
+          if(this.name==='identities'&&this.transaction.mode==='readonly'&&window.saves)
+            return get.call(this,'absent-in-this-fixture');
+          return get.apply(this,args);
+        };
+        window.restoreReads=()=>{IDBObjectStore.prototype.get=get};
+      });
+      for(let count=1;count<=2;count++){
+        await use.click();
+        await page.getByText(/Could not confirm this browser/).waitFor();
+        await use.waitFor();
+        expected.push('/setup/name');
+        await unchanged('unreadable storage '+count);
+        assert.equal(await page.evaluate(()=>window.saves),1);
+      }
+      await page.evaluate(()=>window.restoreReads());
+    }
     await use.click();
     const check=page.locator('#check-paid-name:enabled');
     await check.waitFor();
     await page.waitForTimeout(250);
     assert.ok(registered);
+    if(mode==='unreadable')assert.equal(await page.evaluate(()=>window.saves),1);
     assert.deepEqual(signatures,['receipt','login','setup','name']);
     assert.deepEqual(actions,[...expected,'/setup/name','/setup/register']);
     assert.equal(await saved(),hash);
@@ -393,7 +420,7 @@ await new Promise((resolve,reject) => http.once('error', reject).listen(port, '1
 try {
   const result = await Promise.allSettled((process.env.BROWSER?[process.env.BROWSER]:['chromium','firefox','webkit']).map(async name => {
     const browser = await ({chromium,firefox,webkit}[name]).launch();
-    try { for(const mode of process.argv.length>3?process.argv.slice(3):['lost','gateway','transient','reject','wrong','cancel','switch','chain','disconnect','expiry','switch-pending'])await run(browser,mode); console.log('PASS browser', name); } finally { await browser.close(); }
+    try { for(const mode of process.argv.length>3?process.argv.slice(3):['unreadable','lost','gateway','transient','reject','wrong','cancel','switch','chain','disconnect','expiry','switch-pending'])await run(browser,mode); console.log('PASS browser', name); } finally { await browser.close(); }
   }));
   for (const row of result) if (row.status === 'rejected') {console.error(row.reason); process.exitCode=1;}
 } finally {
