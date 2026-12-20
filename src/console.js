@@ -1257,20 +1257,35 @@ async function validateSessionWallet(token = state.session, { passive = false, r
 
   try {
     const busy = Symbol('pending wallet read');
+    // A temporary failure can settle Promise.all before its sibling returns.
+    // Process definitive evidence on each read, even when the other is pending.
     const read = async method => {
-      try { return await provider.request({ method }); }
-      catch (error) {
+      let value;
+      try {
+        value = await provider.request({ method });
+      } catch (error) {
+        const code = Number(error?.code);
+        if (stillCurrent() && [4100, 4900, 4901].includes(code)) {
+          await clearSession('Active wallet could not be verified. Sign in again.');
+        }
         if (retrySetupRead && !token && state.walletKind === 'metamask' &&
-            [-32002, -32000].includes(Number(error?.code))) return busy;
+            [-32002, -32000].includes(code)) return busy;
         throw error;
       }
+      if (!stillCurrent()) return busy;
+      const matches = method === 'eth_accounts'
+        ? Array.isArray(value) && typeof value[0] === 'string' && value[0].toLowerCase() === wallet.toLowerCase()
+        : Number(value) === (state.walletKind === 'phantom' ? PHANTOM_SIGN_IN_CHAIN_ID : 324);
+      if (!matches) {
+        await clearSession('Wallet changed or disconnected. Sign in again.');
+        throw Error('Connected wallet changed');
+      }
+      return value;
     };
     const [accounts, chainHex] = await Promise.all([read('eth_accounts'), read('eth_chainId')]);
     if (!stillCurrent()) return false;
     const selectedAddress = state.walletKind === 'metamask' ? provider.selectedAddress : undefined;
-    if ((accounts !== busy && accounts?.[0]?.toLowerCase() !== wallet.toLowerCase()) ||
-        (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) ||
-        (chainHex !== busy && Number(chainHex) !== (state.walletKind === 'phantom' ? PHANTOM_SIGN_IN_CHAIN_ID : 324))) {
+    if (typeof selectedAddress === 'string' && selectedAddress.toLowerCase() !== wallet.toLowerCase()) {
       await clearSession('Wallet changed or disconnected. Sign in again.');
       return false;
     }
