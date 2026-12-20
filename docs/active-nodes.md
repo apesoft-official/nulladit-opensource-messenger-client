@@ -14,7 +14,13 @@ The advertised profile combines X25519 and ML-KEM-768 to establish a shared secr
 
 On December 19, 2026, the [hosted beta provider](https://nulladit.org/src/aurora-provider.js) was present in the browser distribution. Its [release record](https://nulladit.org/src/aurora/release-identity.json) matched the release and profile reported by the [production gateway](https://node.nulladit.org/ratchet/v3/config). The beta may require sign-in to view the files. The [build-time provider contract](aurora-client.md) explains why a default source build differs.
 
-Active Nodes describes the browser bundle separately from the gateway. To check an individual message, see the [message label guide](https://nulladit.org/encryption/). An unknown label leaves protection unconfirmed. The release record does not attest to a specific exchange.
+Active Nodes describes the browser bundle separately from the gateway. See the [message label guide](https://nulladit.org/encryption/). An unknown or missing label leaves the message profile unconfirmed. The release record does not attest to a specific exchange.
+
+### History display check
+
+On December 19, 2026, the hosted beta’s Aurora history views could display the sender and text without a profile icon. The [source client’s badge renderer](../src/message-badge.js) describes the icons where they appear. The absence of a badge does not establish a downgrade. No private messages were inspected.
+
+For a repeat check, compare the SHA-256 of the hosted conversation module with `3bfd6a812f3832789157d05bc04ae0fcacfd0a9a19fda8048c0d557b6fdba783` and inspect how its saved and active history views render entries. This observation applies to that file only. The [gateway configuration](https://node.nulladit.org/ratchet/v3/config) cannot substitute for this check.
 
 ## Staging — what is being tested
 

@@ -29,8 +29,8 @@ release and SHA-256 fingerprint of the decoded Ed25519 receipt key against separ
 [production gateway](https://node.nulladit.org/ratchet/v3/config) advertised
 X25519 + ML-KEM-768 and SPQR v1. The [staging gateway](https://staging-node.nulladit.org/ratchet/v3/config)
 advertised X25519 + Kyber1024 for testing. The [hosted beta](active-nodes.md#browser-build-and-message-evidence)
-has a separate Aurora panel. Check the [message labels](https://nulladit.org/encryption/)
-for the protection reported by your client. The source build keeps history transfer disabled.
+has a separate Aurora panel. See the [message label guide](https://nulladit.org/encryption/).
+If a label is missing, the message profile remains unconfirmed. The source build keeps history transfer disabled.
 Matching public configuration alone cannot authenticate a conversation or
 authorize an update. A missing or changed profile leaves the conversation and
 stored history untouched. An unavailable node can be checked again.

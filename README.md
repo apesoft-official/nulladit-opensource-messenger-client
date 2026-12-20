@@ -21,6 +21,8 @@ Independent developers can build compatible clients using our open-source code. 
 
 [Active Nodes](https://nulladit.org/?client=1&view=active-nodes) lists each gateway’s production and staging evidence.
 
+The [hosted beta](docs/active-nodes.md#browser-build-and-message-evidence) includes Aurora Passage. Its history can show a sender and text without identifying the encryption profile of that message.
+
 The standard build of this repository ships [without the Aurora provider](src/aurora-provider.js). It uses [Classical v1](src/crypto.js) with X25519 and AES-256-GCM. A gateway profile cannot establish the encryption used by an individual message. [Read about message labels on Nulladit.org](https://nulladit.org/encryption/).
 
 ## Independent messenger clients
