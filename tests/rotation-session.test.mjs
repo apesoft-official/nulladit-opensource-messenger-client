@@ -23,7 +23,7 @@ test('ordinary mounting never signs, enrolls, rotates or creates policy',()=>{
   assert.equal(mountRotationSession(f.input),true);
   assert.equal(f.calls.mount,1);
   assert.deepEqual({wallet:f.calls.wallet,factor:f.calls.factor,rotated:f.calls.rotated},{wallet:0,factor:0,rotated:0});
-  assert.deepEqual(Object.keys(f.calls.options).sort(),['enroll','identity','isActive','onRotated','session','signFactor','wallet']);
+  assert.deepEqual(Object.keys(f.calls.options).sort(),['enroll','identity','isActive','onRotated','onUncertain','session','signFactor','wallet']);
 });
 
 test('wallet and original-device proofs remain separate explicit callbacks',async()=>{
@@ -105,3 +105,38 @@ for (const kind of ['wallet','factor']) {
     }
   });
 }
+
+test('an uncertain confirmation can end only its own local session and only once',()=>{
+  for (const change of ['none','left contacts','new login','wallet','identity','provider']) {
+    const f=fixture();
+    let ended=0;
+    f.input.onUncertain=()=>ended++;
+    mountRotationSession(f.input);
+    if (change==='left contacts') {
+      f.state.tab='messages';
+      f.root.isConnected=false;
+      f.stop.abort();
+    }
+    if (change==='new login') f.state.session='new token';
+    if (change==='wallet') f.state.wallet='0x'+'cd'.repeat(20);
+    if (change==='identity') f.state.identity='bob';
+    if (change==='provider') f.state.walletProvider={request(){}};
+    f.calls.options.onUncertain();
+    f.calls.options.onUncertain();
+    f.calls.options.onRotated({account:'alice'});
+    assert.equal(ended,['none','left contacts'].includes(change)?1:0,change);
+    assert.equal(f.calls.rotated,0,change);
+    assert.deepEqual([f.calls.wallet,f.calls.factor,f.calls.validate],[0,0,0]);
+  }
+});
+
+test('completed rotation cannot be replaced by late uncertainty',()=>{
+  const f=fixture();
+  let ended=0;
+  f.input.onUncertain=()=>ended++;
+  mountRotationSession(f.input);
+  f.calls.options.onRotated({account:'alice'});
+  f.calls.options.onUncertain();
+  f.calls.options.onRotated({account:'alice'});
+  assert.deepEqual([ended,f.calls.rotated],[0,1]);
+});

@@ -1712,7 +1712,9 @@ function bind() {
         if (result?.account === state.identity) {
           await clearSession('Encryption key rotated. All Contact Seals are broken. Sign in again to reconnect separately.', false);
         }
-      });
+      },
+      // No remote logout or cross-tab reset for an unverified result.
+      () => clearSession('Rotation outcome uncertain. Keep this browser’s data. Sign in again, open Contacts and choose “Check registered key on this browser”. Do not rotate again to check.', false, false));
   }
   if (state.session && (usesAurora || state.walletOnly)) bindAccountSnapshot(state, renderConsole, validateSessionWallet);
   if (state.session && ['contacts','messages'].includes(state.tab)) paintNicknames(state, nodeBase().origin);

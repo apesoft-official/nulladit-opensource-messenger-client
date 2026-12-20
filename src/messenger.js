@@ -227,7 +227,7 @@ export function messengerView(state, esc) {
       <form class="composer" id="composer"><input name="message" aria-label="Message (maximum 500 Unicode characters)" maxlength="${MAX_MESSAGE_CHARACTERS * 2}" placeholder="Message (max 500 characters)" ${!selected||busy?'disabled':''} required><button ${!selected||busy?'disabled':''}>Send</button></form>
     </section></div>`;
 }
-export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc, onRotated) {
+export function bindMessenger(state, render, validateSessionWallet, refreshApprovals, esc, onRotated, onUncertain) {
   if (!usesAurora && !state.walletOnly) startPolling(state, validateSessionWallet);
   const chatBody=document.querySelector('.message-layout .chat-body');
   if(chatBody && lastRenderedContact!==selected) {
@@ -253,7 +253,7 @@ export function bindMessenger(state, render, validateSessionWallet, refreshAppro
     updateSaved();
   });
   const rotation = document.querySelector('#key-rotation');
-  if (rotation) mountKeyRotation(rotation, state, validateSessionWallet, onRotated);
+  if (rotation) mountKeyRotation(rotation, state, validateSessionWallet, onRotated, onUncertain);
   function report(message) {
     feedback = message;
     status.textContent = message;

@@ -125,11 +125,11 @@ export function closeKeyRotation() {
   rotationStop = undefined;
 }
 
-export function mountKeyRotation(root, state, validate, onRotated) {
+export function mountKeyRotation(root, state, validate, onRotated, onUncertain) {
   closeKeyRotation();
   const origin = nodeBase().origin;
   const stop = rotationStop = new AbortController();
-  if (!canRotateKeys || !mountRotationSession({root,state,validate,onRotated,provider,origin,stop,
+  if (!canRotateKeys || !mountRotationSession({root,state,validate,onRotated,onUncertain,provider,origin,stop,
     signWallet:({walletProvider,wallet,prompt,expires,signal})=>
       signOnEra(walletProvider,wallet,prompt,expires,signal),
     signFactor:request=>signLocalRotationFactor(request)})) closeKeyRotation();
