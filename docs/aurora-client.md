@@ -6,6 +6,8 @@ standard public build ships a null provider and continues to use the current
 messenger. A configured build never resubmits an Aurora draft through that
 messenger. There is no runtime provider URL or switch in local storage.
 
+See [browser build and message evidence](active-nodes.md#browser-build-and-message-evidence) for the December 19 hosted beta check and the [message label guide](https://nulladit.org/encryption/) for earlier messages.
+
 ## Provider contract
 
 A distributor must review the complete client and provider together. The

@@ -161,3 +161,37 @@ test('SFO3 separates its production endpoint from the distinct test gateway', ()
   const independent = messagingPanels({mode:'public',aurora_staging_release:observedAurora.revision},true,false,'','');
   assert.doesNotMatch(independent,/4b696f5|Kyber1024|Separate test gateway/);
 });
+
+test('Active Nodes distinguishes the source build from the gateway profile', () => {
+  const panel = messagingPanels(null, false, true, '', '').split('node-staging')[0];
+  assert.match(panel, /This browser build<\/strong> uses Classical v1/);
+  assert.doesNotMatch(panel, /This browser build includes Aurora Passage|Browser release details/);
+  assert.match(panel, /gateway profile combines X25519 with ML-KEM-768/);
+  assert.match(panel, /individual message/);
+});
+
+test('Active Nodes only describes Aurora when the build supplies a provider', async t => {
+  const {mkdtemp, readFile, writeFile, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {pathToFileURL} = await import('node:url');
+  const source = await readFile(new URL('../src/node-security.js', import.meta.url));
+  for (const [stub, present] of [['{verify(){}, contacts(){}, mount(){}}', true], ['{}', false]]) {
+    const dir = await mkdtemp(join(tmpdir(), 'node-evidence-'));
+    t.after(() => rm(dir, {recursive:true,force:true}));
+    await writeFile(join(dir,'package.json'), '{"type":"module"}');
+    await writeFile(join(dir,'aurora-provider.js'), 'export default ' + stub + ';');
+    await writeFile(join(dir,'node-security.js'), source);
+    const {messagingPanels} = await import(pathToFileURL(join(dir,'node-security.js')));
+    const panel = messagingPanels(null,false,true,'','').split('node-staging')[0];
+    assert.doesNotMatch(panel, /Classical v1|ships without an Aurora provider/);
+    assert.equal(panel.includes('This browser build includes Aurora Passage.'), present);
+    assert.equal(panel.includes('Browser encryption profile unconfirmed.'), !present);
+    assert.equal(panel.includes('href="/src/aurora/release-identity.json"'), present);
+    assert.equal(panel.includes('href="/encryption/"'), present);
+    assert.match(panel, /cannot verify an individual message/);
+    for (const report of [{mode:'stopped'}, {security_profile:'unknown'}]) {
+      assert.doesNotMatch(messagingPanels(report,true,true,'',''), /Browser release details/);
+    }
+  }
+});

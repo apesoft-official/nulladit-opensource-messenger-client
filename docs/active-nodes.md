@@ -8,7 +8,13 @@ On December 14, 2026 the [SFO3 production gateway configuration](https://node.nu
 
 The advertised profile combines X25519 and ML-KEM-768 to establish a shared secret. The X25519 Double Ratchet and Sparse Post-Quantum Ratchet (SPQR v1 with ML-KEM-768) refresh keys during a conversation. The first uses conventional cryptography. The second adds a method designed to withstand quantum attacks. A final approved public implementation matching this production release has not been established.
 
-**December 15, 2026 recheck.** The endpoint returned the same release, profile, key agreement, ratchets and two true production flags. The [standard browser client](aurora-client.md) ships without an Aurora provider and uses Classical v1. See the [encryption guide and message labels](https://nulladit.org/encryption/) for the scope of each observation.
+**December 15, 2026 recheck.** The endpoint returned the same release, profile, key agreement, ratchets and two true production flags. The [default source build](../src/aurora-provider.js) omits the Aurora provider and uses Classical v1. See the [encryption guide and message labels](https://nulladit.org/encryption/) for the scope of each observation.
+
+## Browser build and message evidence
+
+On December 19, 2026, the [hosted beta provider](https://nulladit.org/src/aurora-provider.js) was present in the browser distribution. Its [release record](https://nulladit.org/src/aurora/release-identity.json) matched the release and profile reported by the [production gateway](https://node.nulladit.org/ratchet/v3/config). The beta may require sign-in to view the files. The [build-time provider contract](aurora-client.md) explains why a default source build differs.
+
+Active Nodes describes the browser bundle separately from the gateway. To check an individual message, see the [message label guide](https://nulladit.org/encryption/). An unknown label leaves protection unconfirmed. The release record does not attest to a specific exchange.
 
 ## Staging — what is being tested
 

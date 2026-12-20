@@ -1,3 +1,5 @@
+import provider from './aurora-provider.js';
+
 // Human-readable names for owner-designated update families. A release label
 // comes from the enrolled operator or the dated deployment record.
 const designations = new Map([
@@ -114,22 +116,38 @@ export function walletSecurity(report, fresh = false) {
     (!report ? '<small>Wallet endpoint observation · ' + observedAurora.checked + '</small>' : '') + '</section>';
 }
 
+// Use the same bundled module as Messages. This describes client capability
+// only. A gateway announcement cannot establish what a device negotiated.
+function browserEvidence() {
+  const guide = '<a href="/encryption/">How to check message labels</a>';
+  if (provider === null) {
+    return '<p><strong>This browser build</strong> uses Classical v1 (X25519 and AES-256-GCM). It does not include an Aurora provider.</p>';
+  }
+  if (typeof provider?.verify !== 'function' || typeof provider?.mount !== 'function' ||
+      typeof provider?.contacts !== 'function') {
+    return '<p>Browser encryption profile unconfirmed.</p>';
+  }
+  return '<p><strong>This browser build includes Aurora Passage.</strong> Check the label on each message to see its protection.</p>' +
+    '<p><a href="/src/aurora/release-identity.json">Browser release details</a> · ' + guide + '</p>';
+}
+
 function productionEvidence(recognized, announced) {
   const basis = recognized
     ? 'The signed node report identifies a hybrid configuration. It does not verify the encryption negotiated for a particular conversation.'
-    : announced ? 'A signed production encryption profile is still pending. The exact client build and encryption used for individual messages remain unverified.'
+    : announced ? 'A signed production encryption profile is still pending. A gateway configuration alone cannot verify an individual message.'
     : 'No current, recognized encryption profile is available for this node.';
   return `<section class="node-evidence" aria-label="Production evidence">
-    <h5>Encryption evidence</h5><p>${basis}</p>
-    ${announced ? `<p><strong>Production gateway configuration · December 15, 2026</strong></p>
+    <h5>Encryption evidence</h5>
+    ${announced ? browserEvidence() : ''}
+    <p>${basis}</p>
+    ${announced ? `<p><strong>Production gateway configuration · December 19, 2026</strong></p>
       <p>Observed gateway revision · <code>4b696f5e967b0f8307cfc74e0b375d43e8700153</code></p>
       <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
-      <p>The standard public browser client ships without an Aurora provider and uses Classical v1 (X25519 and AES-256-GCM). The profile below describes the gateway.</p>
-      <p>Initial key agreement combines X25519 with ML-KEM-768. Devices use these methods to establish a shared secret.</p>
+      <p>The gateway profile combines X25519 with ML-KEM-768 for initial key agreement. Devices use these methods to establish a shared secret.</p>
       <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
-      <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/32c32006b605f4c07d6342b37e1437fff61c103d/docs/active-nodes.md#L5-L9','Dated profile record on GitHub')}</p>` : ''}
+      <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/32c32006b605f4c07d6342b37e1437fff61c103d/docs/active-nodes.md#L5-L9','December 15 profile record on GitHub')}</p>` : ''}
     ${recognized ? '<p>' + github(transportSource + '#L9-L15', 'GitHub · Matching algorithm definitions') + ' · Profile reference only. No verified production build match.</p>' : ''}
-    <p>No final approved public implementation has been matched to this node’s running messaging build.</p>
+    ${announced ? '' : '<p>No final approved public implementation has been matched to this node’s running messaging build.</p>'}
     <small>Live message encryption has not been independently verified for this node.</small>
   </section>`;
 }
