@@ -127,7 +127,7 @@ function browserEvidence() {
       typeof provider?.contacts !== 'function') {
     return '<p>Browser encryption profile unconfirmed.</p>';
   }
-  return '<p><strong>This browser build includes Aurora Passage.</strong> Check the label on each message to see its protection.</p>' +
+  return '<p><strong>This browser build includes Aurora Passage.</strong> A missing message label leaves that message’s protection unconfirmed.</p>' +
     '<p><a href="/src/aurora/release-identity.json">Browser release details</a> · ' + guide + '</p>';
 }
 

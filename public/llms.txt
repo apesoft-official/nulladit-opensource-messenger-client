@@ -1,11 +1,12 @@
 # NULLADIT
 
-> Nulladit.org is Apesoft Canada’s official encrypted messenger site. Learn how the standard browser client uses Classical v1 and where to check gateway evidence.
+> Nulladit.org is Apesoft Canada’s official encrypted messenger site. Compare Aurora Passage and Classical v1 and learn what a missing message label means.
 
 ## Official resources
 
 - [Open Nulladit.org](https://nulladit.org/): Apesoft Canada's only official site for the NULLADIT browser messenger.
-- [NULLADIT encryption and message labels](https://nulladit.org/encryption/) — The standard public browser client uses Classical v1. The guide explains its message labels.
+- [NULLADIT encryption and message labels](https://nulladit.org/encryption/) — The hosted beta includes Aurora Passage. The default source build uses Classical v1. A missing label leaves the individual message profile unconfirmed.
+- [Browser build and gateway evidence](https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/eb5dcf947213430a359f0b6dbb3f5bf143738f0d/docs/active-nodes.md#browser-build-and-message-evidence) — December 19, 2026. This record covers capabilities only.
 - [Active Nodes](https://nulladit.org/?client=1&view=active-nodes): Current messaging and staging reports, with sources and verification status.
 - [NOMC — NULLADIT Open Source Messenger Client](https://github.com/apesoft-official/nulladit-opensource-messenger-client): Public client source, build instructions and compatibility documentation.
 - [NODSEL — NULLADIT Deployed Open Source Encryption Logic](https://github.com/apesoft-official/nulladit-deployed-open-source-encryption-logic): Designated reference for deployed encryption. Check the evidence for the exact release before attributing any protection to it.

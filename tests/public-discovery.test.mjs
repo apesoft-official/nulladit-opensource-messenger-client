@@ -104,3 +104,26 @@ test('the public encryption guide separates gateway support from the standard cl
     assert.match(text, /Classical v1/);
   }
 });
+
+test('discovery distinguishes the hosted beta from the source build and covers unlabeled history', async () => {
+  const [home, guide, index, badges] = await Promise.all(
+    ['index.html', 'encryption/index.html', 'llms.txt', 'src/message-badge.js'].map(read),
+  );
+  const evidence = 'https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/eb5dcf947213430a359f0b6dbb3f5bf143738f0d/docs/active-nodes.md#browser-build-and-message-evidence';
+  for (const page of [home, guide, index]) {
+    assert.ok(page.includes(evidence));
+    const text = page.replace(/<[^>]*>/g, '');
+    assert.match(text, /hosted beta includes Aurora Passage/i);
+    assert.match(text, /default source build uses Classical v1/);
+    assert.match(text, /unconfirmed/i);
+    assert.doesNotMatch(text, /check the label (?:beside your|on each) message/i);
+  }
+  assert.match(guide, /Aurora history can show just the sender and text/);
+  assert.ok(guide.includes(evidence.split('#')[0] + '#history-display-check'));
+  const icons = Array.from(badges.matchAll(/\['([^']+)', '([^'·]+).*?'\]/gu));
+  assert.equal(icons.length, 3);
+  for (const [, symbol, name] of icons) {
+    assert.ok(guide.includes(symbol + '</span> ' + name.trim() + '</dt>'));
+  }
+  assert.equal(guide.match(/<dt>/g)?.length, 3);
+});

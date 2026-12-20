@@ -186,6 +186,7 @@ test('Active Nodes only describes Aurora when the build supplies a provider', as
     const panel = messagingPanels(null,false,true,'','').split('node-staging')[0];
     assert.doesNotMatch(panel, /Classical v1|ships without an Aurora provider/);
     assert.equal(panel.includes('This browser build includes Aurora Passage.'), present);
+    assert.equal(panel.includes("A missing message label leaves"), present);
     assert.equal(panel.includes('Browser encryption profile unconfirmed.'), !present);
     assert.equal(panel.includes('href="/src/aurora/release-identity.json"'), present);
     assert.equal(panel.includes('href="/encryption/"'), present);

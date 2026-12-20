@@ -54,7 +54,7 @@ export async function showHistoryTransferAvailability(status, node) {
     const [availability, profile] = await Promise.all([result, checkRatchet(node)]);
     if (!status.isConnected) return;
     status.textContent = messages[availability];
-    ratchet.textContent = profile + ' Check each message label for its protection.';
+    ratchet.textContent = profile + ' A missing message label leaves protection unconfirmed.';
     button.disabled = false;
   };
   const now = Date.now();
