@@ -145,7 +145,7 @@ function productionEvidence(recognized, announced) {
       <p>The public endpoint reported production and profile approval enabled. This dated observation is separate from a signed node report.</p>
       <p>The gateway profile combines X25519 with ML-KEM-768 for initial key agreement. Devices use these methods to establish a shared secret.</p>
       <p>The X25519 Double Ratchet refreshes conventional keys. The Sparse Post-Quantum Ratchet (SPQR v1) uses ML-KEM-768 to add fresh key material designed to resist quantum attacks.</p>
-      <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/32c32006b605f4c07d6342b37e1437fff61c103d/docs/active-nodes.md#L5-L9','December 15 profile record on GitHub')}</p>` : ''}
+      <p>${github('https://node.nulladit.org/ratchet/v3/config','Current gateway configuration')} · ${github('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/67e482a6b9d2abe3044ff18f930ecb3f1e813bfa/docs/active-nodes.md#browser-build-and-message-evidence','December 19 browser and gateway evidence')}</p>` : ''}
     ${recognized ? '<p>' + github(transportSource + '#L9-L15', 'GitHub · Matching algorithm definitions') + ' · Profile reference only. No verified production build match.</p>' : ''}
     ${announced ? '' : '<p>No final approved public implementation has been matched to this node’s running messaging build.</p>'}
     <small>Live message encryption has not been independently verified for this node.</small>

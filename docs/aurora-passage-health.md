@@ -21,10 +21,16 @@ This draft advertisement reports gateway capability. Enabling the transfer contr
 
 ## Checking the selected node
 
-In Chat history, choose **Check this node again** to refresh health and query
-the same HTTPS origin's public GET /ratchet/v3/config. The client compares
-the advertised hybrid algorithms, staging release and SHA-256 fingerprint of
-the decoded Ed25519 receipt public key with the SFO3 staging reference.
+In the default source build, open Chat history and choose **Check this node again**.
+This refreshes health and reads GET `/ratchet/v3/config` on the same HTTPS origin.
+The [display check](../src/aurora-readiness.js) compares the profile, production flags,
+release and SHA-256 fingerprint of the decoded Ed25519 receipt key against separate
+[production and staging records](active-nodes.md). On December 19, 2026 the
+[production gateway](https://node.nulladit.org/ratchet/v3/config) advertised
+X25519 + ML-KEM-768 and SPQR v1. The [staging gateway](https://staging-node.nulladit.org/ratchet/v3/config)
+advertised X25519 + Kyber1024 for testing. The [hosted beta](active-nodes.md#browser-build-and-message-evidence)
+has a separate Aurora panel. Check the [message labels](https://nulladit.org/encryption/)
+for the protection reported by your client. The source build keeps history transfer disabled.
 Matching public configuration alone cannot authenticate a conversation or
 authorize an update. A missing or changed profile leaves the conversation and
 stored history untouched. An unavailable node can be checked again.

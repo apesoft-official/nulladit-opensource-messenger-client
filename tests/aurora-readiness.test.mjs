@@ -73,3 +73,36 @@ test('ordinary two-way encrypted delivery remains separate from the readiness pa
     assert.equal(await to.decrypt(messages[0]),text);
   }
 });
+
+test('the production reference describes only the gateway and leaves transfer disabled', async () => {
+  const live = {
+    "service": "NULLADIT",
+    "suite": "nulladit-ratchet-multidevice-v3",
+    "crypto_profile": {
+      "id": "nulladit-ordinary-mlkem768-x25519-signal-spqr-v1",
+      "handshake_classical": "X25519",
+      "handshake_post_quantum": "ML-KEM-768",
+      "continuous_classical": "X25519-Double-Ratchet",
+      "continuous_post_quantum": "SPQR-v1-ML-KEM-768",
+      "production_approved": true
+    },
+    "receipt_public": "M8W6DIr7oE79i58jSlvl4QvVWE3Mv6XPVou9EAiopY0=",
+    "release": "4b696f5e967b0f8307cfc74e0b375d43e8700153",
+    "production": true
+  };
+  const text = await describeRatchet(live);
+  assert.match(text,/gateway advertises X25519 \+ ML-KEM-768 and SPQR v1/);
+  assert.doesNotMatch(text,/Testing only|active in this chat/);
+  for (const change of [{release:'a'.repeat(40)}, {receipt_public:config.receipt_public},
+    {production:false}, ...[{id:config.crypto_profile.id}, {production_approved:false},
+      {handshake_post_quantum:'Kyber1024-round3-pre-FIPS-203'}, {continuous_post_quantum:'none'}]
+      .map(field => ({crypto_profile:{...live.crypto_profile,...field}}))]) {
+    const mismatch = await describeRatchet({...live,...change});
+    assert.doesNotMatch(mismatch,/match the December|match\. Testing only/);
+  }
+  assert.match(chatHistoryTransfer,/disabled[^>]*>Merge chat/);
+  assert.equal(chatHistoryTransfer.split('target="_blank" rel="noopener noreferrer" href="/').length, 3);
+  assert.match(chatHistoryTransfer,/Gateway evidence/);
+  assert.match(chatHistoryTransfer,/Vorticavium research/);
+  assert.doesNotMatch(chatHistoryTransfer,/SPQR is inactive|History transfer uses/);
+});

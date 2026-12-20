@@ -8,10 +8,11 @@ export const chatHistoryTransfer = `
     <summary>Chat history</summary>
     <div class="chat-history-options">
       <button type="button" class="secondary" disabled aria-describedby="chat-history-description chat-history-status">Merge chat history to another device</button>
-      <em id="chat-history-description">History transfer uses the <a href="${VORTICAVIUM_EVIDENCE_URL}" data-url-check>vorticavium</a> wormhole.</em>
+      <em id="chat-history-description">History transfer is disabled here. Read the <a href="${VORTICAVIUM_EVIDENCE_URL}" data-url-check>Vorticavium research</a>.</em>
       <small id="chat-history-status" role="status">Checking the connected node for Aurora Passage…</small>
       <button type="button" class="secondary" id="check-aurora">Check this node again</button>
-      <small id="ratchet-status" role="status">SPQR is inactive in this chat.</small>
+      <small id="ratchet-status" role="status">A gateway check cannot confirm how a message was encrypted.</small>
+      <small><a target="_blank" rel="noopener noreferrer" href="/?client=1&amp;view=active-nodes">Gateway evidence</a> · <a target="_blank" rel="noopener noreferrer" href="/encryption/">Message labels</a></small>
       <small>${preflightLink} Opens separately. No chats are sent.</small>
     </div>
   </details>`;
@@ -36,7 +37,7 @@ export async function checkHistoryTransferAvailability(node) {
 }
 
 const messages = {
-  advertised: 'The connected node reports Aurora Passage support. This client is awaiting the history-transfer update.',
+  advertised: 'The node advertises Aurora Passage history transfer. This control remains disabled.',
   unavailable: 'The connected node does not report Aurora Passage history transfer.',
   unknown: 'Could not check the connected node for Aurora Passage.',
 };
@@ -53,7 +54,7 @@ export async function showHistoryTransferAvailability(status, node) {
     const [availability, profile] = await Promise.all([result, checkRatchet(node)]);
     if (!status.isConnected) return;
     status.textContent = messages[availability];
-    ratchet.textContent = profile + ' SPQR is inactive in this chat.';
+    ratchet.textContent = profile + ' Check each message label for its protection.';
     button.disabled = false;
   };
   const now = Date.now();

@@ -195,3 +195,10 @@ test('Active Nodes only describes Aurora when the build supplies a provider', as
     }
   }
 });
+
+test('the December 19 browser record points to the dated observation', () => {
+  const panel = messagingPanels(null,false,true,'','');
+  assert.ok(panel.includes('https://github.com/apesoft-official/nulladit-opensource-messenger-client/blob/67e482a6b9d2abe3044ff18f930ecb3f1e813bfa/docs/active-nodes.md#browser-build-and-message-evidence'));
+  assert.match(panel,/December 19 browser and gateway evidence/);
+  assert.doesNotMatch(panel,/December 15 profile record/);
+});
