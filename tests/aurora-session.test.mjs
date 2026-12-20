@@ -5,10 +5,17 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+async function prepareClientFixture(dir) {
+  await writeFile(join(dir,'package.json'),'{"type":"module"}');
+  for (const file of ['rotation-factor.js', 'rotation-session.js', 'key-storage.js']) {
+    await writeFile(join(dir, file), await readFile(new URL('../src/' + file, import.meta.url)));
+  }
+}
+
 test('packaged Aurora sessions require the selected gateway, live wallet and mutual contact', async t => {
   const dir = await mkdtemp(join(tmpdir(),'aurora-client-'));
   t.after(async () => { delete globalThis.document; await rm(dir,{recursive:true,force:true}); });
-  await writeFile(join(dir,'package.json'),'{"type":"module"}');
+  await prepareClientFixture(dir);
   await writeFile(join(dir,'aurora-client.js'),await readFile(new URL('../src/aurora-client.js',import.meta.url)));
   await writeFile(join(dir,'session-auth.js'), `
     export const nodeBase = () => new URL("https://gateway.test");
@@ -58,7 +65,7 @@ test('packaged Aurora sessions require the selected gateway, live wallet and mut
 test('sign-out cancels Aurora roster reads and a late result cannot repopulate Messages', async t => {
   const dir = await mkdtemp(join(tmpdir(),'aurora-logout-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
-  await writeFile(join(dir,'package.json'),'{"type":"module"}');
+  await prepareClientFixture(dir);
   for (const name of ['aurora-client.js','account-snapshot.js','message-badge.js','node-security.js']) {
     await writeFile(join(dir,name),await readFile(new URL('../src/'+name,import.meta.url)));
   }

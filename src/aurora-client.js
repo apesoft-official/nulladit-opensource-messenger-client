@@ -1,5 +1,7 @@
 import provider from './aurora-provider.js';
 import {nodeBase, signOnEra} from './session-auth.js';
+import {signLocalRotationFactor} from './rotation-factor.js';
+import {mountRotationSession} from './rotation-session.js';
 
 export const usesAurora = provider !== null;
 let view;
@@ -112,3 +114,24 @@ export function mountContactDevice(root, state, validate, ready) {
     }
   }, stop.signal);
 }
+
+// The public client exposes only the active session, wallet signature and a
+// local factor-signing bridge. Rotation policy and request construction stay
+// inside the reviewed private provider.
+export const canRotateKeys = typeof provider?.mountRotation === 'function';
+let rotationStop;
+export function closeKeyRotation() {
+  rotationStop?.abort();
+  rotationStop = undefined;
+}
+
+export function mountKeyRotation(root, state, validate, onRotated, onUncertain) {
+  closeKeyRotation();
+  const origin = nodeBase().origin;
+  const stop = rotationStop = new AbortController();
+  if (!canRotateKeys || !mountRotationSession({root,state,validate,onRotated,onUncertain,provider,origin,stop,
+    signWallet:({walletProvider,wallet,prompt,expires,signal})=>
+      signOnEra(walletProvider,wallet,prompt,expires,signal),
+    signFactor:request=>signLocalRotationFactor(request)})) closeKeyRotation();
+}
+
